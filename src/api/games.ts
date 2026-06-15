@@ -1,0 +1,43 @@
+import { api } from "./client"
+import type { TimeControl } from "@/chess/timeControls"
+import type { Game } from "@/types/api"
+
+export const createGame = (tc: TimeControl, mode: "normal" | "tournament" = "normal") =>
+  api.post<Game>("/games/create", { ...tc, mode }).then((r) => r.data)
+
+export const createCustomGame = (
+  tc: TimeControl,
+  mode: "normal" | "tournament" = "normal",
+) => api.post<Game>("/games/custom/create", { ...tc, mode }).then((r) => r.data)
+
+export const joinCustomGame = (roomCode: string) =>
+  api.post<Game>("/games/custom/join", { roomCode }).then((r) => r.data)
+
+export const getLibrary = (params?: {
+  mode?: string
+  source?: string
+  status?: string
+}) => api.get<Game[]>("/games/library", { params }).then((r) => r.data)
+
+export const getCurrentGame = () =>
+  api.get<Game | "">("/games/current").then((r) => r.data || null)
+
+export const getGame = (id: string) =>
+  api.get<Game>(`/games/${id}`).then((r) => r.data)
+
+export const saveLocalGame = (body: {
+  whiteName: string
+  blackName: string
+  initialTimeMs: number
+  incrementMs: number
+  moves?: string[]
+  pgn?: string
+  result?: "1-0" | "0-1" | "1/2-1/2"
+  playedAt?: string
+}) => api.post<Game>("/games/local", body).then((r) => r.data)
+
+export const setBroadcastConsent = (id: string, consent: boolean) =>
+  api.post<Game>(`/games/${id}/broadcast`, { consent }).then((r) => r.data)
+
+// Full URL for the PGN download endpoint (open with expo-sharing / FileSystem).
+export const pgnUrl = (id: string) => `${api.defaults.baseURL}/games/${id}/pgn`
