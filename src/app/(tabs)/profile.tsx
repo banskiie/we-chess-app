@@ -35,6 +35,13 @@ const SOURCE_LABELS: Record<Game['source'], string> = {
   imported: 'Imported',
 };
 
+const ANALYSIS_BADGE: Record<Game['analysisStatus'], { label: string; color: string; icon: React.ComponentProps<typeof Ionicons>['name'] }> = {
+  pending:  { label: 'Analysis queued', color: C.subtext,  icon: 'time-outline' },
+  running:  { label: 'Analyzing…',      color: C.accent,   icon: 'sync-outline' },
+  done:     { label: 'Analyzed',         color: '#4CAF50',  icon: 'checkmark-circle-outline' },
+  skipped:  { label: 'Analysis skipped', color: C.subtext,  icon: 'alert-circle-outline' },
+};
+
 function resolveResult(game: Game, userId?: string) {
   if (!game.result) {
     if (game.status === 'ongoing') return { text: 'Ongoing', color: C.accent };
@@ -65,6 +72,7 @@ function GameCard({ game, userId }: { game: Game; userId?: string }) {
   const white = game.whitePlayer?.username || game.whitePlayerName || 'White';
   const black = game.blackPlayer?.username || game.blackPlayerName || 'Black';
   const { text: resultText, color: resultColor } = resolveResult(game, userId);
+  const analysis = ANALYSIS_BADGE[game.analysisStatus];
 
   return (
     <View style={styles.card}>
@@ -76,6 +84,10 @@ function GameCard({ game, userId }: { game: Game; userId?: string }) {
         <View style={styles.playerRow}>
           <View style={[styles.dot, styles.dotBlack]} />
           <Text style={styles.playerName} numberOfLines={1}>{black}</Text>
+        </View>
+        <View style={styles.analysisBadge}>
+          <Ionicons name={analysis.icon} size={11} color={analysis.color} />
+          <Text style={[styles.analysisBadgeText, { color: analysis.color }]}>{analysis.label}</Text>
         </View>
       </View>
 
@@ -211,6 +223,9 @@ const styles = StyleSheet.create({
   dotWhite: { backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#8E8E93' },
   dotBlack: { backgroundColor: '#1C1C1E', borderWidth: 1, borderColor: '#8E8E93' },
   playerName: { fontFamily: F.semiBold, fontSize: 14, color: C.text, flex: 1 },
+
+  analysisBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 },
+  analysisBadgeText: { fontFamily: F.regular, fontSize: 10 },
 
   cardRight: { alignItems: 'flex-end', gap: 6 },
   result: { fontFamily: F.bold, fontSize: 15 },

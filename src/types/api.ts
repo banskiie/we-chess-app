@@ -2,6 +2,7 @@
 
 export type Color = "w" | "b"
 export type GameStatus = "waiting" | "ongoing" | "finished" | "abandoned"
+export type AnalysisStatus = "pending" | "running" | "done" | "skipped"
 export type GameMode = "normal" | "tournament"
 export type GameSource = "online" | "local" | "imported"
 
@@ -24,6 +25,7 @@ export type Game = {
   isBroadcast: boolean
   roomCode: string | null
   createdAt: string
+  analysisStatus: AnalysisStatus
 }
 
 // Payload emitted by the /game socket on `state_update`.
