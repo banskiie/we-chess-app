@@ -1,0 +1,231 @@
+import { useCallback } from 'react';
+import {
+  ActivityIndicator,
+  FlatList,
+  RefreshControl,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect } from 'expo-router';
+import { useQuery } from '@tanstack/react-query';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { getProfile } from '@/api/auth';
+import { getLibrary } from '@/api/games';
+import { C, F } from '@/theme';
+import type { Game } from '@/types/api';
+
+function timeAgo(dateStr: string) {
+  const diff = Date.now() - new Date(dateStr).getTime();
+  const mins = Math.floor(diff / 60000);
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  if (days < 30) return `${days}d ago`;
+  const months = Math.floor(days / 30);
+  return `${months}mo ago`;
+}
+
+const SOURCE_LABELS: Record<Game['source'], string> = {
+  online: 'Online',
+  local: 'Local',
+  imported: 'Imported',
+};
+
+function resolveResult(game: Game, userId?: string) {
+  if (!game.result) {
+    if (game.status === 'ongoing') return { text: 'Ongoing', color: C.accent };
+    return { text: '—', color: C.subtext };
+  }
+  if (game.result === '1/2-1/2') return { text: 'Draw', color: C.subtext };
+
+  // For online games we know which side the logged-in user played.
+  if (game.source === 'online' && userId) {
+    const userIsWhite = game.whitePlayer?.id === userId;
+    const userIsBlack = game.blackPlayer?.id === userId;
+    if (userIsWhite || userIsBlack) {
+      const userWon =
+        (userIsWhite && game.result === '1-0') ||
+        (userIsBlack && game.result === '0-1');
+      return userWon
+        ? { text: 'Won', color: '#4CAF50' }
+        : { text: 'Lost', color: '#F44336' };
+    }
+  }
+
+  // Local / imported — show which side won.
+  if (game.result === '1-0') return { text: 'White wins', color: C.text };
+  return { text: 'Black wins', color: C.text };
+}
+
+function GameCard({ game, userId }: { game: Game; userId?: string }) {
+  const white = game.whitePlayer?.username || game.whitePlayerName || 'White';
+  const black = game.blackPlayer?.username || game.blackPlayerName || 'Black';
+  const { text: resultText, color: resultColor } = resolveResult(game, userId);
+
+  return (
+    <View style={styles.card}>
+      <View style={styles.cardPlayers}>
+        <View style={styles.playerRow}>
+          <View style={[styles.dot, styles.dotWhite]} />
+          <Text style={styles.playerName} numberOfLines={1}>{white}</Text>
+        </View>
+        <View style={styles.playerRow}>
+          <View style={[styles.dot, styles.dotBlack]} />
+          <Text style={styles.playerName} numberOfLines={1}>{black}</Text>
+        </View>
+      </View>
+
+      <View style={styles.cardRight}>
+        <Text style={[styles.result, { color: resultColor }]}>{resultText}</Text>
+        <View style={styles.cardMeta}>
+          <View style={styles.sourceBadge}>
+            <Text style={styles.sourceBadgeText}>{SOURCE_LABELS[game.source]}</Text>
+          </View>
+          <Text style={styles.timeAgo}>{timeAgo(game.createdAt)}</Text>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+export default function Profile() {
+  const { data: profile } = useQuery({
+    queryKey: ['profile'],
+    queryFn: getProfile,
+  });
+
+  const { data: games, isLoading, refetch, isRefetching } = useQuery({
+    queryKey: ['library'],
+    queryFn: () => getLibrary(),
+  });
+
+  useFocusEffect(
+    useCallback(() => {
+      refetch();
+    }, [refetch]),
+  );
+
+  return (
+    <SafeAreaView style={styles.container}>
+      <View style={styles.header}>
+        <View style={styles.avatar}>
+          <Ionicons name="person" size={30} color={C.subtext} />
+        </View>
+        <View style={styles.headerInfo}>
+          <Text style={styles.username}>{profile?.username ?? '—'}</Text>
+          {profile?.email ? (
+            <Text style={styles.email}>{profile.email}</Text>
+          ) : null}
+        </View>
+      </View>
+
+      <Text style={styles.sectionTitle}>Recent Games</Text>
+
+      {isLoading ? (
+        <View style={styles.center}>
+          <ActivityIndicator color={C.accent} />
+        </View>
+      ) : (
+        <FlatList
+          data={games ?? []}
+          keyExtractor={(g) => g.id}
+          renderItem={({ item }) => <GameCard game={item} userId={profile?.id} />}
+          contentContainerStyle={styles.list}
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={isRefetching}
+              onRefresh={refetch}
+              tintColor={C.accent}
+            />
+          }
+          ListEmptyComponent={
+            <View style={styles.center}>
+              <Ionicons name="game-controller-outline" size={40} color={C.border} />
+              <Text style={styles.emptyText}>No games yet</Text>
+            </View>
+          }
+        />
+      )}
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: C.bg },
+
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 16,
+    paddingHorizontal: 20,
+    paddingVertical: 20,
+    borderBottomWidth: 1,
+    borderBottomColor: C.border,
+  },
+  avatar: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: C.card,
+    borderWidth: 1,
+    borderColor: C.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerInfo: { flex: 1, gap: 3 },
+  username: { fontFamily: F.bold, fontSize: 20, color: C.text },
+  email: { fontFamily: F.regular, fontSize: 13, color: C.subtext },
+
+  sectionTitle: {
+    fontFamily: F.bold,
+    fontSize: 16,
+    color: C.subtext,
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+    paddingHorizontal: 20,
+    paddingTop: 20,
+    paddingBottom: 10,
+  },
+
+  list: { paddingHorizontal: 16, paddingBottom: 24, gap: 10 },
+
+  card: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: C.card,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: C.border,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    gap: 12,
+  },
+  cardPlayers: { flex: 1, gap: 6 },
+  playerRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  dot: { width: 10, height: 10, borderRadius: 5 },
+  dotWhite: { backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#8E8E93' },
+  dotBlack: { backgroundColor: '#1C1C1E', borderWidth: 1, borderColor: '#8E8E93' },
+  playerName: { fontFamily: F.semiBold, fontSize: 14, color: C.text, flex: 1 },
+
+  cardRight: { alignItems: 'flex-end', gap: 6 },
+  result: { fontFamily: F.bold, fontSize: 15 },
+  cardMeta: { alignItems: 'flex-end', gap: 4 },
+  sourceBadge: {
+    backgroundColor: C.bg,
+    borderRadius: 5,
+    borderWidth: 1,
+    borderColor: C.border,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  sourceBadgeText: { fontFamily: F.semiBold, fontSize: 10, color: C.subtext },
+  timeAgo: { fontFamily: F.regular, fontSize: 11, color: C.subtext },
+
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingTop: 60, gap: 12 },
+  emptyText: { fontFamily: F.semiBold, fontSize: 15, color: C.subtext },
+});

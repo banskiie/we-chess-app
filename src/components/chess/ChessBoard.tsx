@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useRef, useState } from 'react';
-import { Modal, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Modal, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Chessboard, { ChessboardRef, Move, MoveResult } from 'react-native-chessboard';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { C, F } from '@/theme';
@@ -46,7 +46,7 @@ export type ChessBoardProps = {
   // Controls
   onFlip?: () => void;
   onFinish?: (outcome: 'white-resigns' | 'black-resigns' | 'draw') => void;
-  onSaveAndClose?: () => void;
+  onSaveAndClose?: () => Promise<void>;
 };
 
 type Tab = 'board' | 'history';
@@ -85,6 +85,7 @@ const ChessBoard = forwardRef<ChessboardRef, ChessBoardProps>(
     const [activeTab, setActiveTab] = useState<Tab>('board');
     const [gameOverDismissed, setGameOverDismissed] = useState(false);
     const [finishModalVisible, setFinishModalVisible] = useState(false);
+    const [saving, setSaving] = useState(false);
 
     // Reset dismissed state whenever a new game-over message arrives
     useEffect(() => {
@@ -131,13 +132,23 @@ const ChessBoard = forwardRef<ChessboardRef, ChessBoardProps>(
               <Text style={styles.gameOverTitle}>{gameOverMessage}</Text>
               <View style={styles.gameOverActions}>
                 <Pressable
-                  style={styles.primaryButton}
-                  onPress={() => {
-                    setGameOverDismissed(true);
-                    onSaveAndClose?.(); // TODO: call save API
+                  style={[styles.primaryButton, saving && styles.primaryButtonDisabled]}
+                  disabled={saving}
+                  onPress={async () => {
+                    if (!onSaveAndClose || saving) return;
+                    setSaving(true);
+                    try {
+                      await onSaveAndClose();
+                    } catch (err: any) {
+                      Alert.alert('Save failed', err.message ?? 'Could not save the game.');
+                    } finally {
+                      setSaving(false);
+                    }
                   }}
                 >
-                  <Text style={styles.primaryButtonText}>Save & Close</Text>
+                  {saving
+                    ? <ActivityIndicator size="small" color="#1C1C1E" />
+                    : <Text style={styles.primaryButtonText}>Save & Close</Text>}
                 </Pressable>
                 {onNewGame && (
                   <Pressable style={styles.secondaryButton} onPress={onNewGame}>
@@ -620,6 +631,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   primaryButtonText: { fontFamily: F.bold, color: '#1C1C1E', fontSize: 16 },
+  primaryButtonDisabled: { opacity: 0.6 },
 
   secondaryButton: {
     width: '100%',

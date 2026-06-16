@@ -14,9 +14,11 @@ import { router, useNavigation } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { ChessboardRef, Move, MoveResult } from 'react-native-chessboard';
 import ChessBoard from './ChessBoard';
+import { saveLocalGame } from '@/api/games';
 import { C, F } from '@/theme';
 
 type Turn = 'w' | 'b';
+type PgnResult = '1-0' | '0-1' | '1/2-1/2';
 
 export type LocalGameProps = {
   minutes: number;
@@ -55,6 +57,7 @@ export default function LocalGame({ minutes, increment: incrementSeconds }: Loca
   const [blackTime, setBlackTime] = useState(initialSeconds);
   const [turn, setTurn] = useState<Turn>('w');
   const [gameOver, setGameOver] = useState<string | null>(null);
+  const [result, setResult] = useState<PgnResult | null>(null);
   const [started, setStarted] = useState(false);
   const [history, setHistory] = useState<ReadonlyArray<Move>>([]);
 
@@ -82,13 +85,21 @@ export default function LocalGame({ minutes, increment: incrementSeconds }: Loca
       if (turn === 'w') {
         setWhiteTime((t) => {
           const next = t - 1;
-          if (next <= 0) { setGameOver('Black wins on time'); return 0; }
+          if (next <= 0) {
+            setResult('0-1');
+            setGameOver('Black wins on time');
+            return 0;
+          }
           return next;
         });
       } else {
         setBlackTime((t) => {
           const next = t - 1;
-          if (next <= 0) { setGameOver('White wins on time'); return 0; }
+          if (next <= 0) {
+            setResult('1-0');
+            setGameOver('White wins on time');
+            return 0;
+          }
           return next;
         });
       }
@@ -96,25 +107,30 @@ export default function LocalGame({ minutes, increment: incrementSeconds }: Loca
     return () => clearInterval(id);
   }, [turn, gameOver, started, infinite]);
 
-  function handleMove(result: MoveResult) {
-    const mover = result.move.color;
-    fenRef.current = result.state.fen;
-    setHistory((prev) => [...prev, result.move]);
+  function handleMove(r: MoveResult) {
+    const mover = r.move.color;
+    fenRef.current = r.state.fen;
+    setHistory((prev) => [...prev, r.move]);
 
     if (incrementSeconds > 0) {
       if (mover === 'w') setWhiteTime((t) => t + incrementSeconds);
       else setBlackTime((t) => t + incrementSeconds);
     }
 
-    if (result.state.isCheckmate) {
+    if (r.state.isCheckmate) {
+      setResult(mover === 'w' ? '1-0' : '0-1');
       setGameOver(`${mover === 'w' ? 'White' : 'Black'} wins by checkmate`);
-    } else if (result.state.isStalemate) {
+    } else if (r.state.isStalemate) {
+      setResult('1/2-1/2');
       setGameOver('Draw by stalemate');
-    } else if (result.state.isThreefoldRepetition) {
+    } else if (r.state.isThreefoldRepetition) {
+      setResult('1/2-1/2');
       setGameOver('Draw by repetition');
-    } else if (result.state.isInsufficientMaterial) {
+    } else if (r.state.isInsufficientMaterial) {
+      setResult('1/2-1/2');
       setGameOver('Draw by insufficient material');
-    } else if (result.state.isDraw) {
+    } else if (r.state.isDraw) {
+      setResult('1/2-1/2');
       setGameOver('Draw');
     } else {
       setTurn(mover === 'w' ? 'b' : 'w');
@@ -129,18 +145,35 @@ export default function LocalGame({ minutes, increment: incrementSeconds }: Loca
     }));
   }
 
-  function handleSaveAndClose() {
-    // TODO: POST to /api/games/local with whiteName, blackName, history (UCI),
-    // time control (minutes, incrementSeconds), result, and today's date.
+  async function handleSaveAndClose(): Promise<void> {
+    if (history.length === 0) {
+      router.back();
+      return;
+    }
+    const uciMoves = (history as Move[]).map(
+      (m) => m.from + m.to + (m.promotion ?? '')
+    );
+    await saveLocalGame({
+      whiteName: whiteName.trim(),
+      blackName: blackName.trim(),
+      initialTimeMs: infinite ? 0 : minutes * 60 * 1000,
+      incrementMs: incrementSeconds * 1000,
+      moves: uciMoves,
+      result: result ?? undefined,
+      playedAt: new Date().toISOString(),
+    });
     router.back();
   }
 
   function handleFinish(outcome: 'white-resigns' | 'black-resigns' | 'draw') {
     if (outcome === 'white-resigns') {
+      setResult('0-1');
       setGameOver(`${blackName || 'Black'} wins by resignation`);
     } else if (outcome === 'black-resigns') {
+      setResult('1-0');
       setGameOver(`${whiteName || 'White'} wins by resignation`);
     } else {
+      setResult('1/2-1/2');
       setGameOver('Draw by agreement');
     }
   }
@@ -151,9 +184,9 @@ export default function LocalGame({ minutes, increment: incrementSeconds }: Loca
     setBlackTime(initialSeconds);
     setTurn('w');
     setGameOver(null);
+    setResult(null);
     setStarted(false);
     setHistory([]);
-    // Return to setup so players can change names or sides
     setSetupDone(false);
     setSwapped(false);
   }
