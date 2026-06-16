@@ -1,27 +1,69 @@
 import { useEffect } from 'react';
-import { Stack } from 'expo-router';
+import { Text } from 'react-native';
+import { Stack, router, useRootNavigationState } from 'expo-router';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { useFonts } from 'expo-font';
+import * as SplashScreen from 'expo-splash-screen';
+import {
+  SourceSansPro_400Regular,
+  SourceSansPro_600SemiBold,
+  SourceSansPro_700Bold,
+} from '@expo-google-fonts/source-sans-pro';
 
 import { useAuth } from '@/stores/authStore';
+import { C, F } from '@/theme';
 
-// One QueryClient for the whole app (server-state cache).
+SplashScreen.preventAutoHideAsync();
+
+// Apply base font to all Text components globally.
+(Text as any).defaultProps = (Text as any).defaultProps ?? {};
+(Text as any).defaultProps.style = { fontFamily: F.regular };
+
 const queryClient = new QueryClient();
 
 export default function RootLayout() {
   const hydrate = useAuth((s) => s.hydrate);
+  const ready = useAuth((s) => s.ready);
+  const token = useAuth((s) => s.token);
+  const navState = useRootNavigationState();
 
-  // Load any stored JWT on launch so requests are authenticated immediately.
+  const [fontsLoaded] = useFonts({
+    SourceSansPro_400Regular,
+    SourceSansPro_600SemiBold,
+    SourceSansPro_700Bold,
+  });
+
+  useEffect(() => {
+    if (fontsLoaded) SplashScreen.hideAsync();
+  }, [fontsLoaded]);
+
   useEffect(() => {
     hydrate();
   }, [hydrate]);
 
+  useEffect(() => {
+    if (!navState?.key) return; // navigator not mounted yet
+    if (!ready) return;
+    if (!token) router.replace('/login');
+  }, [navState?.key, ready, token]);
+
+  if (!fontsLoaded) return null;
+
   return (
-    // GestureHandlerRootView must wrap everything — the chessboard needs it.
     <GestureHandlerRootView style={{ flex: 1 }}>
       <QueryClientProvider client={queryClient}>
-        <Stack>
-          <Stack.Screen name="index" options={{ title: 'We Chess' }} />
+        <Stack
+          screenOptions={{
+            headerStyle: { backgroundColor: C.card },
+            headerTintColor: C.text,
+            headerTitleStyle: { fontFamily: F.bold },
+            contentStyle: { backgroundColor: C.bg },
+          }}
+        >
+          <Stack.Screen name="login" options={{ headerShown: false }} />
+          <Stack.Screen name="register" options={{ title: 'Create Account' }} />
+          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="practice" options={{ title: 'Practice Board' }} />
           <Stack.Screen name="game/[id]" options={{ title: 'Game' }} />
         </Stack>
