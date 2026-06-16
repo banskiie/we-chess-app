@@ -43,6 +43,12 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "ace80c5e-bfca-41e1-a6d3-748f14be0c13"
+      }
     }
   }
 }
