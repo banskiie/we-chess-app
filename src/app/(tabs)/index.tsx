@@ -1,17 +1,22 @@
 import { C, F } from "@/theme"
 import Ionicons from "@expo/vector-icons/Ionicons"
-import { BlurView } from "expo-blur"
-import { router } from "expo-router"
-import { useState } from "react"
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native"
+import { router, useFocusEffect } from "expo-router"
+import { useCallback, useState } from "react"
+import {
+  ActivityIndicator,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
 
+type IoniconsName = React.ComponentProps<typeof Ionicons>["name"]
 type ModeId = "bullet" | "blitz" | "rapid"
 
-const MODE_ICONS: Record<
-  ModeId,
-  React.ComponentProps<typeof Ionicons>["name"]
-> = {
+const MODE_ICONS: Record<ModeId, IoniconsName> = {
   bullet: "flash",
   blitz: "flame",
   rapid: "time",
@@ -19,143 +24,304 @@ const MODE_ICONS: Record<
 
 const MODES = [
   {
-    id: "bullet" as ModeId,
+    id: "bullet" as const,
     label: "Bullet",
     variations: [
       { label: "1 min", minutes: 1, increment: 0 },
-      { label: "1 + 1", minutes: 1, increment: 1 },
-      { label: "2 + 1", minutes: 2, increment: 1 },
+      { label: "1 | 1", minutes: 1, increment: 1 },
+      { label: "2 | 1", minutes: 2, increment: 1 },
     ],
   },
   {
-    id: "blitz" as ModeId,
+    id: "blitz" as const,
     label: "Blitz",
     variations: [
       { label: "3 min", minutes: 3, increment: 0 },
-      { label: "3 + 2", minutes: 3, increment: 2 },
+      { label: "3 | 2", minutes: 3, increment: 2 },
       { label: "5 min", minutes: 5, increment: 0 },
     ],
   },
   {
-    id: "rapid" as ModeId,
+    id: "rapid" as const,
     label: "Rapid",
     variations: [
       { label: "10 min", minutes: 10, increment: 0 },
-      { label: "15 + 10", minutes: 15, increment: 10 },
+      { label: "15 | 10", minutes: 15, increment: 10 },
       { label: "30 min", minutes: 30, increment: 0 },
     ],
   },
 ] as const
 
-type Mode = (typeof MODES)[number]
-type Variation = Mode["variations"][number]
+type Variation = { label: string; minutes: number; increment: number }
+type Selection = { modeId: ModeId; variation: Variation } | null
+
+function customLabel(minutes: number, increment: number) {
+  return increment > 0 ? `${minutes} | ${increment}` : `${minutes} min`
+}
+
+function clamp(val: number, min: number, max: number) {
+  return Math.min(max, Math.max(min, val))
+}
 
 export default function Games() {
-  const [selectedMode, setSelectedMode] = useState<Mode | null>(null)
+  const [selection, setSelection] = useState<Selection>(null)
+  const [navigating, setNavigating] = useState(false)
+  const [findingMatch, setFindingMatch] = useState(false)
 
-  function handleLocal(variation: Variation) {
-    setSelectedMode(null)
-    router.push("/practice")
+  // Custom mode
+  const [customModalVisible, setCustomModalVisible] = useState(false)
+  const [infiniteTime, setInfiniteTime] = useState(false)
+  const [editMinutes, setEditMinutes] = useState(5)
+  const [editIncrement, setEditIncrement] = useState(0)
+
+  useFocusEffect(
+    useCallback(() => {
+      setNavigating(false)
+      setFindingMatch(false)
+    }, []),
+  )
+
+  function handleLocal() {
+    if (navigating || !selection) return
+    setNavigating(true)
+    const { minutes, increment } = selection.variation
+    setSelection(null)
+    router.push({
+      pathname: "/local-game",
+      params: { minutes: String(minutes), increment: String(increment) },
+    })
   }
 
-  function handleFindMatch(_variation: Variation) {
-    // placeholder — matchmaking not yet implemented
+  function handleOnline() {
+    setFindingMatch(true)
   }
+
+  function handleCancelFindMatch() {
+    setFindingMatch(false)
+  }
+
+  function handleCustomCardPress() {
+    setCustomModalVisible(true)
+  }
+
+  function handleCustomLocal() {
+    if (navigating) return
+    setNavigating(true)
+    setCustomModalVisible(false)
+    router.push({
+      pathname: "/local-game",
+      params: {
+        minutes: String(infiniteTime ? 0 : editMinutes),
+        increment: String(infiniteTime ? 0 : editIncrement),
+      },
+    })
+  }
+
+  function handleCustomCancel() {
+    setCustomModalVisible(false)
+  }
+
+  const modeLabel = MODES.find((m) => m.id === selection?.modeId)?.label
 
   return (
     <SafeAreaView style={styles.container}>
-      <Text style={styles.title}>Games</Text>
-
-      <View style={styles.section}>
-        <Text style={styles.sectionLabel}>QUICK PLAY</Text>
-
-        <View style={styles.modeRow}>
-          {MODES.map((mode) => (
-            <Pressable
-              key={mode.id}
-              style={({ pressed }) => [
-                styles.modeCard,
-                (pressed || selectedMode?.id === mode.id) &&
-                  styles.modeCardActive,
-              ]}
-              onPress={() => setSelectedMode(mode)}
-            >
-              {({ pressed }) => {
-                const active = pressed || selectedMode?.id === mode.id
-                return (
-                  <>
-                    <Ionicons
-                      name={MODE_ICONS[mode.id]}
-                      size={48}
-                      color={active ? C.accent : C.subtext}
-                    />
-                    <Text
-                      style={[
-                        styles.modeName,
-                        { color: active ? C.accent : C.subtext },
-                      ]}
-                    >
-                      {mode.label}
-                    </Text>
-                  </>
-                )
-              }}
-            </Pressable>
-          ))}
-        </View>
-      </View>
-
-      <Modal
-        visible={selectedMode !== null}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setSelectedMode(null)}
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.scroll}
       >
-        <View style={styles.sheetWrapper}>
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={() => setSelectedMode(null)}
-          >
-            <BlurView tint="dark" />
-          </Pressable>
-          <View style={styles.sheet}>
-            <View style={styles.sheetLabel}>
-              {selectedMode && (
-                <Ionicons
-                  name={MODE_ICONS[selectedMode.id]}
-                  size={24}
-                  color={C.accent}
-                />
-              )}
-              <Text style={styles.sheetTitle}>{selectedMode?.label}</Text>
+        <Text style={styles.title}>Games</Text>
+
+        {MODES.map((mode) => (
+          <View key={mode.id} style={styles.modeGroup}>
+            <View style={styles.modeHeader}>
+              <Ionicons name={MODE_ICONS[mode.id]} size={18} color={C.subtext} />
+              <Text style={styles.modeTitle}>{mode.label}</Text>
             </View>
 
-            {selectedMode?.variations.map((variation) => (
-              <View key={variation.label} style={styles.variationRow}>
-                <Text style={styles.variationLabel}>{variation.label}</Text>
+            <View style={styles.variationGrid}>
+              {mode.variations.map((variation) => {
+                const isSelected =
+                  selection?.modeId === mode.id &&
+                  selection?.variation.label === variation.label
 
-                <View style={styles.variationActions}>
+                return (
                   <Pressable
-                    style={styles.onlineBtn}
-                    onPress={() => handleFindMatch(variation)}
+                    key={variation.label}
+                    style={[
+                      styles.variationCell,
+                      isSelected && styles.variationCellActive,
+                    ]}
+                    onPress={() =>
+                      setSelection(
+                        isSelected ? null : { modeId: mode.id, variation },
+                      )
+                    }
                   >
-                    <Text style={styles.onlineBtnText}>Online</Text>
+                    <Text
+                      style={[
+                        styles.variationLabel,
+                        isSelected && styles.variationLabelActive,
+                      ]}
+                    >
+                      {variation.label}
+                    </Text>
                   </Pressable>
-                  <Pressable
-                    style={styles.localBtn}
-                    onPress={() => handleLocal(variation)}
-                  >
-                    <Text style={styles.localBtnText}>Local</Text>
-                  </Pressable>
-                </View>
-              </View>
-            ))}
+                )
+              })}
+            </View>
+          </View>
+        ))}
+
+        {/* Custom mode */}
+        <View style={styles.modeGroup}>
+          <View style={styles.modeHeader}>
+            <Ionicons name="options-outline" size={18} color={C.subtext} />
+            <Text style={styles.modeTitle}>Custom</Text>
+          </View>
+
+          <Pressable
+            style={styles.customCard}
+            onPress={handleCustomCardPress}
+          >
+            <Text style={styles.variationLabel}>
+              {`${editMinutes} min${editIncrement > 0 ? ` | ${editIncrement}s` : ""}`}
+            </Text>
+            <Ionicons name="create-outline" size={15} color={C.subtext} />
+          </Pressable>
+        </View>
+      </ScrollView>
+
+      {selection && (
+        <View style={styles.actionBar}>
+          <View style={styles.actionBarLabelRow}>
+            <Ionicons
+              name={MODE_ICONS[selection.modeId]}
+              size={18}
+              color={C.accent}
+            />
+            <Text style={styles.actionBarLabel}>
+              {modeLabel} · {selection.variation.label}
+            </Text>
+          </View>
+
+          <View style={styles.actionBarButtons}>
+            <Pressable style={styles.onlineBtn} onPress={handleOnline}>
+              <Text style={styles.onlineBtnText}>Find Match</Text>
+            </Pressable>
+            <Pressable
+              style={styles.localBtn}
+              onPress={handleLocal}
+              disabled={navigating}
+            >
+              {navigating ? (
+                <ActivityIndicator size="small" color={C.subtext} />
+              ) : (
+                <Text style={styles.localBtnText}>Local</Text>
+              )}
+            </Pressable>
+          </View>
+        </View>
+      )}
+
+      {/* Custom time picker */}
+      <Modal
+        visible={customModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={handleCustomCancel}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Custom Time Control</Text>
 
             <Pressable
-              style={styles.cancelButton}
-              onPress={() => setSelectedMode(null)}
+              style={styles.toggleRow}
+              onPress={() => setInfiniteTime((v) => !v)}
             >
-              <Text style={styles.cancelText}>Cancel</Text>
+              <Text style={styles.stepperLabel}>No time limit</Text>
+              <Ionicons
+                name={infiniteTime ? "checkmark-circle" : "ellipse-outline"}
+                size={22}
+                color={infiniteTime ? C.accent : C.subtext}
+              />
+            </Pressable>
+
+            <View style={[styles.stepperSection, infiniteTime && styles.stepperDisabled]}>
+              <Text style={styles.stepperLabel}>Time per side</Text>
+              <View style={styles.stepper}>
+                <Pressable
+                  style={styles.stepperBtn}
+                  onPress={() => !infiniteTime && setEditMinutes((m) => clamp(m - 1, 1, 60))}
+                >
+                  <Text style={styles.stepperBtnText}>−</Text>
+                </Pressable>
+                <Text style={styles.stepperValue}>{editMinutes} min</Text>
+                <Pressable
+                  style={styles.stepperBtn}
+                  onPress={() => !infiniteTime && setEditMinutes((m) => clamp(m + 1, 1, 60))}
+                >
+                  <Text style={styles.stepperBtnText}>+</Text>
+                </Pressable>
+              </View>
+            </View>
+
+            <View style={[styles.stepperSection, infiniteTime && styles.stepperDisabled]}>
+              <Text style={styles.stepperLabel}>Increment per move</Text>
+              <View style={styles.stepper}>
+                <Pressable
+                  style={styles.stepperBtn}
+                  onPress={() => !infiniteTime && setEditIncrement((i) => clamp(i - 1, 0, 60))}
+                >
+                  <Text style={styles.stepperBtnText}>−</Text>
+                </Pressable>
+                <Text style={styles.stepperValue}>{editIncrement}s</Text>
+                <Pressable
+                  style={styles.stepperBtn}
+                  onPress={() => !infiniteTime && setEditIncrement((i) => clamp(i + 1, 0, 60))}
+                >
+                  <Text style={styles.stepperBtnText}>+</Text>
+                </Pressable>
+              </View>
+            </View>
+
+            <View style={styles.modalActions}>
+              <Pressable
+                style={styles.confirmBtn}
+                onPress={handleCustomLocal}
+                disabled={navigating}
+              >
+                {navigating ? (
+                  <ActivityIndicator size="small" color="#1C1C1E" />
+                ) : (
+                  <Text style={styles.confirmBtnText}>Play Local</Text>
+                )}
+              </Pressable>
+              <Pressable style={styles.modalCancelBtn} onPress={handleCustomCancel}>
+                <Text style={styles.modalCancelBtnText}>Cancel</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Finding match */}
+      <Modal
+        visible={findingMatch}
+        transparent
+        animationType="fade"
+        onRequestClose={handleCancelFindMatch}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <ActivityIndicator size="large" color={C.accent} />
+            <Text style={styles.modalTitle}>Finding Match…</Text>
+            {selection && (
+              <Text style={styles.modalSubtitle}>
+                {modeLabel} · {selection.variation.label}
+              </Text>
+            )}
+            <Pressable style={styles.modalCancelBtn} onPress={handleCancelFindMatch}>
+              <Text style={styles.modalCancelBtnText}>Cancel</Text>
             </Pressable>
           </View>
         </View>
@@ -165,110 +331,143 @@ export default function Games() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: C.bg, padding: 20 },
+  container: { flex: 1, backgroundColor: C.bg },
+  scroll: { padding: 20, paddingBottom: 8 },
 
   title: { fontFamily: F.bold, fontSize: 28, marginBottom: 24, color: C.text },
 
-  section: { marginBottom: 24 },
-  sectionLabel: {
-    fontFamily: F.bold,
-    fontSize: 11,
-    color: C.subtext,
-    letterSpacing: 1.2,
-    marginBottom: 12,
-  },
-
-  modeRow: { flexDirection: "row", gap: 8 },
-  modeCard: {
-    flex: 1,
-    backgroundColor: C.card,
-    borderRadius: 14,
-    paddingVertical: 18,
+  modeGroup: { marginBottom: 12 },
+  modeHeader: {
+    flexDirection: "row",
     alignItems: "center",
     gap: 6,
+    marginBottom: 8,
   },
-  modeCardActive: {
-    backgroundColor: "#3A2810",
-  },
-  modeName: { fontFamily: F.regular, fontSize: 14 },
+  modeTitle: { fontFamily: F.semiBold, fontSize: 16, color: C.subtext },
 
-  sheetWrapper: {
+  variationGrid: { flexDirection: "row", gap: 8 },
+  variationCell: {
     flex: 1,
-    justifyContent: "flex-end",
+    backgroundColor: C.card,
+    borderRadius: 10,
+    paddingVertical: 14,
+    alignItems: "center",
+    justifyContent: "center",
   },
-  sheet: {
-    backgroundColor: C.sheet,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    padding: 24,
-    paddingBottom: 40,
-    gap: 4,
-    shadowColor: "#000",
-    shadowOpacity: 0.4,
-    shadowRadius: 20,
-    shadowOffset: { width: 0, height: -4 },
-    elevation: 16,
-  },
-  sheetHandle: {
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: C.handle,
-    alignSelf: "center",
-    marginBottom: 16,
-  },
-  sheetLabel: {
-    display: "flex",
+  variationCellActive: { backgroundColor: "#3A2810" },
+  variationLabel: { fontFamily: F.semiBold, fontSize: 15, color: C.text },
+  variationLabelActive: { color: C.accent },
+
+  customCard: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: 10,
-    gap: 4,
-  },
-  sheetTitle: {
-    fontFamily: F.bold,
-    fontSize: 28,
-    color: C.text,
-    textAlign: "center",
+    gap: 8,
+    backgroundColor: C.card,
+    borderRadius: 10,
+    paddingVertical: 14,
   },
 
-  variationRow: {
+  actionBar: {
+    flexDirection: "column",
+    gap: 12,
+    backgroundColor: C.card,
+    paddingHorizontal: 20,
+    paddingVertical: 20,
+    borderTopWidth: 1,
+    borderTopColor: C.border,
+  },
+  actionBarLabelRow: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: C.border,
+    gap: 5,
   },
-  variationLabel: { fontFamily: F.semiBold, fontSize: 16, color: C.text },
-  variationActions: { flexDirection: "row", gap: 8 },
+  actionBarLabel: { fontFamily: F.bold, fontSize: 20, color: C.text },
+  actionBarButtons: { flexDirection: "column", gap: 8 },
 
   onlineBtn: {
     backgroundColor: "#2D5A3D",
     borderWidth: 1,
     borderColor: "#4A8C62",
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 8,
+    paddingVertical: 14,
+    borderRadius: 10,
+    alignItems: "center",
   },
-  onlineBtnText: { fontFamily: F.bold, color: "#A8D5B5", fontSize: 14 },
+  onlineBtnText: { fontFamily: F.bold, color: "#A8D5B5", fontSize: 16 },
 
   localBtn: {
     borderWidth: 1,
     borderColor: C.border,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 8,
-  },
-  localBtnText: { fontFamily: F.bold, color: C.subtext, fontSize: 14 },
-
-  cancelButton: {
-    marginTop: 12,
-    paddingVertical: 14,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: C.border,
+    paddingVertical: 12,
+    borderRadius: 10,
     alignItems: "center",
   },
-  cancelText: { fontFamily: F.regular, fontSize: 16, color: C.subtext },
+  localBtnText: { fontFamily: F.semiBold, color: C.subtext, fontSize: 15 },
+
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.6)",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 32,
+  },
+  modalCard: {
+    width: "100%",
+    backgroundColor: C.card,
+    borderRadius: 16,
+    paddingVertical: 28,
+    paddingHorizontal: 24,
+    alignItems: "center",
+    gap: 20,
+  },
+  modalTitle: { fontFamily: F.bold, fontSize: 18, color: C.text },
+  modalSubtitle: { fontFamily: F.semiBold, fontSize: 14, color: C.subtext },
+
+  toggleRow: {
+    width: "100%",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingVertical: 4,
+  },
+  stepperSection: { width: "100%", gap: 8 },
+  stepperDisabled: { opacity: 0.3 },
+  stepperLabel: { fontFamily: F.semiBold, fontSize: 13, color: C.subtext },
+  stepper: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    backgroundColor: C.bg,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: C.border,
+    overflow: "hidden",
+  },
+  stepperBtn: {
+    paddingVertical: 12,
+    paddingHorizontal: 20,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  stepperBtnText: { fontFamily: F.bold, fontSize: 20, color: C.text },
+  stepperValue: { fontFamily: F.bold, fontSize: 16, color: C.text },
+
+  modalActions: { width: "100%", gap: 8 },
+  confirmBtn: {
+    width: "100%",
+    backgroundColor: C.accent,
+    paddingVertical: 12,
+    borderRadius: 10,
+    alignItems: "center",
+  },
+  confirmBtnText: { fontFamily: F.bold, color: "#1C1C1E", fontSize: 16 },
+  modalCancelBtn: {
+    width: "100%",
+    borderWidth: 1,
+    borderColor: C.border,
+    paddingVertical: 12,
+    borderRadius: 10,
+    alignItems: "center",
+  },
+  modalCancelBtnText: { fontFamily: F.semiBold, color: C.subtext, fontSize: 15 },
 })

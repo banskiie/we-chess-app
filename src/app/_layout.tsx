@@ -64,7 +64,14 @@ export default function RootLayout() {
           <Stack.Screen name="login" options={{ headerShown: false }} />
           <Stack.Screen name="register" options={{ title: 'Create Account' }} />
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-          <Stack.Screen name="practice" options={{ title: 'Practice Board' }} />
+          <Stack.Screen
+            name="local-game"
+            options={{
+              title: 'Local Game',
+              headerStyle: { backgroundColor: C.bg },
+              headerTitleAlign: 'center',
+            }}
+          />
           <Stack.Screen name="game/[id]" options={{ title: 'Game' }} />
         </Stack>
       </QueryClientProvider>
