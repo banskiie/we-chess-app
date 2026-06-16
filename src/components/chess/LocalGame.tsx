@@ -13,7 +13,7 @@ import {
 import { router, useNavigation } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { ChessboardRef, Move, MoveResult } from 'react-native-chessboard';
-import ChessBoard from './ChessBoard';
+import GameBoard from './GameBoard';
 import { saveLocalGame } from '@/api/games';
 import { C, F } from '@/theme';
 
@@ -276,7 +276,7 @@ export default function LocalGame({ minutes, increment: incrementSeconds }: Loca
 
   // ── Game screen ──────────────────────────────────────────────────────────
   return (
-    <ChessBoard
+    <GameBoard
       ref={boardRef}
       boardKey={orientation.gen}
       fen={orientation.fen}
@@ -307,6 +307,7 @@ export default function LocalGame({ minutes, increment: incrementSeconds }: Loca
     />
   );
 }
+
 
 const s = StyleSheet.create({
   flex1: { flex: 1, backgroundColor: C.bg },

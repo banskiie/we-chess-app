@@ -26,6 +26,7 @@ export type Game = {
   roomCode: string | null
   createdAt: string
   analysisStatus: AnalysisStatus
+  movesJson?: string[]
 }
 
 // Payload emitted by the /game socket on `state_update`.

@@ -73,6 +73,7 @@ export default function RootLayout() {
             }}
           />
           <Stack.Screen name="game/[id]" options={{ title: 'Game' }} />
+          <Stack.Screen name="analysis/[id]" options={{ title: 'Analysis' }} />
         </Stack>
       </QueryClientProvider>
     </GestureHandlerRootView>

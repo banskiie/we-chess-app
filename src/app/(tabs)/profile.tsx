@@ -2,13 +2,14 @@ import { useCallback } from 'react';
 import {
   ActivityIndicator,
   FlatList,
+  Pressable,
   RefreshControl,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { getProfile } from '@/api/auth';
@@ -73,9 +74,17 @@ function GameCard({ game, userId }: { game: Game; userId?: string }) {
   const black = game.blackPlayer?.username || game.blackPlayerName || 'Black';
   const { text: resultText, color: resultColor } = resolveResult(game, userId);
   const analysis = ANALYSIS_BADGE[game.analysisStatus];
+  const isAnalyzed = game.analysisStatus === 'done';
 
   return (
-    <View style={styles.card}>
+    <Pressable
+      style={({ pressed }) => [
+        styles.card,
+        pressed && isAnalyzed && styles.cardPressed,
+        !isAnalyzed && styles.cardDisabled,
+      ]}
+      onPress={() => isAnalyzed && router.push(`/analysis/${game.id}`)}
+    >
       <View style={styles.cardPlayers}>
         <View style={styles.playerRow}>
           <View style={[styles.dot, styles.dotWhite]} />
@@ -100,7 +109,7 @@ function GameCard({ game, userId }: { game: Game; userId?: string }) {
           <Text style={styles.timeAgo}>{timeAgo(game.createdAt)}</Text>
         </View>
       </View>
-    </View>
+    </Pressable>
   );
 }
 
@@ -216,6 +225,12 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     paddingHorizontal: 16,
     gap: 12,
+  },
+  cardPressed: {
+    opacity: 0.7,
+  },
+  cardDisabled: {
+    opacity: 0.5,
   },
   cardPlayers: { flex: 1, gap: 6 },
   playerRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
