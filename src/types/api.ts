@@ -26,6 +26,8 @@ export type Game = {
   roomCode: string | null
   createdAt: string
   analysisStatus: AnalysisStatus
+  // How the game ended: "checkmate" | "resign" | "abandonment" | "draw" | ...
+  finishReason: string | null
   movesJson?: string[]
 }
 

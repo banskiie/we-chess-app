@@ -1,0 +1,35 @@
+diff --git a/node_modules/react-native-chessboard/src/components/skia/board-background.tsx b/node_modules/react-native-chessboard/src/components/skia/board-background.tsx
+index 622afa8..d2f246b 100644
+--- a/node_modules/react-native-chessboard/src/components/skia/board-background.tsx
++++ b/node_modules/react-native-chessboard/src/components/skia/board-background.tsx
+@@ -22,7 +22,7 @@ export const BoardBackground: React.FC<BoardBackgroundProps> = React.memo(
+     const { pieceSize, colors, flipped, withLetters, withNumbers, fontSource } =
+       config;
+ 
+-    const fontSize = pieceSize * 0.15;
++    const fontSize = pieceSize * 0.22;
+ 
+     // When the consumer ships a custom font asset (e.g. require('./Inter.ttf'))
+     // useFont decodes it asynchronously and may briefly return null on the
+@@ -69,8 +69,8 @@ export const BoardBackground: React.FC<BoardBackgroundProps> = React.memo(
+           labels.push(
+             <Text
+               key={`col-${col}`}
+-              x={x + pieceSize - pieceSize * 0.15}
+-              y={y + pieceSize - pieceSize * 0.05}
++              x={x + pieceSize - pieceSize * 0.24}
++              y={y + pieceSize - pieceSize * 0.06}
+               text={columns[col]}
+               font={font}
+               color={labelColor}
+@@ -83,8 +83,8 @@ export const BoardBackground: React.FC<BoardBackgroundProps> = React.memo(
+           labels.push(
+             <Text
+               key={`row-${row}`}
+-              x={x + pieceSize * 0.05}
+-              y={y + pieceSize * 0.18}
++              x={x + pieceSize * 0.06}
++              y={y + pieceSize * 0.24}
+               text={rows[row]}
+               font={font}
+               color={labelColor}

@@ -1,27 +1,62 @@
 import { forwardRef, memo } from 'react';
 import Chessboard, { ChessboardRef, MoveResult } from 'react-native-chessboard';
+import { SourceSansPro_600SemiBold } from '@expo-google-fonts/source-sans-pro';
+
+// Lichess "brown" board theme. Merged over the library defaults (partial colors
+// are supported), so only the squares + last-move tint need to be specified.
+const LICHESS_BROWN = {
+  white: '#f0d9b5', // light squares
+  black: '#b58863', // dark squares
+  lastMoveHighlight: 'rgba(155, 199, 0, 0.41)',
+};
+
+// Explicit font for the Skia rank/file labels. Without it the library falls back
+// to a system font via matchFont, which silently fails to paint on some devices
+// (so the coordinates never appear).
+const LABEL_FONT = SourceSansPro_600SemiBold;
 
 export type ChessBoardProps = {
   fen?: string;
   boardKey?: number;
+  boardSize?: number;
   flipped?: boolean;
   gestureEnabled?: boolean;
   onMove?: (result: MoveResult) => void;
+  // Rank/file coordinates along the board edges (a–h, 1–8).
+  withLetters?: boolean;
+  withNumbers?: boolean;
 };
 
 // memo prevents the library's Chessboard from re-rendering (and resetting its
 // internal position) whenever a parent re-renders with unchanged board props.
 const ChessBoard = memo(
   forwardRef<ChessboardRef, ChessBoardProps>(
-    ({ fen, boardKey, flipped = false, gestureEnabled = true, onMove }, ref) => {
+    (
+      {
+        fen,
+        boardKey,
+        boardSize,
+        flipped = false,
+        gestureEnabled = true,
+        onMove,
+        withLetters = true,
+        withNumbers = true,
+      },
+      ref,
+    ) => {
       return (
         <Chessboard
           key={boardKey}
           ref={ref}
           fen={fen}
+          boardSize={boardSize}
           flipped={flipped}
           onMove={onMove}
           gestureEnabled={gestureEnabled}
+          colors={LICHESS_BROWN}
+          withLetters={withLetters}
+          withNumbers={withNumbers}
+          fontSource={LABEL_FONT}
         />
       );
     },
