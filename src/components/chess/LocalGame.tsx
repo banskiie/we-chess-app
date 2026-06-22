@@ -58,6 +58,7 @@ export default function LocalGame({ minutes, increment: incrementSeconds }: Loca
   const [turn, setTurn] = useState<Turn>('w');
   const [gameOver, setGameOver] = useState<string | null>(null);
   const [result, setResult] = useState<PgnResult | null>(null);
+  const [finishReason, setFinishReason] = useState<string | null>(null);
   const [started, setStarted] = useState(false);
   const [history, setHistory] = useState<ReadonlyArray<Move>>([]);
 
@@ -88,6 +89,7 @@ export default function LocalGame({ minutes, increment: incrementSeconds }: Loca
           if (next <= 0) {
             setResult('0-1');
             setGameOver('Black wins on time');
+            setFinishReason('timeout');
             return 0;
           }
           return next;
@@ -98,6 +100,7 @@ export default function LocalGame({ minutes, increment: incrementSeconds }: Loca
           if (next <= 0) {
             setResult('1-0');
             setGameOver('White wins on time');
+            setFinishReason('timeout');
             return 0;
           }
           return next;
@@ -120,18 +123,23 @@ export default function LocalGame({ minutes, increment: incrementSeconds }: Loca
     if (r.state.isCheckmate) {
       setResult(mover === 'w' ? '1-0' : '0-1');
       setGameOver(`${mover === 'w' ? 'White' : 'Black'} wins by checkmate`);
+      setFinishReason('checkmate');
     } else if (r.state.isStalemate) {
       setResult('1/2-1/2');
       setGameOver('Draw by stalemate');
+      setFinishReason('stalemate');
     } else if (r.state.isThreefoldRepetition) {
       setResult('1/2-1/2');
       setGameOver('Draw by repetition');
+      setFinishReason('draw');
     } else if (r.state.isInsufficientMaterial) {
       setResult('1/2-1/2');
       setGameOver('Draw by insufficient material');
+      setFinishReason('draw');
     } else if (r.state.isDraw) {
       setResult('1/2-1/2');
       setGameOver('Draw');
+      setFinishReason('draw');
     } else {
       setTurn(mover === 'w' ? 'b' : 'w');
     }
@@ -153,15 +161,21 @@ export default function LocalGame({ minutes, increment: incrementSeconds }: Loca
     const uciMoves = (history as Move[]).map(
       (m) => m.from + m.to + (m.promotion ?? '')
     );
-    await saveLocalGame({
-      whiteName: whiteName.trim(),
-      blackName: blackName.trim(),
-      initialTimeMs: infinite ? 0 : minutes * 60 * 1000,
-      incrementMs: incrementSeconds * 1000,
-      moves: uciMoves,
-      result: result ?? undefined,
-      playedAt: new Date().toISOString(),
-    });
+    try {
+      await saveLocalGame({
+        whiteName: whiteName.trim(),
+        blackName: blackName.trim(),
+        initialTimeMs: infinite ? 0 : minutes * 60 * 1000,
+        incrementMs: incrementSeconds * 1000,
+        moves: uciMoves,
+        result: result ?? undefined,
+        finishReason: finishReason ?? undefined,
+        playedAt: new Date().toISOString(),
+      });
+    } catch {
+      // Save failed (server unreachable?) — swallow so we still navigate back.
+      // The user isn't left stuck on the game-over screen.
+    }
     router.back();
   }
 
@@ -169,12 +183,15 @@ export default function LocalGame({ minutes, increment: incrementSeconds }: Loca
     if (outcome === 'white-resigns') {
       setResult('0-1');
       setGameOver(`${blackName || 'Black'} wins by resignation`);
+      setFinishReason('resign');
     } else if (outcome === 'black-resigns') {
       setResult('1-0');
       setGameOver(`${whiteName || 'White'} wins by resignation`);
+      setFinishReason('resign');
     } else {
       setResult('1/2-1/2');
       setGameOver('Draw by agreement');
+      setFinishReason('draw');
     }
   }
 
@@ -185,6 +202,7 @@ export default function LocalGame({ minutes, increment: incrementSeconds }: Loca
     setTurn('w');
     setGameOver(null);
     setResult(null);
+    setFinishReason(null);
     setStarted(false);
     setHistory([]);
     setSetupDone(false);
@@ -205,7 +223,7 @@ export default function LocalGame({ minutes, increment: incrementSeconds }: Loca
     setBlackNameError(bErr);
     if (wErr || bErr) return;
 
-    setOrientation({ flipped: swapped, fen: undefined, gen: 0 });
+    setOrientation((o) => ({ flipped: swapped, fen: undefined, gen: o.gen + 1 }));
     setSetupDone(true);
   }
 

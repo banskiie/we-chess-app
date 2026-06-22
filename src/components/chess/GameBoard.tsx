@@ -1,15 +1,15 @@
-import { forwardRef, useEffect, useRef, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   Modal,
   Pressable,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { ChessboardRef, Move, MoveResult } from 'react-native-chessboard';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { C, F } from '@/theme';
@@ -88,6 +88,16 @@ const GameBoard = forwardRef<ChessboardRef, GameBoardProps>(
     const [gameOverDismissed, setGameOverDismissed] = useState(false);
     const [finishModalVisible, setFinishModalVisible] = useState(false);
     const [saving, setSaving] = useState(false);
+    const [boardSize, setBoardSize] = useState<number | undefined>(undefined);
+
+    const onBoardLayout = useCallback(
+      (e: { nativeEvent: { layout: { width: number; height: number } } }) => {
+        const { width, height } = e.nativeEvent.layout;
+        const size = Math.floor(Math.min(width, height));
+        if (size > 0) setBoardSize(size);
+      },
+      [],
+    );
 
     useEffect(() => {
       if (gameOverMessage) setGameOverDismissed(false);
@@ -111,16 +121,17 @@ const GameBoard = forwardRef<ChessboardRef, GameBoardProps>(
     );
 
     return (
-      <SafeAreaView style={styles.container}>
+      <SafeAreaView style={styles.container} edges={['bottom']}>
         {/* Board is always rendered and never touched when switching tabs.
             History and game-over render as absolute overlays on top. */}
         <View style={styles.content}>
           <View style={styles.boardTab}>
             {flipped ? whiteClock : blackClock}
-            <View style={styles.board}>
+            <View style={styles.board} onLayout={onBoardLayout}>
               <ChessBoard
                 ref={ref}
                 boardKey={boardKey}
+                boardSize={boardSize}
                 fen={fen}
                 flipped={flipped}
                 onMove={onMove}
@@ -438,7 +449,7 @@ const styles = StyleSheet.create({
     gap: 12,
     padding: 16,
   },
-  board: {},
+  board: { width: '100%', aspectRatio: 1 },
 
   clockRow: {
     width: '100%',

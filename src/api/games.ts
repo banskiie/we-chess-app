@@ -33,6 +33,7 @@ export const saveLocalGame = (body: {
   moves?: string[]
   pgn?: string
   result?: "1-0" | "0-1" | "1/2-1/2"
+  finishReason?: string
   playedAt?: string
 }) => api.post<Game>("/games/local", body).then((r) => r.data)
 

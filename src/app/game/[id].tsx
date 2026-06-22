@@ -1,10 +1,11 @@
 import { useEffect, useRef } from "react"
 import { StyleSheet, View } from "react-native"
 import { useLocalSearchParams } from "expo-router"
-import Chessboard, { type ChessboardRef } from "react-native-chessboard"
+import { type ChessboardRef } from "react-native-chessboard"
 
 import { useGame } from "@/stores/gameStore"
 import { useGameSocket } from "@/socket/useGameSocket"
+import ChessBoard from "@/components/chess/ChessBoard"
 
 // Live game board. Connects to the /game socket, mirrors the server's
 // authoritative state, and emits the player's moves.
@@ -23,10 +24,10 @@ export default function GameScreen() {
 
   return (
     <View style={styles.container}>
-      <Chessboard
+      <ChessBoard
         ref={boardRef}
         fen={fen}
-        flipped={playerColor === "b"} // cosmetic: Black sees the board flipped
+        flipped={playerColor === "b"}
         onMove={({ move: m }) =>
           move(`${m.from}${m.to}${(m as { promotion?: string }).promotion ?? ""}`)
         }
