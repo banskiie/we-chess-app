@@ -41,7 +41,10 @@ export type StateUpdate = {
   result: string | null
   whiteTimeMs: number
   blackTimeMs: number
+  incrementMs?: number
   playerColor?: Color
+  whiteName?: string
+  blackName?: string
   whiteOnline?: boolean
   blackOnline?: boolean
   finishReason?: string | null

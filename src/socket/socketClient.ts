@@ -6,14 +6,18 @@ import { TOKEN_KEY } from "@/api/client"
 // Build an authenticated Socket.IO connection to a backend namespace.
 // RN has no cookies → pass the JWT via `auth`. Force the websocket transport
 // (RN doesn't do HTTP long-polling well).
+//
+// Extra handshake params (e.g. { gameId }) MUST go through `auth`, not `query`:
+// `query` is a Manager-level option, and the /lobby and /game namespaces share
+// one Manager (same host), so a per-namespace `query` is silently dropped.
+// `auth` is per-socket and always delivered as `socket.handshake.auth`.
 export async function connect(
   namespace: "game" | "lobby",
-  query: Record<string, string> = {},
+  params: Record<string, string> = {},
 ): Promise<Socket> {
   const token = await SecureStore.getItemAsync(TOKEN_KEY)
   return io(`${ENV.API_URL}/${namespace}`, {
     transports: ["websocket"],
-    auth: { token },
-    query,
+    auth: { token, ...params },
   })
 }

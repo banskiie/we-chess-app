@@ -4,6 +4,7 @@ import { router, useFocusEffect } from "expo-router"
 import { useCallback, useState } from "react"
 import {
   ActivityIndicator,
+  Alert,
   Modal,
   Pressable,
   ScrollView,
@@ -12,6 +13,8 @@ import {
   View,
 } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
+import { tc } from "@/chess/timeControls"
+import { useMatchmaking } from "@/socket/useMatchmaking"
 
 type IoniconsName = React.ComponentProps<typeof Ionicons>["name"]
 type ModeId = "bullet" | "blitz" | "rapid"
@@ -67,6 +70,7 @@ export default function Games() {
   const [selection, setSelection] = useState<Selection>(null)
   const [navigating, setNavigating] = useState(false)
   const [findingMatch, setFindingMatch] = useState(false)
+  const { find, cancel } = useMatchmaking()
 
   // Custom mode
   const [customModalVisible, setCustomModalVisible] = useState(false)
@@ -93,11 +97,18 @@ export default function Games() {
   }
 
   function handleOnline() {
+    if (!selection) return
+    const { minutes, increment } = selection.variation
     setFindingMatch(true)
+    find(tc(minutes, increment), (message) => {
+      setFindingMatch(false)
+      Alert.alert("Matchmaking", message)
+    })
   }
 
   function handleCancelFindMatch() {
     setFindingMatch(false)
+    cancel()
   }
 
   function handleCustomCardPress() {
