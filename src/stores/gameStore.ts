@@ -21,7 +21,7 @@ type GameState = {
   lastMove: string | null
   result: string | null
   finishReason: string | null
-  moveCount: number
+  moves: string[]
   applyState: (s: StateUpdate) => void
   setPresence: (color: Color, online: boolean) => void
   reset: () => void
@@ -42,7 +42,7 @@ const initial = {
   lastMove: null,
   result: null,
   finishReason: null,
-  moveCount: 0,
+  moves: [] as string[],
 }
 
 export const useGame = create<GameState>((set) => ({
@@ -63,7 +63,7 @@ export const useGame = create<GameState>((set) => ({
       lastMove: s.lastMove ?? prev.lastMove,
       result: s.result ?? prev.result,
       finishReason: s.finishReason ?? prev.finishReason,
-      moveCount: s.moves?.length ?? prev.moveCount,
+      moves: s.moves ?? prev.moves,
     })),
   // From the /game socket's `player_status` event — opponent (or self)
   // connection presence, shown as a live dot next to each name.

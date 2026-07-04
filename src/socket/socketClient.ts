@@ -19,5 +19,14 @@ export async function connect(
   return io(`${ENV.API_URL}/${namespace}`, {
     transports: ["websocket"],
     auth: { token, ...params },
+    // socket.io-client reconnects automatically on transport drop, resending
+    // this same `auth` payload each attempt — no extra wiring needed for
+    // token/gameId to survive a reconnect. Just tune the backoff: quick
+    // enough to feel responsive on a game screen, capped so a long outage
+    // doesn't hammer the server.
+    reconnection: true,
+    reconnectionAttempts: Infinity,
+    reconnectionDelay: 500,
+    reconnectionDelayMax: 4000,
   })
 }

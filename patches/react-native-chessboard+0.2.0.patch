@@ -1,3 +1,87 @@
+diff --git a/node_modules/react-native-chessboard/src/components/promotion-dialog.tsx b/node_modules/react-native-chessboard/src/components/promotion-dialog.tsx
+index a3f67bf..c30a1c1 100644
+--- a/node_modules/react-native-chessboard/src/components/promotion-dialog.tsx
++++ b/node_modules/react-native-chessboard/src/components/promotion-dialog.tsx
+@@ -1,10 +1,11 @@
+-import React from 'react';
++import React, { useState } from 'react';
+ import {
+   StyleSheet,
+   TouchableOpacity,
+   Image,
+   Modal,
+   Pressable,
++  View,
+ } from 'react-native';
+ import type { PieceSymbol } from 'chess.js';
+ import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
+@@ -13,17 +14,31 @@ import { PIECE_SOURCES } from '../assets/piece-images';
+ 
+ const PROMOTION_PIECES: PieceSymbol[] = ['q', 'r', 'b', 'n'];
+ 
++interface BoardRect {
++  x: number;
++  y: number;
++  width: number;
++  height: number;
++}
++
+ interface PromotionDialogProps {
+   color: 'w' | 'b';
+   onSelect: (piece: PieceSymbol) => void;
+   onCancel: () => void;
+   config: BoardConfig;
++  // The board's measured on-screen rect (see gesture-board.tsx). The dialog
++  // renders in a Modal — a portal detached from the normal view tree — so it
++  // needs this to center itself on the board instead of the whole screen.
++  boardRect: BoardRect;
+ }
+ 
+ const styles = StyleSheet.create({
+-  overlay: {
++  backdrop: {
+     ...StyleSheet.absoluteFillObject,
+     backgroundColor: 'rgba(0, 0, 0, 0.5)',
++  },
++  centerBox: {
++    position: 'absolute',
+     justifyContent: 'center',
+     alignItems: 'center',
+   },
+@@ -50,12 +65,22 @@ const styles = StyleSheet.create({
+ });
+ 
+ export const PromotionDialog: React.FC<PromotionDialogProps> = React.memo(
+-  ({ color, onSelect, onCancel, config }) => {
++  ({ color, onSelect, onCancel, config, boardRect }) => {
+     const { colors } = config;
++    // Re-measured on the layout pass right before this mounted, so it's
++    // already accurate — no extra async measurement/flash needed here.
++    const [rect] = useState(boardRect);
+ 
+     return (
+       <Modal transparent visible animationType="fade" onRequestClose={onCancel}>
+-        <Pressable style={styles.overlay} onPress={onCancel}>
++        <Pressable style={styles.backdrop} onPress={onCancel} />
++        <View
++          pointerEvents="box-none"
++          style={[
++            styles.centerBox,
++            { left: rect.x, top: rect.y, width: rect.width, height: rect.height },
++          ]}
++        >
+           <Animated.View
+             entering={FadeIn.duration(200)}
+             exiting={FadeOut.duration(200)}
+@@ -81,7 +106,7 @@ export const PromotionDialog: React.FC<PromotionDialogProps> = React.memo(
+               );
+             })}
+           </Animated.View>
+-        </Pressable>
++        </View>
+       </Modal>
+     );
+   }
 diff --git a/node_modules/react-native-chessboard/src/components/skia/board-background.tsx b/node_modules/react-native-chessboard/src/components/skia/board-background.tsx
 index 622afa8..f295b2e 100644
 --- a/node_modules/react-native-chessboard/src/components/skia/board-background.tsx
@@ -46,3 +130,61 @@ index 622afa8..f295b2e 100644
                text={rows[row]}
                font={font}
                color={labelColor}
+diff --git a/node_modules/react-native-chessboard/src/components/skia/gesture-board.tsx b/node_modules/react-native-chessboard/src/components/skia/gesture-board.tsx
+index b4a278c..0a046db 100644
+--- a/node_modules/react-native-chessboard/src/components/skia/gesture-board.tsx
++++ b/node_modules/react-native-chessboard/src/components/skia/gesture-board.tsx
+@@ -76,6 +76,24 @@ export const GestureBoard = forwardRef<ChessboardRef, GestureBoardProps>(
+     const promotionInfoRef = useRef<PromotionInfo | null>(null);
+     const [showPromotion, setShowPromotion] = useState(false);
+ 
++    // The promotion dialog renders in a full-screen Modal (a portal, detached
++    // from this component's place in the view tree) so it can paint above
++    // everything reliably. To center it on the BOARD rather than the whole
++    // screen, we measure the board View's actual on-screen rect (below) and
++    // hand that to the dialog.
++    const boardViewRef = useRef<View>(null);
++    const [boardRect, setBoardRect] = useState<{
++      x: number;
++      y: number;
++      width: number;
++      height: number;
++    } | null>(null);
++    const measureBoard = useCallback(() => {
++      boardViewRef.current?.measureInWindow((x, y, width, height) => {
++        setBoardRect({ x, y, width, height });
++      });
++    }, []);
++
+     const handlePromotionRequired = useCallback((info: PromotionInfo) => {
+       // If a promotion is somehow already pending, abandon it (resolving its
+       // move() promise) before replacing it, so the old one never leaks.
+@@ -245,7 +263,12 @@ export const GestureBoard = forwardRef<ChessboardRef, GestureBoardProps>(
+     return (
+       <GestureHandlerRootView style={containerStyle}>
+         <GestureDetector gesture={gesture}>
+-          <View style={containerStyle}>
++          <View
++            ref={boardViewRef}
++            collapsable={false}
++            style={containerStyle}
++            onLayout={measureBoard}
++          >
+             <SkiaBoard
+               config={config}
+               boardState={boardState}
+@@ -255,12 +278,13 @@ export const GestureBoard = forwardRef<ChessboardRef, GestureBoardProps>(
+             />
+           </View>
+         </GestureDetector>
+-        {showPromotion && promotionInfoRef.current && (
++        {showPromotion && promotionInfoRef.current && boardRect && (
+           <PromotionDialog
+             color={promotionInfoRef.current.color}
+             onSelect={handlePromotionSelect}
+             onCancel={handlePromotionCancel}
+             config={config}
++            boardRect={boardRect}
+           />
+         )}
+       </GestureHandlerRootView>

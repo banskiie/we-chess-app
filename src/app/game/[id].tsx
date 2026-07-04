@@ -1,21 +1,29 @@
+import type { ComponentProps } from "react"
 import { useEffect, useMemo, useState } from "react"
 import {
   ActivityIndicator,
   Alert,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
 import { router, useLocalSearchParams } from "expo-router"
 import Ionicons from "@expo/vector-icons/Ionicons"
+import { Chess } from "chess.js"
 
 import { useGame } from "@/stores/gameStore"
 import { useGameSocket } from "@/socket/useGameSocket"
 import ChessBoard from "@/components/chess/ChessBoard"
+import { uciToMove } from "@/chess/uci"
 import type { Color } from "@/types/api"
 import { C, F } from "@/theme"
+
+// One row per full move number: White's SAN, then Black's (if played yet).
+type MoveRow = { num: number; white: string; black: string | null }
 
 // How a finished game ended → human suffix shown after the result line.
 const REASON_SUFFIX: Record<string, string> = {
@@ -24,6 +32,7 @@ const REASON_SUFFIX: Record<string, string> = {
   timeout: "on time",
   abandonment: "by abandonment",
   stalemate: "by stalemate",
+  agreement: "by agreement",
   draw: "",
 }
 
@@ -39,7 +48,13 @@ function formatClock(ms: number) {
 // legality and game end — we only render and forward intent.
 export default function GameScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
-  const { move, resign } = useGameSocket(id)
+  const { move, resign, offerDraw, drawOfferPending, connection } = useGameSocket(id)
+
+  // The Skia chessboard needs an explicit square size — without it the
+  // library defaults its canvas to the full window width, which overflows
+  // (and gets clipped by) this padded, flex-sized container.
+  const { width: windowWidth } = useWindowDimensions()
+  const boardSize = windowWidth - s.content.paddingHorizontal * 2
 
   const fen = useGame((s) => s.fen)
   const turn = useGame((s) => s.turn)
@@ -53,6 +68,33 @@ export default function GameScreen() {
   const blackOnline = useGame((s) => s.blackOnline)
   const result = useGame((s) => s.result)
   const finishReason = useGame((s) => s.finishReason)
+  const moves = useGame((s) => s.moves)
+
+  // "Game" and "Moves" switch the panel below the player rows. "Resign" isn't
+  // a panel — it's an action, handled by handleResign below.
+  const [activeTab, setActiveTab] = useState<"game" | "moves">("game")
+
+  // Replay the server's UCI move list through chess.js to get SAN/PGN-style
+  // move pairs for the Moves tab. Assumes a standard starting position.
+  const moveRows = useMemo(() => {
+    const chess = new Chess()
+    const rows: MoveRow[] = []
+    for (let i = 0; i < moves.length; i++) {
+      let san: string | null = null
+      try {
+        san = chess.move(uciToMove(moves[i]))?.san ?? null
+      } catch {
+        break
+      }
+      if (san === null) break
+      if (i % 2 === 0) {
+        rows.push({ num: i / 2 + 1, white: san, black: null })
+      } else {
+        rows[rows.length - 1].black = san
+      }
+    }
+    return rows
+  }, [moves])
 
   const flipped = playerColor === "b"
   const isOver = status === "finished" || status === "abandoned"
@@ -76,6 +118,10 @@ export default function GameScreen() {
     return () => clearInterval(tick)
   }, [status, turn])
 
+  function leave() {
+    router.replace("/")
+  }
+
   function handleResign() {
     Alert.alert("Resign", "Are you sure you want to resign this game?", [
       { text: "Cancel", style: "cancel" },
@@ -83,8 +129,12 @@ export default function GameScreen() {
     ])
   }
 
-  function leave() {
-    router.replace("/")
+  function handleOfferDraw() {
+    if (drawOfferPending) return
+    Alert.alert("Offer Draw", "Offer your opponent a draw?", [
+      { text: "Cancel", style: "cancel" },
+      { text: "Offer", onPress: () => offerDraw() },
+    ])
   }
 
   // Perspective-aware result text for the game-over overlay.
@@ -114,57 +164,105 @@ export default function GameScreen() {
 
   return (
     <SafeAreaView style={s.container} edges={["bottom"]}>
-      {/* Opponent (top) */}
-      <PlayerRow
-        name={opponentName}
-        online={opponentOnline}
-        time={opponentTime}
-        active={status === "ongoing" && turn === opponentColor}
-      />
-
-      {/* Don't mount the board until we know our color: the chessboard library
-          can't reliably flip after mount (pieces end up on wrong-colored
-          squares), so we render it already-oriented from the first frame.
-          The controlled `fen` prop then keeps it in sync with the server. */}
-      <View style={s.board}>
-        {playerColor ? (
-          <ChessBoard
-            boardKey={flipped ? 1 : 0}
-            fen={fen}
-            flipped={flipped}
-            gestureEnabled={myTurn}
-            onMove={({ move: m }) =>
-              move(`${m.from}${m.to}${(m as { promotion?: string }).promotion ?? ""}`)
-            }
-          />
-        ) : (
-          <View style={s.boardPlaceholder}>
-            <ActivityIndicator size="large" color={C.accent} />
-          </View>
-        )}
-      </View>
-
-      {/* Me (bottom) */}
-      <PlayerRow
-        name={myName}
-        online={myOnline}
-        time={myTime}
-        active={myTurn}
-      />
-
-      {/* Action bar */}
-      <View style={s.actions}>
-        {status === "ongoing" ? (
-          <Pressable style={s.resignBtn} onPress={handleResign}>
-            <Ionicons name="flag-outline" size={18} color={C.danger} />
-            <Text style={s.resignText}>Resign</Text>
+      {connection === "reconnecting" && (
+        <View style={s.connBanner}>
+          <ActivityIndicator size="small" color={C.text} />
+          <Text style={s.connBannerText}>Reconnecting…</Text>
+        </View>
+      )}
+      {connection === "offline" && (
+        <View style={[s.connBanner, s.connBannerOffline]}>
+          <Ionicons name="cloud-offline-outline" size={16} color={C.text} />
+          <Text style={s.connBannerText}>Connection lost</Text>
+          <Pressable onPress={leave}>
+            <Text style={s.connBannerAction}>Leave</Text>
           </Pressable>
-        ) : status === "waiting" ? (
-          <View style={s.waitRow}>
-            <ActivityIndicator size="small" color={C.subtext} />
-            <Text style={s.waitText}>Waiting for opponent…</Text>
+        </View>
+      )}
+
+      {activeTab === "moves" ? (
+        <View style={s.content}>
+          <MovesList rows={moveRows} />
+        </View>
+      ) : (
+        <View style={s.content}>
+          {/* Opponent (top) */}
+          <PlayerRow
+            name={opponentName}
+            online={opponentOnline}
+            time={opponentTime}
+            active={status === "ongoing" && turn === opponentColor}
+          />
+
+          {/* Don't mount the board until we know our color: the chessboard library
+              can't reliably flip after mount (pieces end up on wrong-colored
+              squares), so we render it already-oriented from the first frame.
+              The controlled `fen` prop then keeps it in sync with the server. */}
+          <View style={[s.board, { width: boardSize, height: boardSize }]}>
+            {playerColor ? (
+              <ChessBoard
+                boardKey={flipped ? 1 : 0}
+                boardSize={boardSize}
+                fen={fen}
+                flipped={flipped}
+                gestureEnabled={myTurn}
+                onMove={({ move: m }) =>
+                  move(`${m.from}${m.to}${(m as { promotion?: string }).promotion ?? ""}`)
+                }
+              />
+            ) : (
+              <View style={s.boardPlaceholder}>
+                <ActivityIndicator size="large" color={C.accent} />
+              </View>
+            )}
           </View>
-        ) : null}
+
+          {/* Me (bottom) */}
+          <PlayerRow
+            name={myName}
+            online={myOnline}
+            time={myTime}
+            active={myTurn}
+          />
+
+          {status === "waiting" && (
+            <View style={s.waitRow}>
+              <ActivityIndicator size="small" color={C.subtext} />
+              <Text style={s.waitText}>Waiting for opponent…</Text>
+            </View>
+          )}
+        </View>
+      )}
+
+      {/* Bottom navbar */}
+      <View style={s.navBar}>
+        <NavItem
+          icon="grid"
+          label="Game"
+          active={activeTab === "game"}
+          onPress={() => setActiveTab("game")}
+        />
+        <NavItem
+          icon="list"
+          label="Moves"
+          active={activeTab === "moves"}
+          onPress={() => setActiveTab("moves")}
+        />
+        <NavItem
+          icon="remove-circle"
+          label={drawOfferPending ? "Offered" : "Draw"}
+          active={false}
+          disabled={status !== "ongoing" || drawOfferPending}
+          onPress={handleOfferDraw}
+        />
+        <NavItem
+          icon="flag"
+          label="Resign"
+          active={false}
+          danger
+          disabled={status !== "ongoing"}
+          onPress={handleResign}
+        />
       </View>
 
       {/* Game-over overlay */}
@@ -216,16 +314,79 @@ function PlayerRow({
   )
 }
 
+function MovesList({ rows }: { rows: MoveRow[] }) {
+  if (rows.length === 0) {
+    return (
+      <View style={s.movesEmpty}>
+        <Ionicons name="list-outline" size={28} color={C.subtext} />
+        <Text style={s.movesEmptyText}>No moves yet</Text>
+      </View>
+    )
+  }
+  return (
+    <ScrollView
+      style={s.movesList}
+      contentContainerStyle={s.movesListContent}
+      showsVerticalScrollIndicator={false}
+    >
+      {rows.map((row) => (
+        <View key={row.num} style={s.moveRow}>
+          <Text style={s.moveNum}>{row.num}.</Text>
+          <Text style={s.moveSan}>{row.white}</Text>
+          <Text style={s.moveSan}>{row.black ?? ""}</Text>
+        </View>
+      ))}
+    </ScrollView>
+  )
+}
+
+function NavItem({
+  icon,
+  label,
+  active,
+  danger,
+  disabled,
+  onPress,
+}: {
+  icon: "grid" | "list" | "flag" | "remove-circle"
+  label: string
+  active: boolean
+  danger?: boolean
+  disabled?: boolean
+  onPress: () => void
+}) {
+  const tint = disabled
+    ? C.border
+    : danger
+      ? C.danger
+      : active
+        ? C.accent
+        : C.subtext
+  const name = (active ? icon : `${icon}-outline`) as ComponentProps<
+    typeof Ionicons
+  >["name"]
+  return (
+    <Pressable style={s.navItem} onPress={onPress} disabled={disabled}>
+      <Ionicons name={name} size={24} color={tint} style={s.navIcon} />
+      <Text style={[s.navLabel, { color: tint }]}>{label}</Text>
+    </Pressable>
+  )
+}
+
 const s = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: C.bg,
     flexDirection: "column",
+  },
+  content: {
+    flex: 1,
+    justifyContent: "center",
     gap: 8,
     paddingHorizontal: 12,
     paddingVertical: 8,
   },
-  board: { flex: 1, aspectRatio: 1, alignSelf: "center" },
+  board: { alignSelf: "center" },
   boardPlaceholder: { flex: 1, alignItems: "center", justifyContent: "center" },
 
   playerRow: {
@@ -241,6 +402,24 @@ const s = StyleSheet.create({
     paddingHorizontal: 16,
   },
   playerRowActive: { borderColor: C.accent, backgroundColor: "#3A2810" },
+
+  connBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: "#8E6A00",
+    paddingVertical: 8,
+  },
+  connBannerOffline: { backgroundColor: C.danger },
+  connBannerText: { fontFamily: F.semiBold, color: C.text, fontSize: 13 },
+  connBannerAction: {
+    fontFamily: F.bold,
+    color: C.text,
+    fontSize: 13,
+    textDecorationLine: "underline",
+    marginLeft: 4,
+  },
   nameCol: { flexDirection: "row", alignItems: "center", gap: 8 },
   dot: { width: 9, height: 9, borderRadius: 5 },
   dotOnline: { backgroundColor: "#34C759" },
@@ -249,20 +428,37 @@ const s = StyleSheet.create({
   clock: { fontFamily: F.bold, color: C.text, fontSize: 22 },
   clockActive: { color: C.accent },
 
-  actions: { minHeight: 44, alignItems: "center", justifyContent: "center" },
-  resignBtn: {
+  waitRow: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
+  waitText: { fontFamily: F.semiBold, color: C.subtext, fontSize: 14 },
+
+  movesList: { flex: 1 },
+  movesListContent: { paddingBottom: 16 },
+  moveRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-    borderWidth: 1,
-    borderColor: C.border,
-    borderRadius: 10,
+    gap: 12,
     paddingVertical: 10,
-    paddingHorizontal: 22,
+    paddingHorizontal: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: C.border,
   },
-  resignText: { fontFamily: F.semiBold, color: C.danger, fontSize: 15 },
-  waitRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  waitText: { fontFamily: F.semiBold, color: C.subtext, fontSize: 14 },
+  moveNum: { width: 28, fontFamily: F.semiBold, color: C.subtext, fontSize: 14 },
+  moveSan: { flex: 1, fontFamily: F.semiBold, color: C.text, fontSize: 15 },
+  movesEmpty: { flex: 1, alignItems: "center", justifyContent: "center", gap: 8 },
+  movesEmptyText: { fontFamily: F.semiBold, color: C.subtext, fontSize: 14 },
+
+  navBar: {
+    flexDirection: "row",
+    backgroundColor: C.card,
+    borderTopWidth: 1,
+    borderTopColor: C.border,
+    height: 84,
+    paddingTop: 14,
+    paddingBottom: 18,
+  },
+  navItem: { flex: 1, alignItems: "center" },
+  navIcon: { marginBottom: 6 },
+  navLabel: { fontFamily: F.semiBold, fontSize: 12 },
 
   overlay: {
     position: "absolute",

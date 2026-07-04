@@ -6,6 +6,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import ChessBoard from './ChessBoard';
 import { C, F } from '@/theme';
 import type { AnalysisRow } from '@/types/api';
+import { uciToMove } from '@/chess/uci';
 
 const FAST_INTERVAL_MS = 500;
 const EVAL_BAR_WIDTH = 14;
@@ -25,14 +26,6 @@ const CLASSIFICATION: Record<string, { label: string; color: string; lead: strin
 };
 
 // ── helpers ────────────────────────────────────────────────────────────────
-
-function uciToMove(uci: string) {
-  return {
-    from: uci.slice(0, 2) as any,
-    to: uci.slice(2, 4) as any,
-    promotion: (uci.slice(4) || undefined) as any,
-  };
-}
 
 function formatEval(cp: number | null): string {
   if (cp === null) return '';

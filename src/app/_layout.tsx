@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { Text } from 'react-native';
 import { Stack, router, useRootNavigationState } from 'expo-router';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -12,6 +12,7 @@ import {
 } from '@expo-google-fonts/source-sans-pro';
 
 import { useAuth } from '@/stores/authStore';
+import { getCurrentGame } from '@/api/games';
 import { C, F } from '@/theme';
 
 SplashScreen.preventAutoHideAsync();
@@ -27,6 +28,7 @@ export default function RootLayout() {
   const ready = useAuth((s) => s.ready);
   const token = useAuth((s) => s.token);
   const navState = useRootNavigationState();
+  const resumedRef = useRef(false);
 
   const [fontsLoaded] = useFonts({
     SourceSansPro_400Regular,
@@ -45,7 +47,24 @@ export default function RootLayout() {
   useEffect(() => {
     if (!navState?.key) return; // navigator not mounted yet
     if (!ready) return;
-    if (!token) router.replace('/login');
+    if (!token) {
+      router.replace('/login');
+      return;
+    }
+
+    // Once per app session (not on every navigation), check for a game the
+    // user left mid-play — matchmade, custom-room waiting, or ongoing — and
+    // drop them straight back into it. The server already ignores stale
+    // waiting/ongoing rows (see getCurrentGame), so this is safe to always run.
+    if (resumedRef.current) return;
+    resumedRef.current = true;
+    getCurrentGame()
+      .then((game) => {
+        if (game) router.replace(`/game/${game.id}`);
+      })
+      .catch(() => {
+        // Not fatal — the user just lands on the normal home screen.
+      });
   }, [navState?.key, ready, token]);
 
   if (!fontsLoaded) return null;

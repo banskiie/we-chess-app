@@ -8,13 +8,16 @@ import {
   Modal,
   Pressable,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
 import { tc } from "@/chess/timeControls"
 import { useMatchmaking } from "@/socket/useMatchmaking"
+import { useCustomRoom } from "@/socket/useCustomRoom"
 
 type IoniconsName = React.ComponentProps<typeof Ionicons>["name"]
 type ModeId = "bullet" | "blitz" | "rapid"
@@ -71,12 +74,22 @@ export default function Games() {
   const [navigating, setNavigating] = useState(false)
   const [findingMatch, setFindingMatch] = useState(false)
   const { find, cancel } = useMatchmaking()
+  const { create: createRoom, cancel: cancelRoom, join: joinRoom } = useCustomRoom()
 
   // Custom mode
   const [customModalVisible, setCustomModalVisible] = useState(false)
   const [infiniteTime, setInfiniteTime] = useState(false)
   const [editMinutes, setEditMinutes] = useState(5)
   const [editIncrement, setEditIncrement] = useState(0)
+
+  // Custom online room — hosting
+  const [creatingRoom, setCreatingRoom] = useState(false)
+  const [hostRoomCode, setHostRoomCode] = useState<string | null>(null)
+
+  // Custom online room — joining
+  const [joinModalVisible, setJoinModalVisible] = useState(false)
+  const [joinCode, setJoinCode] = useState("")
+  const [joiningRoom, setJoiningRoom] = useState(false)
 
   useFocusEffect(
     useCallback(() => {
@@ -130,6 +143,55 @@ export default function Games() {
 
   function handleCustomCancel() {
     setCustomModalVisible(false)
+  }
+
+  async function handleCreateRoom() {
+    if (creatingRoom) return
+    setCreatingRoom(true)
+    try {
+      const code = await createRoom(
+        infiniteTime ? tc(0, 0) : tc(editMinutes, editIncrement),
+      )
+      setCustomModalVisible(false)
+      setHostRoomCode(code)
+    } catch (err) {
+      Alert.alert("Custom Online Room", err instanceof Error ? err.message : "Could not create room.")
+    } finally {
+      setCreatingRoom(false)
+    }
+  }
+
+  function handleCancelRoom() {
+    setHostRoomCode(null)
+    cancelRoom()
+  }
+
+  function handleShareRoomCode() {
+    if (!hostRoomCode) return
+    Share.share({ message: `Join my we-chess game! Room code: ${hostRoomCode}` })
+  }
+
+  function handleJoinCardPress() {
+    setJoinCode("")
+    setJoinModalVisible(true)
+  }
+
+  async function handleJoinRoom() {
+    if (joiningRoom || joinCode.trim().length === 0) return
+    setJoiningRoom(true)
+    try {
+      const gameId = await joinRoom(joinCode)
+      setJoinModalVisible(false)
+      router.replace(`/game/${gameId}`)
+    } catch (err) {
+      Alert.alert("Join Room", err instanceof Error ? err.message : "Could not join room.")
+    } finally {
+      setJoiningRoom(false)
+    }
+  }
+
+  function handleJoinCancel() {
+    setJoinModalVisible(false)
   }
 
   const modeLabel = MODES.find((m) => m.id === selection?.modeId)?.label
@@ -198,6 +260,11 @@ export default function Games() {
               {`${editMinutes} min${editIncrement > 0 ? ` | ${editIncrement}s` : ""}`}
             </Text>
             <Ionicons name="create-outline" size={15} color={C.subtext} />
+          </Pressable>
+
+          <Pressable style={styles.joinRoomCard} onPress={handleJoinCardPress}>
+            <Ionicons name="key-outline" size={16} color={C.accent} />
+            <Text style={styles.joinRoomText}>Join Room by Code</Text>
           </Pressable>
         </View>
       </ScrollView>
@@ -297,6 +364,17 @@ export default function Games() {
 
             <View style={styles.modalActions}>
               <Pressable
+                style={styles.onlineBtn}
+                onPress={handleCreateRoom}
+                disabled={creatingRoom}
+              >
+                {creatingRoom ? (
+                  <ActivityIndicator size="small" color="#A8D5B5" />
+                ) : (
+                  <Text style={styles.onlineBtnText}>Create Online Room</Text>
+                )}
+              </Pressable>
+              <Pressable
                 style={styles.confirmBtn}
                 onPress={handleCustomLocal}
                 disabled={navigating}
@@ -334,6 +412,75 @@ export default function Games() {
             <Pressable style={styles.modalCancelBtn} onPress={handleCancelFindMatch}>
               <Text style={styles.modalCancelBtnText}>Cancel</Text>
             </Pressable>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Hosting a custom room — waiting for the guest to join */}
+      <Modal
+        visible={hostRoomCode !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={handleCancelRoom}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Room Created</Text>
+            <Text style={styles.modalSubtitle}>Share this code with your opponent</Text>
+            <View style={styles.roomCodeBox}>
+              <Text style={styles.roomCodeText}>{hostRoomCode}</Text>
+            </View>
+            <Pressable style={styles.shareBtn} onPress={handleShareRoomCode}>
+              <Ionicons name="share-outline" size={16} color={C.text} />
+              <Text style={styles.shareBtnText}>Share Code</Text>
+            </Pressable>
+            <View style={styles.waitingRow}>
+              <ActivityIndicator size="small" color={C.subtext} />
+              <Text style={styles.modalSubtitle}>Waiting for opponent…</Text>
+            </View>
+            <Pressable style={styles.modalCancelBtn} onPress={handleCancelRoom}>
+              <Text style={styles.modalCancelBtnText}>Cancel</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Join a custom room by code */}
+      <Modal
+        visible={joinModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={handleJoinCancel}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Join Room</Text>
+            <TextInput
+              style={styles.roomCodeInput}
+              value={joinCode}
+              onChangeText={(t) => setJoinCode(t.toUpperCase())}
+              placeholder="ROOM CODE"
+              placeholderTextColor={C.subtext}
+              autoCapitalize="characters"
+              autoCorrect={false}
+              maxLength={6}
+            />
+            <View style={styles.modalActions}>
+              <Pressable
+                style={[styles.confirmBtn, joinCode.trim().length === 0 && styles.stepperDisabled]}
+                onPress={handleJoinRoom}
+                disabled={joiningRoom || joinCode.trim().length === 0}
+              >
+                {joiningRoom ? (
+                  <ActivityIndicator size="small" color="#1C1C1E" />
+                ) : (
+                  <Text style={styles.confirmBtnText}>Join</Text>
+                )}
+              </Pressable>
+              <Pressable style={styles.modalCancelBtn} onPress={handleJoinCancel}>
+                <Text style={styles.modalCancelBtnText}>Cancel</Text>
+              </Pressable>
+            </View>
           </View>
         </View>
       </Modal>
@@ -378,6 +525,20 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     paddingVertical: 14,
   },
+
+  joinRoomCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: C.card,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: C.accent,
+    paddingVertical: 12,
+    marginTop: 8,
+  },
+  joinRoomText: { fontFamily: F.semiBold, fontSize: 14, color: C.accent },
 
   actionBar: {
     flexDirection: "column",
@@ -433,6 +594,48 @@ const styles = StyleSheet.create({
   },
   modalTitle: { fontFamily: F.bold, fontSize: 18, color: C.text },
   modalSubtitle: { fontFamily: F.semiBold, fontSize: 14, color: C.subtext },
+
+  roomCodeBox: {
+    width: "100%",
+    backgroundColor: C.bg,
+    borderWidth: 1,
+    borderColor: C.border,
+    borderRadius: 10,
+    paddingVertical: 18,
+    alignItems: "center",
+  },
+  roomCodeText: {
+    fontFamily: F.bold,
+    fontSize: 32,
+    letterSpacing: 6,
+    color: C.accent,
+  },
+  shareBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    borderWidth: 1,
+    borderColor: C.border,
+    borderRadius: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 18,
+  },
+  shareBtnText: { fontFamily: F.semiBold, fontSize: 14, color: C.text },
+  waitingRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+
+  roomCodeInput: {
+    width: "100%",
+    backgroundColor: C.bg,
+    borderWidth: 1,
+    borderColor: C.border,
+    borderRadius: 10,
+    paddingVertical: 14,
+    textAlign: "center",
+    fontFamily: F.bold,
+    fontSize: 24,
+    letterSpacing: 6,
+    color: C.text,
+  },
 
   toggleRow: {
     width: "100%",

@@ -13,6 +13,9 @@ export const createCustomGame = (
 export const joinCustomGame = (roomCode: string) =>
   api.post<Game>("/games/custom/join", { roomCode }).then((r) => r.data)
 
+export const cancelGame = (id: string) =>
+  api.post<{ detail: string }>(`/games/${id}/cancel`).then((r) => r.data)
+
 export const getLibrary = (params?: {
   mode?: string
   source?: string
