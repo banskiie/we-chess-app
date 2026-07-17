@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { router, useNavigation } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { ChessboardRef, Move, MoveResult } from 'react-native-chessboard';
 import GameBoard from './GameBoard';
 import { saveLocalGame } from '@/api/games';
@@ -230,6 +231,10 @@ export default function LocalGame({ minutes, increment: incrementSeconds }: Loca
   // ── Setup screen ─────────────────────────────────────────────────────────
   if (!setupDone) {
     return (
+      // Top is already handled by the Stack header ("Local Game"); bottom
+      // needs it explicitly so "Continue" clears Android's 3-button nav bar
+      // instead of sitting flush against (or behind) it under edge-to-edge.
+      <SafeAreaView style={s.flex1} edges={['bottom']}>
       <KeyboardAvoidingView
         style={s.flex1}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -289,6 +294,7 @@ export default function LocalGame({ minutes, increment: incrementSeconds }: Loca
           </Pressable>
         </ScrollView>
       </KeyboardAvoidingView>
+      </SafeAreaView>
     );
   }
 

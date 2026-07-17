@@ -4,7 +4,7 @@ import { C, F } from '@/theme';
 
 export default function Tournaments() {
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['top']}>
       <Text style={styles.title}>🏆 Tournaments</Text>
       <Text style={styles.subtitle}>Coming soon</Text>
     </SafeAreaView>

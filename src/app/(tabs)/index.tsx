@@ -197,7 +197,7 @@ export default function Games() {
   const modeLabel = MODES.find((m) => m.id === selection?.modeId)?.label
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['top']}>
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scroll}

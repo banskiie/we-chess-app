@@ -189,6 +189,7 @@ export default function GameScreen() {
           {/* Opponent (top) */}
           <PlayerRow
             name={opponentName}
+            color={opponentColor}
             online={opponentOnline}
             time={opponentTime}
             active={status === "ongoing" && turn === opponentColor}
@@ -220,6 +221,7 @@ export default function GameScreen() {
           {/* Me (bottom) */}
           <PlayerRow
             name={myName}
+            color={playerColor}
             online={myOnline}
             time={myTime}
             active={myTurn}
@@ -294,11 +296,13 @@ export default function GameScreen() {
 
 function PlayerRow({
   name,
+  color,
   online,
   time,
   active,
 }: {
   name: string
+  color: Color | null
   online: boolean
   time: string
   active: boolean
@@ -306,8 +310,25 @@ function PlayerRow({
   return (
     <View style={[s.playerRow, active && s.playerRowActive]}>
       <View style={s.nameCol}>
-        <View style={[s.dot, online ? s.dotOnline : s.dotOffline]} />
-        <Text style={s.playerName}>{name}</Text>
+        <View
+          style={[
+            s.playerAvatar,
+            color === "w" ? s.avatarWhite : color === "b" ? s.avatarBlack : null,
+          ]}
+        >
+          <Ionicons
+            name="person"
+            size={20}
+            color={color === "w" ? "#1C1C1E" : color === "b" ? "#F2F2F7" : C.subtext}
+          />
+          <View style={[s.presenceBadge, online ? s.presenceOnline : s.presenceOffline]} />
+        </View>
+        <View>
+          <Text style={s.playerName} numberOfLines={1}>{name}</Text>
+          {color ? (
+            <Text style={s.playerSubtitle}>{color === "w" ? "White" : "Black"}</Text>
+          ) : null}
+        </View>
       </View>
       <Text style={[s.clock, active && s.clockActive]}>{time}</Text>
     </View>
@@ -420,11 +441,33 @@ const s = StyleSheet.create({
     textDecorationLine: "underline",
     marginLeft: 4,
   },
-  nameCol: { flexDirection: "row", alignItems: "center", gap: 8 },
-  dot: { width: 9, height: 9, borderRadius: 5 },
-  dotOnline: { backgroundColor: "#34C759" },
-  dotOffline: { backgroundColor: "#8E8E93" },
+  nameCol: { flexDirection: "row", alignItems: "center", gap: 10 },
+  playerAvatar: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: C.card,
+    borderWidth: 1,
+    borderColor: C.border,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  avatarWhite: { backgroundColor: "#F2F2F7", borderColor: "#8E8E93" },
+  avatarBlack: { backgroundColor: "#1C1C1E", borderColor: "#8E8E93" },
+  presenceBadge: {
+    position: "absolute",
+    right: -1,
+    bottom: -1,
+    width: 11,
+    height: 11,
+    borderRadius: 6,
+    borderWidth: 2,
+    borderColor: C.bg,
+  },
+  presenceOnline: { backgroundColor: "#34C759" },
+  presenceOffline: { backgroundColor: "#8E8E93" },
   playerName: { fontFamily: F.semiBold, color: C.text, fontSize: 15 },
+  playerSubtitle: { fontFamily: F.regular, color: C.subtext, fontSize: 12 },
   clock: { fontFamily: F.bold, color: C.text, fontSize: 22 },
   clockActive: { color: C.accent },
 

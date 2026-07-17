@@ -1,45 +1,70 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Animated, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { Chess } from 'chess.js';
 import { ChessboardRef } from 'react-native-chessboard';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import * as DocumentPicker from 'expo-document-picker';
+import { File, Paths } from 'expo-file-system';
+import * as Sharing from 'expo-sharing';
 import ChessBoard from './ChessBoard';
 import { C, F } from '@/theme';
-import type { AnalysisRow } from '@/types/api';
+import type { AnalysisRow, Color } from '@/types/api';
 import { uciToMove } from '@/chess/uci';
 
-const FAST_INTERVAL_MS = 500;
+const STARTING_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const EVAL_BAR_WIDTH = 14;
 const EVAL_BAR_GAP = 4;
 const EVAL_ANIM_MS = 350;
+// Matches playerRow's actual rendered height (36px avatar + 10px vertical
+// padding on each side) — subtracted from the available height so the board
+// is sized to leave the rows snug against it instead of centering the board
+// alone within the leftover flex space (which pushed the rows apart).
+const PLAYER_ROW_HEIGHT = 56;
 
-// ── classification config ──────────────────────────────────────────────────
-
-// `lead` is the uncoloured run-up; `key` is the classification phrase that gets
-// the colour + heavier weight. Sentence reads "{Side} {lead} {key}, {san}".
-const CLASSIFICATION: Record<string, { label: string; color: string; lead: string; key: string }> = {
-  best:       { label: 'Best',       color: '#4CAF50', lead: 'played the', key: 'best move' },
-  good:       { label: 'Good',       color: '#8BC34A', lead: 'played a',   key: 'good move' },
-  inaccuracy: { label: 'Inaccuracy', color: '#FFC107', lead: 'made an',    key: 'inaccuracy' },
-  mistake:    { label: 'Mistake',    color: '#FF9800', lead: 'made a',     key: 'mistake' },
-  blunder:    { label: 'Blunder',    color: '#F44336', lead: 'made a',     key: 'blunder' },
+export type PgnLoadResult = {
+  moves: string[];
+  initialFen: string;
+  // Present only when the PGN's [White "..."]/[Black "..."] headers were
+  // actually set — absent (not a placeholder string) so callers can fall
+  // back to their own default White/Black labels.
+  whiteLabel?: string;
+  blackLabel?: string;
 };
 
 // ── helpers ────────────────────────────────────────────────────────────────
 
-function formatEval(cp: number | null): string {
-  if (cp === null) return '';
-  if (cp >= 10000) return 'M+';
-  if (cp <= -10000) return 'M-';
-  const pawns = cp / 100;
-  return pawns >= 0 ? `+${pawns.toFixed(2)}` : pawns.toFixed(2);
+// Replay UCI moves through chess.js's PGN parser. Throws (caught by the
+// caller) on malformed PGN — chess.js's own parse error message is passed
+// through since it's already specific (e.g. "unexpected token at move 4").
+function parsePgnText(pgnText: string): PgnLoadResult {
+  const chess = new Chess();
+  chess.loadPgn(pgnText.trim());
+  const headers = chess.header();
+  const moves = chess
+    .history({ verbose: true })
+    .map((m) => m.from + m.to + (m.promotion || ''));
+  // chess.js fills unset PGN headers with a literal "?" — treat that the
+  // same as absent so it falls back to the default White/Black labels below.
+  const whiteLabel = headers.White && headers.White !== '?' ? headers.White : undefined;
+  const blackLabel = headers.Black && headers.Black !== '?' ? headers.Black : undefined;
+  return { moves, initialFen: headers.FEN || STARTING_FEN, whiteLabel, blackLabel };
 }
 
-function evalColor(cp: number | null): string {
-  if (cp === null) return C.subtext;
-  if (cp > 0) return '#4CAF50';
-  if (cp < 0) return '#F44336';
-  return C.subtext;
+// Inverse of parsePgnText — renders the currently displayed game back out as
+// PGN text, so opening the editor shows what's actually on the board instead
+// of a blank textarea.
+function movesToPgn(
+  parsedMoves: { from: string; to: string; promotion?: string }[],
+  initialFen: string | undefined,
+  whiteLabel: string | undefined,
+  blackLabel: string | undefined,
+): string {
+  const chess = new Chess(initialFen);
+  chess.header('White', whiteLabel || 'White', 'Black', blackLabel || 'Black');
+  for (const m of parsedMoves) {
+    try { chess.move(m); } catch { break; }
+  }
+  return chess.pgn();
 }
 
 // White's win probability (0–100) from a white-POV centipawn eval.
@@ -95,51 +120,77 @@ function EvalBar({ cp, flipped, boardHeight }: { cp: number | null; flipped: boo
   );
 }
 
+// ── PlayerRow ──────────────────────────────────────────────────────────────
+
+function PlayerRow({ label, color }: { label: string; color: Color }) {
+  const isWhite = color === 'w';
+  return (
+    <View style={styles.playerRow}>
+      <View style={[styles.playerAvatar, isWhite ? styles.avatarWhite : styles.avatarBlack]}>
+        <Ionicons name="person" size={20} color={isWhite ? '#1C1C1E' : '#F2F2F7'} />
+      </View>
+      <Text style={styles.playerName} numberOfLines={1}>{label}</Text>
+    </View>
+  );
+}
+
 // ── component ──────────────────────────────────────────────────────────────
-
-// Per-move commentary parts for the move currently being viewed. The host
-// screen renders these (e.g. below the player names) with only `key` coloured.
-export type MoveCommentary = {
-  side: string;  // "White" | "Black"
-  lead: string;  // "made a"
-  key: string;   // "blunder"
-  san: string;   // "b5"
-  color: string; // classification colour
-};
-
-// Navigation status reported to the host so it can show "Game start" at the
-// opening, the per-move commentary in between, and the result at the end.
-export type ReplayStatus = {
-  atStart: boolean;
-  atEnd: boolean;
-  commentary: MoveCommentary | null;
-};
 
 export type ReplayBoardProps = {
   moves: string[];
   initialFen?: string;
+  // Drives the eval bar's fill only — no move-by-move analysis text is shown.
   analysisRows?: AnalysisRow[];
-  // Fires whenever the viewed position changes.
-  onStatusChange?: (status: ReplayStatus) => void;
+  // Player names shown as avatar rows above/below the board (chess.com
+  // style) — swap sides automatically with Flip. Always shown; falls back
+  // to plain "White"/"Black" when unset (e.g. no name in the loaded PGN).
+  whiteLabel?: string;
+  blackLabel?: string;
+  // Called when the viewer loads a different PGN via the controls row's
+  // magnifying-glass editor. The host owns the actual moves/initialFen/label
+  // state (see reader.tsx and analysis/[id].tsx) — this component never
+  // mutates its own `moves`/`initialFen`/`whiteLabel`/`blackLabel` props
+  // directly.
+  onPgnLoad?: (result: PgnLoadResult) => void;
+  // Whether the PGN editor lets the viewer actually change the PGN (textarea
+  // editable, "Choose File"/"Set" shown) vs. just view it (e.g. a real saved
+  // game's Analysis screen, where the textarea is read-only and there's
+  // nothing to "set" from). Defaults to true (Reader tab behaviour).
+  pgnEditable?: boolean;
 };
 
-export default function ReplayBoard({ moves, initialFen, analysisRows, onStatusChange }: ReplayBoardProps) {
+export default function ReplayBoard({
+  moves,
+  initialFen,
+  analysisRows,
+  whiteLabel = 'White',
+  blackLabel = 'Black',
+  pgnEditable = true,
+  onPgnLoad,
+}: ReplayBoardProps) {
   const boardRef = useRef<ChessboardRef>(null);
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
 
-  // The board is sized to fit the space actually available to it (measured via
-  // onLayout) — NOT raw screen width — so the column never grows taller than the
-  // viewport and clips the navbar. Initial values are a screen-based estimate
-  // that onLayout corrects on mount (while still at the start position).
-  const [boardArea, setBoardArea] = useState({ width: screenWidth, height: screenHeight });
+  // The board is sized to fit the space actually available to the whole
+  // section (measured via onLayout on boardSection, below) minus the player
+  // rows' own height — NOT raw screen width/height — so the column never
+  // grows taller than the viewport and clips the navbar, and so leftover
+  // slack collapses around the whole (rows + board) group instead of
+  // stretching a flexed board area and pushing the rows away from the board.
+  // Initial values are a screen-based estimate that onLayout corrects on
+  // mount (while still at the start position).
+  const [sectionSize, setSectionSize] = useState({ width: screenWidth, height: screenHeight });
+  const rowsHeight = PLAYER_ROW_HEIGHT * 2;
   const boardSize = Math.floor(
-    Math.max(0, Math.min(boardArea.width - EVAL_BAR_WIDTH - EVAL_BAR_GAP, boardArea.height)),
+    Math.max(0, Math.min(sectionSize.width - EVAL_BAR_WIDTH - EVAL_BAR_GAP, sectionSize.height - rowsHeight)),
   );
-
-  const onBoardAreaLayout = useCallback((e: { nativeEvent: { layout: { width: number; height: number } } }) => {
-    const { width, height } = e.nativeEvent.layout;
-    setBoardArea((prev) => (prev.width === width && prev.height === height ? prev : { width, height }));
-  }, []);
+  // Tracks the last COMMITTED boardSize so onBoardSectionLayout (below) can tell
+  // whether a new layout pass actually changes pieceSize, not just raw
+  // width/height (e.g. height growing while width stays the limiting factor).
+  const boardSizeRef = useRef(boardSize);
+  useEffect(() => {
+    boardSizeRef.current = boardSize;
+  }, [boardSize]);
 
   // boardKey and boardFen are stable during move navigation — they only change
   // on flip (remount at current position) or when the game changes (remount at
@@ -151,10 +202,13 @@ export default function ReplayBoard({ moves, initialFen, analysisRows, onStatusC
   const [index, setIndex] = useState(0);
   const [flipped, setFlipped] = useState(false);
 
-  // Mirror of index for reads inside interval callbacks (avoids stale closure).
+  // Mirror of index for reads inside async/imperative callbacks (avoids stale closure).
   const indexRef = useRef(0);
 
-  const fastTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+  // ── PGN editor ───────────────────────────────────────────────────────────
+  const [editorVisible, setEditorVisible] = useState(false);
+  const [draftText, setDraftText] = useState('');
+  const [draftError, setDraftError] = useState<string | null>(null);
 
   // ── derived data ─────────────────────────────────────────────────────────
 
@@ -171,75 +225,57 @@ export default function ReplayBoard({ moves, initialFen, analysisRows, onStatusC
     return fens;
   }, [parsedMoves, initialFen]);
 
-  const moveLabels = useMemo(() => {
-    const chess = new Chess(initialFen);
-    const labels: string[] = [];
-    for (let i = 0; i < parsedMoves.length; i++) {
-      try {
-        const r = chess.move(parsedMoves[i]);
-        const n = Math.floor(i / 2) + 1;
-        labels.push(i % 2 === 0 ? `${n}. ${r.san}` : `${n}... ${r.san}`);
-      } catch { break; }
-    }
-    return labels;
-  }, [parsedMoves, initialFen]);
-
-  // Pre-compute best move SAN for each analysis row so we can look it up by
-  // moveIndex without calling chess.js on every render.
-  const bestMoveSans = useMemo(() => {
-    if (!analysisRows) return {} as Record<number, string | null>;
-    const result: Record<number, string | null> = {};
-    for (const row of analysisRows) {
-      if (!row.bestMove) continue;
-      const fen = positions[row.moveIndex];
-      if (!fen) continue;
-      try {
-        const chess = new Chess(fen);
-        const m = chess.move(uciToMove(row.bestMove));
-        result[row.moveIndex] = m?.san ?? null;
-      } catch {
-        result[row.moveIndex] = null;
+  // The chessboard library's piece positions are shared values only updated
+  // by move/flip animations — they don't automatically resync if pieceSize
+  // changes underneath them (e.g. onLayout settling to a different value a
+  // frame after mount, which now also happens whenever the player-name rows
+  // above/below the board mount/unmount). Left alone, that desync shows up
+  // as pieces sitting a few pixels off their square, worse after every move.
+  // Fix: whenever a layout pass would actually change boardSize, force a
+  // fresh mount at the current position instead of letting it drift.
+  const onBoardSectionLayout = useCallback(
+    (e: { nativeEvent: { layout: { width: number; height: number } } }) => {
+      const { width, height } = e.nativeEvent.layout;
+      const newSize = Math.floor(
+        Math.max(0, Math.min(width - EVAL_BAR_WIDTH - EVAL_BAR_GAP, height - rowsHeight)),
+      );
+      if (newSize > 0 && newSize !== boardSizeRef.current) {
+        setBoardFen(positions[indexRef.current]);
+        setBoardKey((k) => k + 1);
       }
-    }
-    return result;
-  }, [analysisRows, positions]);
+      setSectionSize({ width, height });
+    },
+    [positions, rowsHeight],
+  );
 
   // ── sync ─────────────────────────────────────────────────────────────────
 
   useEffect(() => { indexRef.current = index; }, [index]);
 
-  const stopFast = useCallback(() => {
-    if (fastTimer.current) { clearInterval(fastTimer.current); fastTimer.current = null; }
-  }, []);
-
-  useEffect(() => () => stopFast(), [stopFast]);
-
   // When the game changes, remount the board at the initial position.
   useEffect(() => {
-    stopFast();
     setBoardFen(initialFen);
     setBoardKey((k) => k + 1);
     indexRef.current = 0;
     setIndex(0);
     setFlipped(false);
-  }, [moves, initialFen, stopFast]);
+  }, [moves, initialFen]);
 
   // ── navigation ────────────────────────────────────────────────────────────
 
   const doStepForward = useCallback(() => {
     const cur = indexRef.current;
-    if (cur >= parsedMoves.length) { stopFast(); return; }
+    if (cur >= parsedMoves.length) return;
     // Animate the piece forward via the imperative move API.
     boardRef.current?.move(parsedMoves[cur]);
     const next = cur + 1;
     indexRef.current = next;
     setIndex(next);
-    if (next >= parsedMoves.length) stopFast();
-  }, [parsedMoves, stopFast]);
+  }, [parsedMoves]);
 
   const doStepBack = useCallback(() => {
     const cur = indexRef.current;
-    if (cur <= 0) { stopFast(); return; }
+    if (cur <= 0) return;
     // Snap to the pre-computed FEN for the previous position, but animate the
     // undone piece sliding back (to → from). resetBoard() is synchronous so
     // rapid successive calls never conflict, unlike undo() whose async
@@ -255,85 +291,176 @@ export default function ReplayBoard({ moves, initialFen, analysisRows, onStatusC
     const next = cur - 1;
     indexRef.current = next;
     setIndex(next);
-    if (next <= 0) stopFast();
-  }, [parsedMoves, positions, stopFast]);
-
-  const startFastForward = useCallback(() => {
-    stopFast();
-    doStepForward();
-    fastTimer.current = setInterval(doStepForward, FAST_INTERVAL_MS);
-  }, [doStepForward, stopFast]);
-
-  const startFastReverse = useCallback(() => {
-    stopFast();
-    doStepBack();
-    fastTimer.current = setInterval(doStepBack, FAST_INTERVAL_MS);
-  }, [doStepBack, stopFast]);
-
-  // ── reset ───────────────────────────────────────────────────────────────────
-
-  const handleReset = useCallback(() => {
-    stopFast();
-    // Snap straight back to the starting position and clear the last-move highlight.
-    boardRef.current?.resetBoard(positions[0], { lastMove: null });
-    indexRef.current = 0;
-    setIndex(0);
-  }, [positions, stopFast]);
+  }, [parsedMoves, positions]);
 
   // ── flip ──────────────────────────────────────────────────────────────────
 
   const handleFlip = useCallback(() => {
-    stopFast();
     // Remount at the current position with the new orientation.
     // The library doesn't support live flipped-prop changes so a remount is needed.
     setBoardFen(positions[indexRef.current]);
     setBoardKey((k) => k + 1);
     setFlipped((f) => !f);
-  }, [positions, stopFast]);
+  }, [positions]);
+
+  // ── PGN editor actions ───────────────────────────────────────────────────
+
+  function loadDraftText(text: string) {
+    if (!text.trim()) return
+    try {
+      const result = parsePgnText(text)
+      if (result.moves.length === 0) {
+        setDraftError('No moves found in that PGN. Check the formatting and try again.')
+        return
+      }
+      setDraftError(null)
+      setEditorVisible(false)
+      onPgnLoad?.(result)
+    } catch {
+      // chess.js's raw parser exception is a technical, chess.js-flavored
+      // string — not something to show a user. One consistent message
+      // covers every malformed-PGN case instead.
+      setDraftError('That doesn’t look like valid PGN. Check the formatting and try again.')
+    }
+  }
+
+  function handleSetPgn() {
+    loadDraftText(draftText)
+  }
+
+  // Prefill the editor with whatever game is currently on the board (rather
+  // than a blank textarea) so opening it doubles as a "view/copy this PGN"
+  // action, and only a fresh paste/file pick replaces it.
+  function openEditor() {
+    // View-only contexts (a real saved game's Analysis screen) autofill with
+    // the actual game PGN, since there's nothing to type — it's just a
+    // viewer. The Reader tab (pgnEditable) always starts blank instead, even
+    // if a PGN was already loaded, so opening the editor doesn't imply
+    // "here's what's currently set."
+    setDraftText(pgnEditable ? '' : movesToPgn(parsedMoves, initialFen, whiteLabel, blackLabel))
+    setDraftError(null)
+    setEditorVisible(true)
+  }
+
+  async function handlePickFile() {
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: '*/*', // .pgn has no registered MIME type, so accept anything
+        copyToCacheDirectory: true,
+      })
+      if (result.canceled || !result.assets?.[0]) return
+
+      const text = await new File(result.assets[0].uri).text()
+      setDraftText(text)
+      loadDraftText(text)
+    } catch {
+      setDraftError('Could not read that file.')
+    }
+  }
+
+  // Writes the currently displayed PGN (view-only contexts only — the
+  // editor's textarea is prefilled with it) to a temp file and hands it to
+  // the native share sheet, which is what actually lets the user save/send it.
+  async function handleDownloadPgn() {
+    try {
+      const filename = `${whiteLabel}_vs_${blackLabel}.pgn`.replace(/[^a-zA-Z0-9_.-]/g, '_')
+      const file = new File(Paths.cache, filename)
+      if (file.exists) file.delete()
+      file.create()
+      file.write(draftText)
+
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(file.uri, {
+          mimeType: 'application/x-chess-pgn',
+          dialogTitle: 'Save PGN',
+        })
+      }
+    } catch {
+      setDraftError('Could not download that file.')
+    }
+  }
 
   // ── render ────────────────────────────────────────────────────────────────
 
   const atStart = index === 0;
   const atEnd = index === parsedMoves.length;
-  const moveLabel = index > 0 ? moveLabels[index - 1] : 'Start';
+
+  // Whoever's at the bottom sees their own back rank — matches Flip.
+  const topLabel = flipped ? whiteLabel : blackLabel;
+  const topColor: Color = flipped ? 'w' : 'b';
+  const bottomLabel = flipped ? blackLabel : whiteLabel;
+  const bottomColor: Color = flipped ? 'b' : 'w';
   const currentAnalysis = analysisRows?.find((r) => r.moveIndex === index - 1);
 
-  const classification = currentAnalysis?.classification
-    ? (CLASSIFICATION[currentAnalysis.classification] ?? null)
-    : null;
-  const bestMoveSan = index > 0 ? (bestMoveSans[index - 1] ?? null) : null;
-  const showBestMove = bestMoveSan !== null;
+  // PGN editor — replaces the board entirely (full page) rather than a
+  // dialog, so typing/pasting gets real screen space. When pgnEditable is
+  // false (a real saved game's Analysis screen), it's view-only: the
+  // textarea can't be typed into and there's nothing to load from.
+  if (editorVisible) {
+    return (
+      <View style={styles.container}>
+        <View style={styles.editorHeader}>
+          <Pressable style={styles.editorBackBtn} onPress={() => setEditorVisible(false)}>
+            <Ionicons name="chevron-back" size={20} color={C.text} />
+            <Text style={styles.editorBackBtnText}>Back</Text>
+          </Pressable>
+          <Text style={styles.editorTitle}>{pgnEditable ? 'Set PGN' : 'PGN'}</Text>
+          <View style={styles.editorBackBtn} />
+        </View>
 
-  // Per-move commentary for the move just played, e.g. "Black made a blunder, b5".
-  // The SAN is the trailing token of the move label ("5... b5" → "b5"). Reported
-  // to the host, which renders it below the player names.
-  const movedSide = index > 0 ? ((index - 1) % 2 === 0 ? 'White' : 'Black') : null;
-  const movedSan = index > 0 ? (moveLabels[index - 1]?.split(' ').pop() ?? '') : '';
-  const commentary: MoveCommentary | null =
-    classification && movedSide && movedSan
-      ? {
-          side: movedSide,
-          lead: classification.lead,
-          key: classification.key,
-          san: movedSan,
-          color: classification.color,
-        }
-      : null;
+        <TextInput
+          style={styles.editorInput}
+          value={draftText}
+          onChangeText={(t) => {
+            setDraftText(t)
+            if (draftError) setDraftError(null)
+          }}
+          placeholder={'[White "Player 1"]\n[Black "Player 2"]\n\n1. e4 e5 2. Nf3 Nc6 ...'}
+          placeholderTextColor={C.placeholder}
+          multiline
+          editable={pgnEditable}
+          autoCapitalize="none"
+          autoCorrect={false}
+          textAlignVertical="top"
+        />
 
-  const commentaryKey = commentary
-    ? `${commentary.side}|${commentary.key}|${commentary.san}`
-    : null;
-  useEffect(() => {
-    onStatusChange?.({ atStart, atEnd, commentary });
-    // commentaryKey captures every field that affects the rendered commentary.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [atStart, atEnd, commentaryKey, onStatusChange]);
+        {draftError ? <Text style={styles.editorErrorText}>{draftError}</Text> : null}
+
+        {pgnEditable ? (
+        <View style={styles.editorActions}>
+          <Pressable style={styles.editorFileBtn} onPress={handlePickFile}>
+            <Ionicons name="document-outline" size={16} color={C.subtext} />
+            <Text style={styles.editorFileBtnText}>Choose File</Text>
+          </Pressable>
+          <Pressable
+            style={[styles.editorSetBtn, !draftText.trim() && styles.editorSetBtnDisabled]}
+            onPress={handleSetPgn}
+            disabled={!draftText.trim()}
+          >
+            <Text style={styles.editorSetBtnText}>Set</Text>
+          </Pressable>
+        </View>
+        ) : (
+        <View style={styles.editorActions}>
+          <Pressable style={styles.editorSetBtn} onPress={handleDownloadPgn}>
+            <Ionicons name="download-outline" size={16} color="#1C1C1E" />
+            <Text style={styles.editorSetBtnText}>Download PGN</Text>
+          </Pressable>
+        </View>
+        )}
+      </View>
+    );
+  }
 
   return (
     <View style={styles.container}>
-      {/* Board area: flexes to fill remaining space; the square board + eval bar
-          are centred inside and sized to fit (min of available width/height). */}
-      <View style={styles.boardArea} onLayout={onBoardAreaLayout}>
+      {/* The whole group (rows + board) is centred as a block within the
+          available space — leftover slack collapses above/below the group,
+          keeping the rows snug against the board instead of the board
+          stretching to fill the section and pushing them apart. */}
+      <View style={styles.boardSection} onLayout={onBoardSectionLayout}>
+        <PlayerRow label={topLabel} color={topColor} />
+
         <View style={[styles.boardRow, { height: boardSize }]}>
           <EvalBar
             cp={currentAnalysis?.evaluationCp ?? null}
@@ -349,90 +476,18 @@ export default function ReplayBoard({ moves, initialFen, analysisRows, onStatusC
             gestureEnabled={false}
           />
         </View>
+
+        <PlayerRow label={bottomLabel} color={bottomColor} />
       </View>
 
-      {/* Playback controls */}
+      {/* Playback + Flip + PGN editor entry (magnifying glass) */}
       <View style={styles.controls}>
-        <CtrlBtn
-          icon="play-back"
-          disabled={atStart}
-          onPressIn={startFastReverse}
-          onPressOut={stopFast}
-        />
         <CtrlBtn icon="chevron-back" disabled={atStart} onPress={doStepBack} />
         <CtrlBtn icon="chevron-forward" disabled={atEnd} onPress={doStepForward} />
-        <CtrlBtn
-          icon="play-forward"
-          disabled={atEnd}
-          onPressIn={startFastForward}
-          onPressOut={stopFast}
-        />
-      </View>
-
-      {/* Move info bar */}
-      <View style={styles.infoBar}>
-        <View style={styles.infoTopRow}>
-          <Text style={styles.moveLabel} numberOfLines={1}>{moveLabel}</Text>
-          <Text style={styles.moveCounter}>{index} / {parsedMoves.length}</Text>
-          {currentAnalysis != null && (
-            <Text style={[styles.evalText, { color: evalColor(currentAnalysis.evaluationCp) }]}>
-              {formatEval(currentAnalysis.evaluationCp)}
-            </Text>
-          )}
-        </View>
-
-        {currentAnalysis != null && (
-          <>
-            {classification && (
-              <Text style={styles.classificationLabel}>
-                Classification:{' '}
-                <Text style={{ color: classification.color }}>{classification.label}</Text>
-              </Text>
-            )}
-            {showBestMove && (
-              <Text style={styles.bestMoveText}>
-                Best move: <Text style={styles.bestMoveValue}>{bestMoveSan}</Text>
-              </Text>
-            )}
-          </>
-        )}
-      </View>
-
-      {/* Bottom navbar — pinned to the bottom of the safe area */}
-      <View style={styles.navbar}>
-        <NavBtn icon="refresh" label="Reset" disabled={atStart} onPress={handleReset} />
-        <NavBtn icon="swap-vertical-outline" label="Flip" onPress={handleFlip} />
+        <CtrlBtn icon="swap-vertical-outline" onPress={handleFlip} />
+        <CtrlBtn icon="search" onPress={openEditor} />
       </View>
     </View>
-  );
-}
-
-// ── NavBtn ─────────────────────────────────────────────────────────────────
-
-function NavBtn({
-  icon,
-  label,
-  disabled,
-  onPress,
-}: {
-  icon: React.ComponentProps<typeof Ionicons>['name'];
-  label: string;
-  disabled?: boolean;
-  onPress?: () => void;
-}) {
-  return (
-    <Pressable
-      style={({ pressed }) => [
-        styles.navBtn,
-        pressed && !disabled && styles.navBtnPressed,
-        disabled && styles.navBtnDisabled,
-      ]}
-      disabled={disabled}
-      onPress={onPress}
-    >
-      <Ionicons name={icon} size={22} color={disabled ? C.border : C.text} />
-      <Text style={[styles.navBtnLabel, disabled && { color: C.border }]}>{label}</Text>
-    </Pressable>
   );
 }
 
@@ -442,14 +497,10 @@ function CtrlBtn({
   icon,
   disabled,
   onPress,
-  onPressIn,
-  onPressOut,
 }: {
   icon: React.ComponentProps<typeof Ionicons>['name'];
   disabled?: boolean;
   onPress?: () => void;
-  onPressIn?: () => void;
-  onPressOut?: () => void;
 }) {
   return (
     <Pressable
@@ -460,8 +511,6 @@ function CtrlBtn({
       ]}
       disabled={disabled}
       onPress={onPress}
-      onPressIn={onPressIn}
-      onPressOut={onPressOut}
     >
       <Ionicons name={icon} size={30} color={disabled ? C.border : C.text} />
     </Pressable>
@@ -473,14 +522,33 @@ function CtrlBtn({
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: C.bg },
 
-  boardArea: {
-    flex: 1,
+  playerRow: {
+    flexDirection: 'row',
     alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  playerAvatar: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarWhite: { backgroundColor: '#F2F2F7', borderColor: '#8E8E93' },
+  avatarBlack: { backgroundColor: '#1C1C1E', borderColor: '#8E8E93' },
+  playerName: { fontFamily: F.bold, fontSize: 16, color: C.text, flexShrink: 1 },
+
+  boardSection: {
+    flex: 1,
     justifyContent: 'center',
   },
   boardRow: {
     flexDirection: 'row',
     alignItems: 'stretch',
+    alignSelf: 'center',
   },
   evalBar: {
     width: EVAL_BAR_WIDTH,
@@ -503,46 +571,6 @@ const styles = StyleSheet.create({
     fontFamily: F.bold,
   },
 
-  infoBar: {
-    // Fixed height reserves room for the analysis rows so the info bar never
-    // changes size between moves — which would otherwise resize the board and
-    // clip the navbar.
-    height: 92,
-    justifyContent: 'center',
-    paddingHorizontal: 16,
-    backgroundColor: C.card,
-    borderTopWidth: 1,
-    borderBottomWidth: 1,
-    borderColor: C.border,
-    gap: 6,
-  },
-  infoTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-
-  moveLabel: { fontFamily: F.semiBold, fontSize: 15, color: C.text, flex: 1 },
-  moveCounter: { fontFamily: F.regular, fontSize: 13, color: C.subtext },
-  evalText: { fontFamily: F.bold, fontSize: 14, minWidth: 48, textAlign: 'right' },
-
-  classificationLabel: {
-    fontFamily: F.bold,
-    fontSize: 13,
-    color: C.text,
-  },
-
-  bestMoveText: {
-    fontFamily: F.regular,
-    fontSize: 13,
-    color: C.subtext,
-  },
-  bestMoveValue: {
-    fontFamily: F.bold,
-    fontSize: 13,
-    color: '#4CAF50',
-  },
-
   controls: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -561,25 +589,68 @@ const styles = StyleSheet.create({
   ctrlBtnPressed: { backgroundColor: C.border },
   ctrlBtnDisabled: { opacity: 0.3 },
 
-  navbar: {
+  // ── PGN editor ───────────────────────────────────────────────────────────
+  editorHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-around',
-    paddingVertical: 8,
-    backgroundColor: C.card,
-    borderTopWidth: 1,
-    borderTopColor: C.border,
+    justifyContent: 'space-between',
+    paddingHorizontal: 8,
+    paddingTop: 8,
   },
-  navBtn: {
+  editorBackBtn: {
+    width: 72,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  editorBackBtnText: { fontFamily: F.semiBold, fontSize: 15, color: C.text },
+  editorTitle: { fontFamily: F.bold, fontSize: 18, color: C.text },
+  editorInput: {
     flex: 1,
+    margin: 16,
+    backgroundColor: C.inputBg,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: C.border,
+    padding: 14,
+    color: C.text,
+    fontFamily: F.regular,
+    fontSize: 14,
+  },
+  editorErrorText: {
+    fontFamily: F.semiBold,
+    fontSize: 13,
+    color: C.danger,
+    marginHorizontal: 16,
+    marginTop: -8,
+    marginBottom: 8,
+  },
+  editorActions: {
+    flexDirection: 'row',
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingBottom: 16,
+  },
+  editorFileBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderWidth: 1,
+    borderColor: C.border,
+    borderRadius: 10,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+  },
+  editorFileBtnText: { fontFamily: F.semiBold, color: C.subtext, fontSize: 15 },
+  editorSetBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    gap: 6,
+    backgroundColor: C.accent,
+    borderRadius: 10,
+    paddingVertical: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 2,
-    paddingVertical: 6,
-    borderRadius: 10,
-    marginHorizontal: 8,
   },
-  navBtnPressed: { backgroundColor: C.border },
-  navBtnDisabled: { opacity: 0.3 },
-  navBtnLabel: { fontFamily: F.semiBold, fontSize: 11, color: C.text },
+  editorSetBtnDisabled: { opacity: 0.4 },
+  editorSetBtnText: { fontFamily: F.bold, color: '#1C1C1E', fontSize: 15 },
 });
