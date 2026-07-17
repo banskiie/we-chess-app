@@ -1,10 +1,11 @@
 import { useEffect, useRef } from 'react';
-import { Text } from 'react-native';
+import { Platform, Text } from 'react-native';
 import { Stack, router, useRootNavigationState } from 'expo-router';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
+import * as NavigationBar from 'expo-navigation-bar';
 import {
   SourceSansPro_400Regular,
   SourceSansPro_600SemiBold,
@@ -39,6 +40,17 @@ export default function RootLayout() {
   useEffect(() => {
     if (fontsLoaded) SplashScreen.hideAsync();
   }, [fontsLoaded]);
+
+  useEffect(() => {
+    // Edge-to-edge Android forces the system nav bar transparent — its
+    // background color can no longer be set directly (older
+    // setBackgroundColorAsync/setButtonStyleAsync APIs were removed). Only
+    // the icon contrast ("style") is controllable; without setting it to
+    // 'dark' explicitly it can render as an opaque light scrim, showing as a
+    // stark white strip below our own dark tab bar. No-op on iOS/web.
+    if (Platform.OS !== 'android') return;
+    NavigationBar.setStyle('dark');
+  }, []);
 
   useEffect(() => {
     hydrate();
@@ -92,7 +104,6 @@ export default function RootLayout() {
             }}
           />
           <Stack.Screen name="game/[id]" options={{ title: 'Game' }} />
-          <Stack.Screen name="analysis/[id]" options={{ title: 'Analysis' }} />
         </Stack>
       </QueryClientProvider>
     </GestureHandlerRootView>

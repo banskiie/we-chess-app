@@ -45,3 +45,11 @@ export const setBroadcastConsent = (id: string, consent: boolean) =>
 
 // Full URL for the PGN download endpoint (open with expo-sharing / FileSystem).
 export const pgnUrl = (id: string) => `${api.defaults.baseURL}/games/${id}/pgn`
+
+// Raw PGN text for a game — fetched via the authenticated client (not `pgnUrl`
+// directly) since the download endpoint requires the Bearer token, which a
+// plain URL open wouldn't send. The server guarantees a PGN even for older
+// rows that never had one stored, so this is more reliable than reading
+// `movesJson` client-side.
+export const getPgnText = (id: string) =>
+  api.get<string>(`/games/${id}/pgn`, { responseType: "text" }).then((r) => r.data)

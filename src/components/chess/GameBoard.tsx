@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useEffect, useRef, useState } from 'react';
+import { forwardRef, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -7,6 +7,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -88,16 +89,16 @@ const GameBoard = forwardRef<ChessboardRef, GameBoardProps>(
     const [gameOverDismissed, setGameOverDismissed] = useState(false);
     const [finishModalVisible, setFinishModalVisible] = useState(false);
     const [saving, setSaving] = useState(false);
-    const [boardSize, setBoardSize] = useState<number | undefined>(undefined);
 
-    const onBoardLayout = useCallback(
-      (e: { nativeEvent: { layout: { width: number; height: number } } }) => {
-        const { width, height } = e.nativeEvent.layout;
-        const size = Math.floor(Math.min(width, height));
-        if (size > 0) setBoardSize(size);
-      },
-      [],
-    );
+    // Deterministic, not onLayout-measured: onLayout can settle to a
+    // slightly different value a frame after mount, and since the board's
+    // piece positions are driven by shared values tied to whatever pieceSize
+    // was in effect when they last moved (not resynced automatically when
+    // boardSize prop drifts), that drift shows up as pieces sitting a few
+    // pixels off their square after every move. `boardTab`'s padding is 16
+    // on each side, hence the `- 32`.
+    const { width: windowWidth } = useWindowDimensions();
+    const boardSize = windowWidth - 32;
 
     useEffect(() => {
       if (gameOverMessage) setGameOverDismissed(false);
@@ -107,6 +108,7 @@ const GameBoard = forwardRef<ChessboardRef, GameBoardProps>(
       <ClockRow
         label={whitePlayerName || 'White'}
         sublabel="White"
+        color="w"
         time={clocks.white}
         active={activeClock === 'w'}
       />
@@ -115,6 +117,7 @@ const GameBoard = forwardRef<ChessboardRef, GameBoardProps>(
       <ClockRow
         label={blackPlayerName || 'Black'}
         sublabel="Black"
+        color="b"
         time={clocks.black}
         active={activeClock === 'b'}
       />
@@ -127,7 +130,7 @@ const GameBoard = forwardRef<ChessboardRef, GameBoardProps>(
         <View style={styles.content}>
           <View style={styles.boardTab}>
             {flipped ? whiteClock : blackClock}
-            <View style={styles.board} onLayout={onBoardLayout}>
+            <View style={styles.board}>
               <ChessBoard
                 ref={ref}
                 boardKey={boardKey}
@@ -359,21 +362,29 @@ function FinishOption({
 function ClockRow({
   label,
   sublabel,
+  color,
   time,
   active,
 }: {
   label: string;
   sublabel: string;
+  color: 'w' | 'b';
   time: number;
   active: boolean;
 }) {
+  const isWhite = color === 'w';
   return (
     <View style={[styles.clockRow, active && styles.clockRowActive]}>
-      <View style={styles.clockNameCol}>
-        <Text style={[styles.clockLabel, active && styles.clockLabelActive]}>{label}</Text>
-        <Text style={[styles.clockSublabel, active && styles.clockSublabelActive]}>
-          {sublabel}
-        </Text>
+      <View style={styles.clockNameRow}>
+        <View style={[styles.clockAvatar, isWhite ? styles.avatarWhite : styles.avatarBlack]}>
+          <Ionicons name="person" size={20} color={isWhite ? '#1C1C1E' : '#F2F2F7'} />
+        </View>
+        <View style={styles.clockNameCol}>
+          <Text style={[styles.clockLabel, active && styles.clockLabelActive]}>{label}</Text>
+          <Text style={[styles.clockSublabel, active && styles.clockSublabelActive]}>
+            {sublabel}
+          </Text>
+        </View>
       </View>
       <Text style={[styles.clockTime, active && styles.clockTimeActive]}>
         {formatClock(time)}
@@ -465,6 +476,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   clockRowActive: { borderColor: C.accent, backgroundColor: '#3A2810' },
+  clockNameRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  clockAvatar: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarWhite: { backgroundColor: '#F2F2F7', borderColor: '#8E8E93' },
+  avatarBlack: { backgroundColor: '#1C1C1E', borderColor: '#8E8E93' },
   clockNameCol: { flexDirection: 'column', gap: 1 },
   clockLabel: { fontFamily: F.semiBold, color: C.text, fontSize: 15 },
   clockLabelActive: { color: C.accent },

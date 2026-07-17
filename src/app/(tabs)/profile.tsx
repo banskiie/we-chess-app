@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -74,16 +74,11 @@ function GameCard({ game, userId }: { game: Game; userId?: string }) {
   const black = game.blackPlayer?.username || game.blackPlayerName || 'Black';
   const { text: resultText, color: resultColor } = resolveResult(game, userId);
   const analysis = ANALYSIS_BADGE[game.analysisStatus];
-  const isAnalyzed = game.analysisStatus === 'done';
 
   return (
     <Pressable
-      style={({ pressed }) => [
-        styles.card,
-        pressed && isAnalyzed && styles.cardPressed,
-        !isAnalyzed && styles.cardDisabled,
-      ]}
-      onPress={() => isAnalyzed && router.push(`/analysis/${game.id}`)}
+      style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
+      onPress={() => router.push(`/analysis/${game.id}`)}
     >
       <View style={styles.cardPlayers}>
         <View style={styles.playerRow}>
@@ -113,6 +108,8 @@ function GameCard({ game, userId }: { game: Game; userId?: string }) {
   );
 }
 
+const PAGE_SIZE = 10;
+
 export default function Profile() {
   const { data: profile } = useQuery({
     queryKey: ['profile'],
@@ -124,14 +121,22 @@ export default function Profile() {
     queryFn: () => getLibrary(),
   });
 
+  // The library query fetches the user's whole game history in one shot —
+  // this just reveals it progressively (10 at a time) instead of rendering
+  // it all immediately, starting with the 10 most recent (already the head
+  // of the list — the server sorts by createdAt desc).
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const visibleGames = games?.slice(0, visibleCount) ?? [];
+
   useFocusEffect(
     useCallback(() => {
+      setVisibleCount(PAGE_SIZE);
       refetch();
     }, [refetch]),
   );
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.header}>
         <View style={styles.avatar}>
           <Ionicons name="person" size={30} color={C.subtext} />
@@ -152,11 +157,17 @@ export default function Profile() {
         </View>
       ) : (
         <FlatList
-          data={games ?? []}
+          data={visibleGames}
           keyExtractor={(g) => g.id}
           renderItem={({ item }) => <GameCard game={item} userId={profile?.id} />}
           contentContainerStyle={styles.list}
           showsVerticalScrollIndicator={false}
+          onEndReachedThreshold={0.5}
+          onEndReached={() => {
+            if (games && visibleCount < games.length) {
+              setVisibleCount((c) => Math.min(c + PAGE_SIZE, games.length));
+            }
+          }}
           refreshControl={
             <RefreshControl
               refreshing={isRefetching}
@@ -228,9 +239,6 @@ const styles = StyleSheet.create({
   },
   cardPressed: {
     opacity: 0.7,
-  },
-  cardDisabled: {
-    opacity: 0.5,
   },
   cardPlayers: { flex: 1, gap: 6 },
   playerRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
