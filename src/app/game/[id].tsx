@@ -1,5 +1,5 @@
 import type { ComponentProps } from "react"
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import {
   ActivityIndicator,
   Alert,
@@ -18,6 +18,7 @@ import { Chess } from "chess.js"
 import { useGame } from "@/stores/gameStore"
 import { useGameSocket } from "@/socket/useGameSocket"
 import ChessBoard from "@/components/chess/ChessBoard"
+import type { ChessboardRef } from "react-native-chessboard"
 import { uciToMove } from "@/chess/uci"
 import type { Color } from "@/types/api"
 import { C, F } from "@/theme"
@@ -99,6 +100,89 @@ export default function GameScreen() {
   const flipped = playerColor === "b"
   const isOver = status === "finished" || status === "abandoned"
   const myTurn = status === "ongoing" && turn === playerColor
+
+  // ── Animated board sync ────────────────────────────────────
+  // The board must NOT be driven by a live controlled `fen` prop: the library
+  // snaps pieces to a changed `fen` without animation (a teleport). Instead we
+  // mount it once at the current position and push each *new* move in
+  // imperatively, so the opponent's pieces slide. My own moves are already
+  // animated by the gesture that made them, so only the opponent's are
+  // replayed here. `mountFen`/`boardKey` change only for a hard resync
+  // (rejoin / reconnect / a multi-move jump), where snapping is correct.
+  const boardRef = useRef<ChessboardRef>(null)
+  const appliedCountRef = useRef(0) // moves the board currently reflects
+  const initedRef = useRef(false)
+  const [inited, setInited] = useState(false)
+  const [mountFen, setMountFen] = useState<string | undefined>(undefined)
+  const [boardKey, setBoardKey] = useState(0)
+
+  // Capture the authoritative position the moment we know our color, and mount
+  // the board there (already oriented). One extra placeholder frame is fine.
+  useEffect(() => {
+    if (initedRef.current || !playerColor) return
+    initedRef.current = true
+    appliedCountRef.current = moves.length
+    setMountFen(fen)
+    setInited(true)
+  }, [playerColor, fen, moves])
+
+  useEffect(() => {
+    if (!inited) return
+    const target = moves.length
+    const applied = appliedCountRef.current
+    if (target === applied) return
+
+    const serverFen = fen
+    const hardResync = () => {
+      const st = useGame.getState()
+      appliedCountRef.current = st.moves.length
+      setMountFen(st.fen)
+      setBoardKey((k) => k + 1)
+    }
+    // The board and server agree iff their piece placement (the first FEN
+    // field) matches — the trailing clock/turn fields can differ harmlessly.
+    // Any mismatch (a dropped move, an out-of-sync gesture, a wrong-perspective
+    // render) snaps straight to the authoritative position via a remount, which
+    // redraws every piece correctly for the current orientation.
+    const reconcile = () => {
+      const boardFen = boardRef.current?.getState().fen
+      if (!boardFen || boardFen.split(" ")[0] !== serverFen.split(" ")[0]) {
+        hardResync()
+      }
+    }
+
+    // Normal live play: exactly one new move arrived. My own move is already
+    // on the board from the gesture that made it (just reconcile). For the
+    // opponent's move, reload the full authoritative position and slide the
+    // moved piece in via resetBoard — NOT .move(): .move() animates relative to
+    // the board's incremental internal state, which can drift out of sync and
+    // land the piece on the wrong square (notably on a flipped board), whereas
+    // resetBoard sets every square straight from the server's `fen` (so the
+    // board can't drift) while still animating the single moved piece.
+    if (target === applied + 1) {
+      appliedCountRef.current = target
+      const i = applied
+      const isMine = (i % 2 === 0) === (playerColor === "w")
+      if (isMine) {
+        reconcile()
+        return
+      }
+      const mv = uciToMove(moves[i])
+      if (boardRef.current) {
+        boardRef.current.resetBoard(serverFen, {
+          slide: { from: mv.from, to: mv.to },
+          lastMove: { from: mv.from, to: mv.to },
+        })
+      } else {
+        hardResync()
+      }
+      return
+    }
+
+    // Jumped by more than one move, or backwards (rejoin / reconnect / new
+    // game) — snap straight to the authoritative position, no animation.
+    hardResync()
+  }, [moves, inited, playerColor, fen])
 
   // ── Local clock tick ───────────────────────────────────────
   // The server sends authoritative times on every move; between moves we tick
@@ -195,16 +279,19 @@ export default function GameScreen() {
             active={status === "ongoing" && turn === opponentColor}
           />
 
-          {/* Don't mount the board until we know our color: the chessboard library
-              can't reliably flip after mount (pieces end up on wrong-colored
-              squares), so we render it already-oriented from the first frame.
-              The controlled `fen` prop then keeps it in sync with the server. */}
+          {/* Don't mount the board until we've captured our color + the current
+              position: the library can't reliably flip after mount (pieces end
+              up on wrong-colored squares), so we render it already-oriented from
+              the first frame. After mount, moves are applied imperatively (see
+              the sync effects above) so the opponent's pieces slide instead of
+              teleporting; `mountFen`/`boardKey` change only for a hard resync. */}
           <View style={[s.board, { width: boardSize, height: boardSize }]}>
-            {playerColor ? (
+            {inited ? (
               <ChessBoard
-                boardKey={flipped ? 1 : 0}
+                ref={boardRef}
+                boardKey={boardKey}
                 boardSize={boardSize}
-                fen={fen}
+                fen={mountFen}
                 flipped={flipped}
                 gestureEnabled={myTurn}
                 onMove={({ move: m }) =>
