@@ -362,14 +362,21 @@ export default function ReplayBoard({
       })
       if (result.canceled || !result.assets?.[0]) return
 
-      // Uses the legacy resolver-aware reader, not `new File().text()` — on
-      // Android the picker can hand back a content:// URI (even with
-      // copyToCacheDirectory: true for some providers/file types) that the
-      // new File API can't open, silently leaving the textarea empty.
-      const text = await LegacyFileSystem.readAsStringAsync(result.assets[0].uri)
+      // `fetch` (not expo-file-system) — the picker copies into a shared,
+      // unscoped cache folder, but expo-file-system's own read APIs gate
+      // file:// access through a per-experience permission check that only
+      // covers Expo Go's own scoped cache directory, rejecting this path as
+      // "isn't readable" even though it's a perfectly normal, existing file.
+      // fetch's file:// support goes through RN's native networking stack
+      // instead, bypassing that Expo-specific sandboxing entirely.
+      const response = await fetch(result.assets[0].uri)
+      const text = await response.text()
+      // Just fill the textarea (don't parse-and-close) so the uploaded PGN is
+      // visible for review/edit first — the user commits it with "Set".
       setDraftText(text)
-      loadDraftText(text)
-    } catch {
+      setDraftError(null)
+    } catch (err) {
+      console.error('handlePickFile failed:', err)
       setDraftError('Could not read that file.')
     }
   }
