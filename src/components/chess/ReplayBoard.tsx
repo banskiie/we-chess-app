@@ -1,17 +1,29 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { Animated, Platform, Pressable, StyleSheet, Text, TextInput, ToastAndroid, useWindowDimensions, View } from 'react-native';
 import { Chess } from 'chess.js';
 import { ChessboardRef } from 'react-native-chessboard';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as DocumentPicker from 'expo-document-picker';
 import { File, Paths } from 'expo-file-system';
+// The new `File` API only reads real file:// paths reliably — Android's
+// document picker can hand back a content:// URI it doesn't resolve, so
+// reading picked files goes through the legacy resolver-aware API instead.
+// The legacy module also has the only API that can save a file directly to
+// a user-chosen device folder (Storage Access Framework) rather than
+// through the share sheet.
+import * as LegacyFileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
+import * as SecureStore from 'expo-secure-store';
 import ChessBoard from './ChessBoard';
 import { C, F } from '@/theme';
 import type { AnalysisRow, Color } from '@/types/api';
 import { uciToMove } from '@/chess/uci';
 
 const STARTING_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+// Android SAF directory grants are persistable — once the user picks a
+// folder (e.g. Downloads), remember it so every future download saves there
+// silently instead of prompting a folder picker every single time.
+const DOWNLOAD_DIR_KEY = 'pgn_download_dir_uri';
 const EVAL_BAR_WIDTH = 14;
 const EVAL_BAR_GAP = 4;
 const EVAL_ANIM_MS = 350;
@@ -350,7 +362,11 @@ export default function ReplayBoard({
       })
       if (result.canceled || !result.assets?.[0]) return
 
-      const text = await new File(result.assets[0].uri).text()
+      // Uses the legacy resolver-aware reader, not `new File().text()` — on
+      // Android the picker can hand back a content:// URI (even with
+      // copyToCacheDirectory: true for some providers/file types) that the
+      // new File API can't open, silently leaving the textarea empty.
+      const text = await LegacyFileSystem.readAsStringAsync(result.assets[0].uri)
       setDraftText(text)
       loadDraftText(text)
     } catch {
@@ -358,13 +374,60 @@ export default function ReplayBoard({
     }
   }
 
-  // Writes the currently displayed PGN (view-only contexts only — the
-  // editor's textarea is prefilled with it) to a temp file and hands it to
-  // the native share sheet, which is what actually lets the user save/send it.
+  // Saves the currently displayed PGN (view-only contexts only — the
+  // editor's textarea is prefilled with it) as an actual file on the device.
   async function handleDownloadPgn() {
+    const filename = `${whiteLabel}_vs_${blackLabel}`.replace(/[^a-zA-Z0-9_.-]/g, '_')
+
+    // Android has a real "save to a folder" flow via the Storage Access
+    // Framework — the user picks a destination directory (e.g. Downloads)
+    // once, and it's remembered for next time, so subsequent downloads save
+    // silently with no picker at all — same as any other app. There's no
+    // equivalent iOS API; the share sheet's own "Save to Files" is the
+    // idiomatic way to do this there.
+    if (Platform.OS === 'android') {
+      try {
+        let dirUri = await SecureStore.getItemAsync(DOWNLOAD_DIR_KEY);
+
+        const writeInto = (uri: string) =>
+          LegacyFileSystem.StorageAccessFramework.createFileAsync(
+            uri,
+            `${filename}.pgn`,
+            // `.pgn` has no registered MIME type, so a custom mimeType here
+            // is unreliable across storage providers (some drop the
+            // extension entirely instead of guessing one). 'text/plain' is
+            // a MIME type every provider recognizes, and passing the
+            // extension explicitly in the name guarantees the saved file is
+            // actually named *.pgn.
+            'text/plain',
+          ).then((fileUri) => LegacyFileSystem.StorageAccessFramework.writeAsStringAsync(fileUri, draftText));
+
+        if (dirUri) {
+          // A previously granted folder can still fail (revoked permission,
+          // removed SD card, etc.) — fall through to re-prompting instead
+          // of leaving the user stuck with a silently broken saved grant.
+          try {
+            await writeInto(dirUri);
+            ToastAndroid.show(`Saved ${filename}.pgn`, ToastAndroid.SHORT);
+            return;
+          } catch {
+            dirUri = null;
+          }
+        }
+
+        const perm = await LegacyFileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync();
+        if (!perm.granted) return;
+        await SecureStore.setItemAsync(DOWNLOAD_DIR_KEY, perm.directoryUri);
+        await writeInto(perm.directoryUri);
+        ToastAndroid.show(`Saved ${filename}.pgn`, ToastAndroid.SHORT);
+      } catch {
+        setDraftError('Could not download that file.')
+      }
+      return
+    }
+
     try {
-      const filename = `${whiteLabel}_vs_${blackLabel}.pgn`.replace(/[^a-zA-Z0-9_.-]/g, '_')
-      const file = new File(Paths.cache, filename)
+      const file = new File(Paths.cache, `${filename}.pgn`)
       if (file.exists) file.delete()
       file.create()
       file.write(draftText)
