@@ -36,6 +36,11 @@ const PLAYER_ROW_HEIGHT = 56;
 export type PgnLoadResult = {
   moves: string[];
   initialFen: string;
+  // The cleaned single-game PGN text that was actually parsed (BOM stripped,
+  // first game only). The host sends THIS — not the raw upload — to the
+  // analysis API so the backend parses exactly the same moves shown here,
+  // keeping per-move eval indices aligned.
+  pgn: string;
   // Present only when the PGN's [White "..."]/[Black "..."] headers were
   // actually set — absent (not a placeholder string) so callers can fall
   // back to their own default White/Black labels.
@@ -45,12 +50,53 @@ export type PgnLoadResult = {
 
 // ── helpers ────────────────────────────────────────────────────────────────
 
+// Real-world .pgn files break chess.js in two common ways that have nothing to
+// do with the moves being invalid:
+//   1. A leading UTF-8 BOM (common in Windows-exported files) — chess.js sees
+//      the BOM as an unexpected token before the first tag.
+//   2. Multiple games in one file (a "download all my games" export) — chess.js
+//      1.4.0's loadPgn only parses a single game and throws on the second
+//      game's tag block.
+// Strip the BOM and keep only the first game so these files load instead of
+// erroring. (The Reader shows one game at a time; the first is a sane default.)
+function normalizePgn(pgnText: string): string {
+  const noBom = pgnText.replace(/^﻿/, '');
+  const lines = noBom.split(/\r?\n/);
+  const kept: string[] = [];
+  let seenMovetext = false;
+  for (const line of lines) {
+    const t = line.trim();
+    const isTag = t.startsWith('[') && t.endsWith(']');
+    // A tag line after this game's movetext begins the NEXT game → stop here.
+    if (isTag && seenMovetext) break;
+    if (t.length > 0 && !isTag) seenMovetext = true;
+    kept.push(line);
+  }
+  return kept.join('\n').trim();
+}
+
+// Read a picked file's text robustly across environments. The proper
+// expo-file-system reader is reliable in standalone/dev builds (where
+// `fetch('file://…')` support is not guaranteed), but can throw in Expo Go —
+// the picker's shared-cache path falls outside the app's scoped sandbox there.
+// fetch, whose file:// support goes through RN's native networking, covers that
+// case, so we try the file API first and fall back to fetch.
+async function readPickedFile(uri: string): Promise<string> {
+  try {
+    return await LegacyFileSystem.readAsStringAsync(uri);
+  } catch {
+    const res = await fetch(uri);
+    return await res.text();
+  }
+}
+
 // Replay UCI moves through chess.js's PGN parser. Throws (caught by the
 // caller) on malformed PGN — chess.js's own parse error message is passed
 // through since it's already specific (e.g. "unexpected token at move 4").
 function parsePgnText(pgnText: string): PgnLoadResult {
+  const pgn = normalizePgn(pgnText);
   const chess = new Chess();
-  chess.loadPgn(pgnText.trim());
+  chess.loadPgn(pgn);
   const headers = chess.header();
   const moves = chess
     .history({ verbose: true })
@@ -59,7 +105,7 @@ function parsePgnText(pgnText: string): PgnLoadResult {
   // same as absent so it falls back to the default White/Black labels below.
   const whiteLabel = headers.White && headers.White !== '?' ? headers.White : undefined;
   const blackLabel = headers.Black && headers.Black !== '?' ? headers.Black : undefined;
-  return { moves, initialFen: headers.FEN || STARTING_FEN, whiteLabel, blackLabel };
+  return { moves, pgn, initialFen: headers.FEN || STARTING_FEN, whiteLabel, blackLabel };
 }
 
 // Inverse of parsePgnText — renders the currently displayed game back out as
@@ -183,6 +229,13 @@ export default function ReplayBoard({
   const boardRef = useRef<ChessboardRef>(null);
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
 
+  // The eval bar is always shown. Before engine analysis arrives (the Reader
+  // imports each PGN and analysis lands a bit later) it sits neutral at 50/50,
+  // then animates to the real evals as they come in — a stable layout rather
+  // than the bar popping in and resizing the board mid-view.
+  const showEvalBar = true;
+  const evalBarSpace = EVAL_BAR_WIDTH + EVAL_BAR_GAP;
+
   // The board is sized to fit the space actually available to the whole
   // section (measured via onLayout on boardSection, below) minus the player
   // rows' own height — NOT raw screen width/height — so the column never
@@ -194,7 +247,7 @@ export default function ReplayBoard({
   const [sectionSize, setSectionSize] = useState({ width: screenWidth, height: screenHeight });
   const rowsHeight = PLAYER_ROW_HEIGHT * 2;
   const boardSize = Math.floor(
-    Math.max(0, Math.min(sectionSize.width - EVAL_BAR_WIDTH - EVAL_BAR_GAP, sectionSize.height - rowsHeight)),
+    Math.max(0, Math.min(sectionSize.width - evalBarSpace, sectionSize.height - rowsHeight)),
   );
   // Tracks the last COMMITTED boardSize so onBoardSectionLayout (below) can tell
   // whether a new layout pass actually changes pieceSize, not just raw
@@ -249,7 +302,7 @@ export default function ReplayBoard({
     (e: { nativeEvent: { layout: { width: number; height: number } } }) => {
       const { width, height } = e.nativeEvent.layout;
       const newSize = Math.floor(
-        Math.max(0, Math.min(width - EVAL_BAR_WIDTH - EVAL_BAR_GAP, height - rowsHeight)),
+        Math.max(0, Math.min(width - evalBarSpace, height - rowsHeight)),
       );
       if (newSize > 0 && newSize !== boardSizeRef.current) {
         setBoardFen(positions[indexRef.current]);
@@ -257,7 +310,7 @@ export default function ReplayBoard({
       }
       setSectionSize({ width, height });
     },
-    [positions, rowsHeight],
+    [positions, rowsHeight, evalBarSpace],
   );
 
   // ── sync ─────────────────────────────────────────────────────────────────
@@ -362,18 +415,14 @@ export default function ReplayBoard({
       })
       if (result.canceled || !result.assets?.[0]) return
 
-      // `fetch` (not expo-file-system) — the picker copies into a shared,
-      // unscoped cache folder, but expo-file-system's own read APIs gate
-      // file:// access through a per-experience permission check that only
-      // covers Expo Go's own scoped cache directory, rejecting this path as
-      // "isn't readable" even though it's a perfectly normal, existing file.
-      // fetch's file:// support goes through RN's native networking stack
-      // instead, bypassing that Expo-specific sandboxing entirely.
-      const response = await fetch(result.assets[0].uri)
-      const text = await response.text()
-      // Just fill the textarea (don't parse-and-close) so the uploaded PGN is
-      // visible for review/edit first — the user commits it with "Set".
-      setDraftText(text)
+      const text = await readPickedFile(result.assets[0].uri)
+      // Reduce to the first game BEFORE filling the textarea. Multi-game
+      // databases can be huge (a real master-games .pgn is 2.6MB / 3400+ games
+      // / 66k lines) — putting all of that in a multiline TextInput freezes the
+      // app. normalizePgn keeps only the first game (what the reader shows),
+      // so the textarea stays small and responsive. The user still reviews it
+      // and commits with "Set".
+      setDraftText(normalizePgn(text))
       setDraftError(null)
     } catch (err) {
       console.error('handlePickFile failed:', err)
@@ -400,13 +449,13 @@ export default function ReplayBoard({
           LegacyFileSystem.StorageAccessFramework.createFileAsync(
             uri,
             `${filename}.pgn`,
-            // `.pgn` has no registered MIME type, so a custom mimeType here
-            // is unreliable across storage providers (some drop the
-            // extension entirely instead of guessing one). 'text/plain' is
-            // a MIME type every provider recognizes, and passing the
-            // extension explicitly in the name guarantees the saved file is
-            // actually named *.pgn.
-            'text/plain',
+            // MUST be 'application/octet-stream', not 'text/plain'. SAF appends
+            // an extension derived from the MIME type whenever it differs from
+            // the name's own extension. '.pgn' is unregistered, so Android maps
+            // it to octet-stream — passing octet-stream matches, so nothing is
+            // appended and the file stays *.pgn. 'text/plain' mismatches and
+            // gets a '.txt' tacked on (→ game.pgn.txt).
+            'application/octet-stream',
           ).then((fileUri) => LegacyFileSystem.StorageAccessFramework.writeAsStringAsync(fileUri, draftText));
 
         if (dirUri) {
@@ -532,11 +581,13 @@ export default function ReplayBoard({
         <PlayerRow label={topLabel} color={topColor} />
 
         <View style={[styles.boardRow, { height: boardSize }]}>
-          <EvalBar
-            cp={currentAnalysis?.evaluationCp ?? null}
-            flipped={flipped}
-            boardHeight={boardSize}
-          />
+          {showEvalBar && (
+            <EvalBar
+              cp={currentAnalysis?.evaluationCp ?? null}
+              flipped={flipped}
+              boardHeight={boardSize}
+            />
+          )}
           <ChessBoard
             ref={boardRef}
             boardKey={boardKey}
@@ -623,7 +674,9 @@ const styles = StyleSheet.create({
   evalBar: {
     width: EVAL_BAR_WIDTH,
     marginRight: EVAL_BAR_GAP,
-    borderRadius: 6,
+    // Subtle rounded corners (rounded rectangle), not a near-half-width radius
+    // that rounds the ends into semicircles ("circle at its end").
+    borderRadius: 3,
     overflow: 'hidden',
     backgroundColor: C.border,
   },

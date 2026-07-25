@@ -20,6 +20,8 @@ export const getLibrary = (params?: {
   mode?: string
   source?: string
   status?: string
+  limit?: number
+  offset?: number
 }) => api.get<Game[]>("/games/library", { params }).then((r) => r.data)
 
 export const getCurrentGame = () =>

@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { getProfile } from '@/api/auth';
 import { getLibrary } from '@/api/games';
@@ -108,7 +108,7 @@ function GameCard({ game, userId }: { game: Game; userId?: string }) {
   );
 }
 
-const PAGE_SIZE = 10;
+const PAGE_SIZE = 20;
 
 export default function Profile() {
   const { data: profile } = useQuery({
@@ -116,21 +116,30 @@ export default function Profile() {
     queryFn: getProfile,
   });
 
-  const { data: games, isLoading, refetch, isRefetching } = useQuery({
+  // Infinite scroll (social-feed style): fetch the first 20 games, then request
+  // the next 20 only when the user scrolls near the end — paging through the
+  // whole history rather than loading it all up front. A page shorter than
+  // PAGE_SIZE means we've hit the end.
+  const {
+    data,
+    isLoading,
+    refetch,
+    isRefetching,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+  } = useInfiniteQuery({
     queryKey: ['library'],
-    queryFn: () => getLibrary(),
+    queryFn: ({ pageParam }) => getLibrary({ limit: PAGE_SIZE, offset: pageParam }),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage, allPages) =>
+      lastPage.length === PAGE_SIZE ? allPages.length * PAGE_SIZE : undefined,
   });
 
-  // The library query fetches the user's whole game history in one shot —
-  // this just reveals it progressively (10 at a time) instead of rendering
-  // it all immediately, starting with the 10 most recent (already the head
-  // of the list — the server sorts by createdAt desc).
-  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
-  const visibleGames = games?.slice(0, visibleCount) ?? [];
+  const games = data?.pages.flat() ?? [];
 
   useFocusEffect(
     useCallback(() => {
-      setVisibleCount(PAGE_SIZE);
       refetch();
     }, [refetch]),
   );
@@ -157,16 +166,14 @@ export default function Profile() {
         </View>
       ) : (
         <FlatList
-          data={visibleGames}
+          data={games}
           keyExtractor={(g) => g.id}
           renderItem={({ item }) => <GameCard game={item} userId={profile?.id} />}
           contentContainerStyle={styles.list}
           showsVerticalScrollIndicator={false}
           onEndReachedThreshold={0.5}
           onEndReached={() => {
-            if (games && visibleCount < games.length) {
-              setVisibleCount((c) => Math.min(c + PAGE_SIZE, games.length));
-            }
+            if (hasNextPage && !isFetchingNextPage) fetchNextPage();
           }}
           refreshControl={
             <RefreshControl
@@ -174,6 +181,13 @@ export default function Profile() {
               onRefresh={refetch}
               tintColor={C.accent}
             />
+          }
+          ListFooterComponent={
+            isFetchingNextPage ? (
+              <View style={styles.footer}>
+                <ActivityIndicator color={C.accent} />
+              </View>
+            ) : null
           }
           ListEmptyComponent={
             <View style={styles.center}>
@@ -225,6 +239,7 @@ const styles = StyleSheet.create({
   },
 
   list: { paddingHorizontal: 16, paddingBottom: 24, gap: 10 },
+  footer: { paddingVertical: 16, alignItems: 'center' },
 
   card: {
     flexDirection: 'row',

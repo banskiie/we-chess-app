@@ -264,64 +264,71 @@ export default function GameScreen() {
         </View>
       )}
 
-      {activeTab === "moves" ? (
-        <View style={s.content}>
-          <MovesList rows={moveRows} />
-        </View>
-      ) : (
-        <View style={s.content}>
-          {/* Opponent (top) */}
-          <PlayerRow
-            name={opponentName}
-            color={opponentColor}
-            online={opponentOnline}
-            time={opponentTime}
-            active={status === "ongoing" && turn === opponentColor}
-          />
+      {/* The board is ALWAYS mounted — the Moves list renders as an absolute
+          overlay on top (like GameBoard does for local play). Conditionally
+          unmounting the board here reset it: the current position lives in the
+          board's own internal state (moves are applied imperatively for the
+          slide animation), and a remount re-initialises it at the stale
+          `mountFen`, so switching Game↔Moves blanked it back to the start until
+          the next move snapped it forward. */}
+      <View style={s.content}>
+        {/* Opponent (top) */}
+        <PlayerRow
+          name={opponentName}
+          color={opponentColor}
+          online={opponentOnline}
+          time={opponentTime}
+          active={status === "ongoing" && turn === opponentColor}
+        />
 
-          {/* Don't mount the board until we've captured our color + the current
-              position: the library can't reliably flip after mount (pieces end
-              up on wrong-colored squares), so we render it already-oriented from
-              the first frame. After mount, moves are applied imperatively (see
-              the sync effects above) so the opponent's pieces slide instead of
-              teleporting; `mountFen`/`boardKey` change only for a hard resync. */}
-          <View style={[s.board, { width: boardSize, height: boardSize }]}>
-            {inited ? (
-              <ChessBoard
-                ref={boardRef}
-                boardKey={boardKey}
-                boardSize={boardSize}
-                fen={mountFen}
-                flipped={flipped}
-                gestureEnabled={myTurn}
-                onMove={({ move: m }) =>
-                  move(`${m.from}${m.to}${(m as { promotion?: string }).promotion ?? ""}`)
-                }
-              />
-            ) : (
-              <View style={s.boardPlaceholder}>
-                <ActivityIndicator size="large" color={C.accent} />
-              </View>
-            )}
-          </View>
-
-          {/* Me (bottom) */}
-          <PlayerRow
-            name={myName}
-            color={playerColor}
-            online={myOnline}
-            time={myTime}
-            active={myTurn}
-          />
-
-          {status === "waiting" && (
-            <View style={s.waitRow}>
-              <ActivityIndicator size="small" color={C.subtext} />
-              <Text style={s.waitText}>Waiting for opponent…</Text>
+        {/* Don't mount the board until we've captured our color + the current
+            position: the library can't reliably flip after mount (pieces end
+            up on wrong-colored squares), so we render it already-oriented from
+            the first frame. After mount, moves are applied imperatively (see
+            the sync effects above) so the opponent's pieces slide instead of
+            teleporting; `mountFen`/`boardKey` change only for a hard resync. */}
+        <View style={[s.board, { width: boardSize, height: boardSize }]}>
+          {inited ? (
+            <ChessBoard
+              ref={boardRef}
+              boardKey={boardKey}
+              boardSize={boardSize}
+              fen={mountFen}
+              flipped={flipped}
+              gestureEnabled={myTurn}
+              onMove={({ move: m }) =>
+                move(`${m.from}${m.to}${(m as { promotion?: string }).promotion ?? ""}`)
+              }
+            />
+          ) : (
+            <View style={s.boardPlaceholder}>
+              <ActivityIndicator size="large" color={C.accent} />
             </View>
           )}
         </View>
-      )}
+
+        {/* Me (bottom) */}
+        <PlayerRow
+          name={myName}
+          color={playerColor}
+          online={myOnline}
+          time={myTime}
+          active={myTurn}
+        />
+
+        {status === "waiting" && (
+          <View style={s.waitRow}>
+            <ActivityIndicator size="small" color={C.subtext} />
+            <Text style={s.waitText}>Waiting for opponent…</Text>
+          </View>
+        )}
+
+        {activeTab === "moves" && (
+          <View style={s.movesOverlay}>
+            <MovesList rows={moveRows} />
+          </View>
+        )}
+      </View>
 
       {/* Bottom navbar */}
       <View style={s.navBar}>
@@ -496,6 +503,15 @@ const s = StyleSheet.create({
   },
   board: { alignSelf: "center" },
   boardPlaceholder: { flex: 1, alignItems: "center", justifyContent: "center" },
+  // Covers the (still-mounted) board when the Moves tab is active.
+  movesOverlay: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: C.bg,
+  },
 
   playerRow: {
     width: "100%",
