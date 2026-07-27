@@ -15,9 +15,19 @@ import * as LegacyFileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import * as SecureStore from 'expo-secure-store';
 import ChessBoard from './ChessBoard';
+import { playMoveSound } from '@/audio/sounds';
 import { C, F } from '@/theme';
 import type { AnalysisRow, Color } from '@/types/api';
 import { uciToMove } from '@/chess/uci';
+
+// Pieces in a FEN's placement field — a capture leaves fewer, so comparing two
+// adjacent positions tells us whether a step traversed a capture (for the SFX).
+const fenPieceCount = (fen: string) =>
+  (fen.split(' ')[0].match(/[a-zA-Z]/g) || []).length;
+
+// Did the move between two positions capture a piece?
+const wasCapture = (before?: string, after?: string) =>
+  !!before && !!after && fenPieceCount(after) < fenPieceCount(before);
 
 const STARTING_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 // Android SAF directory grants are persistable — once the user picks a
@@ -333,10 +343,11 @@ export default function ReplayBoard({
     if (cur >= parsedMoves.length) return;
     // Animate the piece forward via the imperative move API.
     boardRef.current?.move(parsedMoves[cur]);
+    playMoveSound(wasCapture(positions[cur], positions[cur + 1]));
     const next = cur + 1;
     indexRef.current = next;
     setIndex(next);
-  }, [parsedMoves]);
+  }, [parsedMoves, positions]);
 
   const doStepBack = useCallback(() => {
     const cur = indexRef.current;
@@ -353,6 +364,9 @@ export default function ReplayBoard({
       // Re-highlight the move that produced the position we're landing on.
       lastMove: prevMove ? { from: prevMove.from, to: prevMove.to } : null,
     });
+    // Sound for the ply being traversed (the undone move) — capture sound if
+    // that move had taken a piece.
+    playMoveSound(wasCapture(positions[cur - 1], positions[cur]));
     const next = cur - 1;
     indexRef.current = next;
     setIndex(next);

@@ -1,4 +1,5 @@
 import { forwardRef, memo } from 'react';
+import type { Square } from 'chess.js';
 import Chessboard, { ChessboardRef, MoveResult } from 'react-native-chessboard';
 import { SourceSansPro_600SemiBold } from '@expo-google-fonts/source-sans-pro';
 
@@ -22,6 +23,9 @@ export type ChessBoardProps = {
   flipped?: boolean;
   gestureEnabled?: boolean;
   onMove?: (result: MoveResult) => void;
+  // Fires when a gesture attempts an illegal move (the piece snaps back and
+  // onMove does NOT fire) — used to play the "wrong move" sound.
+  onIllegalMove?: (from: Square, to: Square) => void;
   // Rank/file coordinates along the board edges (a–h, 1–8).
   withLetters?: boolean;
   withNumbers?: boolean;
@@ -39,6 +43,7 @@ const ChessBoard = memo(
         flipped = false,
         gestureEnabled = true,
         onMove,
+        onIllegalMove,
         withLetters = true,
         withNumbers = true,
       },
@@ -52,6 +57,7 @@ const ChessBoard = memo(
           boardSize={boardSize}
           flipped={flipped}
           onMove={onMove}
+          onIllegalMove={onIllegalMove}
           gestureEnabled={gestureEnabled}
           colors={LICHESS_BROWN}
           withLetters={withLetters}

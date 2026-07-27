@@ -16,6 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ChessboardRef, Move, MoveResult } from 'react-native-chessboard';
 import GameBoard from './GameBoard';
 import { saveLocalGame } from '@/api/games';
+import { playInvalidSound, playMoveSound } from '@/audio/sounds';
 import { C, F } from '@/theme';
 
 type Turn = 'w' | 'b';
@@ -113,6 +114,8 @@ export default function LocalGame({ minutes, increment: incrementSeconds }: Loca
 
   function handleMove(r: MoveResult) {
     const mover = r.move.color;
+    // Capture sound if a piece was taken (incl. en passant), else move sound.
+    playMoveSound(!!r.move.captured);
     fenRef.current = r.state.fen;
     setHistory((prev) => [...prev, r.move]);
 
@@ -309,6 +312,7 @@ export default function LocalGame({ minutes, increment: incrementSeconds }: Loca
       clocks={{ white: whiteTime, black: blackTime }}
       activeClock={started && !gameOver ? turn : null}
       onMove={handleMove}
+      onIllegalMove={() => playInvalidSound()}
       history={history}
       onFlip={handleFlip}
       onFinish={handleFinish}

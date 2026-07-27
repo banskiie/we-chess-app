@@ -11,6 +11,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import type { Square } from 'chess.js';
 import { ChessboardRef, Move, MoveResult } from 'react-native-chessboard';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { C, F } from '@/theme';
@@ -37,6 +38,7 @@ export type GameBoardProps = {
 
   history?: ReadonlyArray<Move>;
   onMove: (result: MoveResult) => void;
+  onIllegalMove?: (from: Square, to: Square) => void;
 
   startOverlay?: StartOverlay | null;
   onStart?: () => void;
@@ -73,6 +75,7 @@ const GameBoard = forwardRef<ChessboardRef, GameBoardProps>(
       activeClock,
       history = [],
       onMove,
+      onIllegalMove,
       startOverlay,
       onStart,
       gameOverMessage,
@@ -138,6 +141,7 @@ const GameBoard = forwardRef<ChessboardRef, GameBoardProps>(
                 fen={fen}
                 flipped={flipped}
                 onMove={onMove}
+                onIllegalMove={onIllegalMove}
                 gestureEnabled={gestureEnabled}
               />
             </View>

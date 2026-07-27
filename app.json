@@ -43,7 +43,8 @@
           "style": "dark",
           "enforceContrast": false
         }
-      ]
+      ],
+      "expo-audio"
     ],
     "experiments": {
       "typedRoutes": true,

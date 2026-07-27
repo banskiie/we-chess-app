@@ -14,6 +14,7 @@ import {
 
 import { useAuth } from '@/stores/authStore';
 import { getCurrentGame } from '@/api/games';
+import { initSounds } from '@/audio/sounds';
 import { C, F } from '@/theme';
 
 SplashScreen.preventAutoHideAsync();
@@ -40,6 +41,11 @@ export default function RootLayout() {
   useEffect(() => {
     if (fontsLoaded) SplashScreen.hideAsync();
   }, [fontsLoaded]);
+
+  // Preload the move sound effects once so playback is instant on first move.
+  useEffect(() => {
+    initSounds();
+  }, []);
 
   useEffect(() => {
     // Edge-to-edge Android forces the system nav bar transparent — its

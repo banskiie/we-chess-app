@@ -20,8 +20,13 @@ import { useGameSocket } from "@/socket/useGameSocket"
 import ChessBoard from "@/components/chess/ChessBoard"
 import type { ChessboardRef } from "react-native-chessboard"
 import { uciToMove } from "@/chess/uci"
+import { playInvalidSound, playMoveSound } from "@/audio/sounds"
 import type { Color } from "@/types/api"
 import { C, F } from "@/theme"
+
+// Count pieces in a FEN's placement field — a capture leaves fewer pieces, so
+// comparing before/after tells the opponent-move handler which sound to play.
+const pieceCount = (fen: string) => (fen.split(" ")[0].match(/[a-zA-Z]/g) || []).length
 
 // One row per full move number: White's SAN, then Black's (if played yet).
 type MoveRow = { num: number; white: string; black: string | null }
@@ -169,10 +174,15 @@ export default function GameScreen() {
       }
       const mv = uciToMove(moves[i])
       if (boardRef.current) {
+        // The board's current fen is the position BEFORE this move — a capture
+        // leaves the new position with fewer pieces, which drives the sound.
+        const beforeFen = boardRef.current.getState().fen
+        const isCapture = pieceCount(serverFen) < pieceCount(beforeFen)
         boardRef.current.resetBoard(serverFen, {
           slide: { from: mv.from, to: mv.to },
           lastMove: { from: mv.from, to: mv.to },
         })
+        playMoveSound(isCapture)
       } else {
         hardResync()
       }
@@ -296,9 +306,14 @@ export default function GameScreen() {
               fen={mountFen}
               flipped={flipped}
               gestureEnabled={myTurn}
-              onMove={({ move: m }) =>
+              onMove={({ move: m }) => {
+                // My move is applied optimistically by the gesture — play its
+                // sound now (the server echo is skipped by the sync effect, so
+                // no double sound).
+                playMoveSound(!!m.captured)
                 move(`${m.from}${m.to}${(m as { promotion?: string }).promotion ?? ""}`)
-              }
+              }}
+              onIllegalMove={() => playInvalidSound()}
             />
           ) : (
             <View style={s.boardPlaceholder}>
