@@ -15,6 +15,7 @@ import {
 import { useAuth } from '@/stores/authStore';
 import { getCurrentGame } from '@/api/games';
 import { initSounds } from '@/audio/sounds';
+import { SessionGuard } from '@/components/SessionGuard';
 import { C, F } from '@/theme';
 
 SplashScreen.preventAutoHideAsync();
@@ -111,6 +112,8 @@ export default function RootLayout() {
           />
           <Stack.Screen name="game/[id]" options={{ title: 'Game' }} />
         </Stack>
+        {/* Session-expiry warning banner + auto-logout (only active while signed in). */}
+        <SessionGuard />
       </QueryClientProvider>
     </GestureHandlerRootView>
   );

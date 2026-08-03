@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
-import ReplayBoard, { type PgnLoadResult } from '@/components/chess/ReplayBoard';
+import StudyBoard, { type PgnLoadResult } from '@/components/chess/StudyBoard';
 import { importPgn, getAnalysis } from '@/api/analysis';
 import { C, F } from '@/theme';
 
@@ -14,12 +14,12 @@ import { C, F } from '@/theme';
 const ANALYSIS_TIMEOUT_MS = 6 * 60 * 1000;
 const POLL_INTERVAL_MS = 3000;
 
-// The paste/upload UI lives inside ReplayBoard's own PGN editor (opened via the
+// The paste/upload UI lives inside StudyBoard's own PGN editor (opened via the
 // magnifying-glass button in its controls row) — this screen holds whatever PGN
 // is currently loaded and, for each new one, kicks off backend Stockfish
 // analysis so the eval bar works on arbitrary uploaded games (same
 // import-then-poll flow the saved-game Analysis screen uses). whiteLabel/
-// blackLabel are left unset unless the PGN named the players — ReplayBoard falls
+// blackLabel are left unset unless the PGN named the players — StudyBoard falls
 // back to plain "White"/"Black" itself.
 export default function Reader() {
   const [loaded, setLoaded] = useState<PgnLoadResult | null>(null);
@@ -64,7 +64,7 @@ export default function Reader() {
     <SafeAreaView style={s.container} edges={['top']}>
       <View style={s.content}>
         <View style={s.titleRow}>
-          <Text style={s.title}>Reader</Text>
+          <Text style={s.title}>Study</Text>
           {analyzing ? (
             <View style={s.analyzing}>
               <ActivityIndicator size="small" color={C.accent} />
@@ -74,7 +74,7 @@ export default function Reader() {
         </View>
 
         <View style={s.boardWrap}>
-          <ReplayBoard
+          <StudyBoard
             moves={loaded?.moves ?? []}
             initialFen={loaded?.initialFen}
             analysisRows={analysisRows}

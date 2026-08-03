@@ -74,11 +74,11 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="reader"
         options={{
-          title: 'Reader',
+          title: 'Study',
           tabBarIcon: ({ focused, color }) => (
             <TabIcon>
               <Ionicons
-                name={focused ? 'search' : 'search-outline'}
+                name={focused ? 'book' : 'book-outline'}
                 size={24}
                 color={color}
               />

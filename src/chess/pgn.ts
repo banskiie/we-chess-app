@@ -1,0 +1,123 @@
+import { Chess } from 'chess.js';
+import * as LegacyFileSystem from 'expo-file-system/legacy';
+
+// Shared, pure PGN / evaluation helpers used by both the saved-game replay
+// board (ReplayBoard) and the standalone Study board (StudyBoard). Keeping the
+// parsing/normalisation in ONE place means the two boards can never drift on
+// how a real-world .pgn is cleaned up and interpreted — the fiddly, hard-won
+// part of loading arbitrary uploads.
+
+export const STARTING_FEN =
+  'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+
+// Pieces in a FEN's placement field — a capture leaves fewer, so comparing two
+// adjacent positions tells us whether a step traversed a capture (for the SFX).
+export const fenPieceCount = (fen: string) =>
+  (fen.split(' ')[0].match(/[a-zA-Z]/g) || []).length;
+
+// Did the move between two positions capture a piece?
+export const wasCapture = (before?: string, after?: string) =>
+  !!before && !!after && fenPieceCount(after) < fenPieceCount(before);
+
+export type PgnLoadResult = {
+  moves: string[];
+  initialFen: string;
+  // The cleaned single-game PGN text that was actually parsed (BOM stripped,
+  // first game only). The host sends THIS — not the raw upload — to the
+  // analysis API so the backend parses exactly the same moves shown here,
+  // keeping per-move eval indices aligned.
+  pgn: string;
+  // Present only when the PGN's [White "..."]/[Black "..."] headers were
+  // actually set — absent (not a placeholder string) so callers can fall back
+  // to their own default White/Black labels.
+  whiteLabel?: string;
+  blackLabel?: string;
+};
+
+// Real-world .pgn files break chess.js in two common ways that have nothing to
+// do with the moves being invalid:
+//   1. A leading UTF-8 BOM (common in Windows-exported files) — chess.js sees
+//      the BOM as an unexpected token before the first tag.
+//   2. Multiple games in one file (a "download all my games" export) — chess.js
+//      1.4.0's loadPgn only parses a single game and throws on the second
+//      game's tag block.
+// Strip the BOM and keep only the first game so these files load instead of
+// erroring. (One game is shown at a time; the first is a sane default.)
+export function normalizePgn(pgnText: string): string {
+  const noBom = pgnText.replace(/^﻿/, '');
+  const lines = noBom.split(/\r?\n/);
+  const kept: string[] = [];
+  let seenMovetext = false;
+  for (const line of lines) {
+    const t = line.trim();
+    const isTag = t.startsWith('[') && t.endsWith(']');
+    // A tag line after this game's movetext begins the NEXT game → stop here.
+    if (isTag && seenMovetext) break;
+    if (t.length > 0 && !isTag) seenMovetext = true;
+    kept.push(line);
+  }
+  return kept.join('\n').trim();
+}
+
+// Read a picked file's text robustly across environments. The proper
+// expo-file-system reader is reliable in standalone/dev builds (where
+// `fetch('file://…')` support is not guaranteed), but can throw in Expo Go —
+// the picker's shared-cache path falls outside the app's scoped sandbox there.
+// fetch, whose file:// support goes through RN's native networking, covers that
+// case, so we try the file API first and fall back to fetch.
+export async function readPickedFile(uri: string): Promise<string> {
+  try {
+    return await LegacyFileSystem.readAsStringAsync(uri);
+  } catch {
+    const res = await fetch(uri);
+    return await res.text();
+  }
+}
+
+// Parse PGN text into moves + metadata. Throws (caught by the caller) on
+// malformed PGN — chess.js's own parse error message is passed through since
+// it's already specific (e.g. "unexpected token at move 4").
+export function parsePgnText(pgnText: string): PgnLoadResult {
+  const pgn = normalizePgn(pgnText);
+  const chess = new Chess();
+  chess.loadPgn(pgn);
+  const headers = chess.header();
+  const moves = chess
+    .history({ verbose: true })
+    .map((m) => m.from + m.to + (m.promotion || ''));
+  // chess.js fills unset PGN headers with a literal "?" — treat that the same
+  // as absent so it falls back to the default White/Black labels.
+  const whiteLabel = headers.White && headers.White !== '?' ? headers.White : undefined;
+  const blackLabel = headers.Black && headers.Black !== '?' ? headers.Black : undefined;
+  return { moves, pgn, initialFen: headers.FEN || STARTING_FEN, whiteLabel, blackLabel };
+}
+
+// Inverse of parsePgnText — renders a game back out as PGN text, so opening an
+// editor shows what's actually on the board instead of a blank textarea.
+export function movesToPgn(
+  parsedMoves: { from: string; to: string; promotion?: string }[],
+  initialFen: string | undefined,
+  whiteLabel: string | undefined,
+  blackLabel: string | undefined,
+): string {
+  const chess = new Chess(initialFen);
+  chess.header('White', whiteLabel || 'White', 'Black', blackLabel || 'Black');
+  for (const m of parsedMoves) {
+    try {
+      chess.move(m);
+    } catch {
+      break;
+    }
+  }
+  return chess.pgn();
+}
+
+// White's win probability (0–100) from a white-POV centipawn eval.
+// Lichess' logistic model: Win% = 50 + 50 * (2 / (1 + e^(-0.00368208 * cp)) - 1).
+// Mate scores pin the bar fully.
+export function evalToWhitePct(cp: number | null): number {
+  if (cp === null) return 50;
+  if (cp >= 10000) return 100;
+  if (cp <= -10000) return 0;
+  return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * cp)) - 1);
+}

@@ -45,6 +45,17 @@ export const saveLocalGame = (body: {
 export const setBroadcastConsent = (id: string, consent: boolean) =>
   api.post<Game>(`/games/${id}/broadcast`, { consent }).then((r) => r.data)
 
+// Start a live-broadcast single-device game so it appears in the public live
+// list while it's being played. Returns the created ongoing game (with its id);
+// the device then drives it over the /game socket as the broadcast operator.
+export const createLiveLocalGame = (body: {
+  whiteName: string
+  blackName: string
+  initialTimeMs: number
+  incrementMs: number
+  startFen?: string
+}) => api.post<Game>("/games/local/live", body).then((r) => r.data)
+
 // Full URL for the PGN download endpoint (open with expo-sharing / FileSystem).
 export const pgnUrl = (id: string) => `${api.defaults.baseURL}/games/${id}/pgn`
 

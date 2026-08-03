@@ -16,8 +16,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ChessboardRef, Move, MoveResult } from 'react-native-chessboard';
 import GameBoard from './GameBoard';
 import { saveLocalGame } from '@/api/games';
+import { useLocalBroadcast } from '@/socket/useLocalBroadcast';
 import { playInvalidSound, playMoveSound } from '@/audio/sounds';
 import { C, F } from '@/theme';
+
+const toUci = (m: Move) => m.from + m.to + (m.promotion ?? '');
 
 type Turn = 'w' | 'b';
 type PgnResult = '1-0' | '0-1' | '1/2-1/2';
@@ -39,6 +42,11 @@ export default function LocalGame({ minutes, increment: incrementSeconds }: Loca
   const navigation = useNavigation();
   const boardRef = useRef<ChessboardRef>(null);
   const fenRef = useRef<string | undefined>(undefined);
+
+  // Live broadcast of this local game to the public web spectator site.
+  const broadcast = useLocalBroadcast();
+  // Local seconds → ms for the server/spectators (0 = untimed).
+  const toMs = (secs: number) => (infinite ? 0 : Math.max(0, Math.round(secs * 1000)));
 
   // ── Setup phase ──────────────────────────────────────────────────────────
   const [setupDone, setSetupDone] = useState(false);
@@ -74,7 +82,16 @@ export default function LocalGame({ minutes, increment: incrementSeconds }: Loca
         'This game will not be saved.',
         [
           { text: 'Stay', style: 'cancel' },
-          { text: 'Leave', style: 'destructive', onPress: () => navigation.dispatch(e.data.action) },
+          {
+            text: 'Leave',
+            style: 'destructive',
+            onPress: () => {
+              // Pull the abandoned game from the public live list (delete it —
+              // an unfinished game isn't saved, matching the warning above).
+              broadcast.abandon();
+              navigation.dispatch(e.data.action);
+            },
+          },
         ]
       );
     });
@@ -146,8 +163,41 @@ export default function LocalGame({ minutes, increment: incrementSeconds }: Loca
       setFinishReason('draw');
     } else {
       setTurn(mover === 'w' ? 'b' : 'w');
+      // Stream this (non-terminal) move to any live web spectators. Post-move
+      // clocks include the mover's increment; a terminal move is streamed via
+      // the game-over effect's broadcast end instead.
+      let w = whiteTime;
+      let b = blackTime;
+      if (incrementSeconds > 0) {
+        if (mover === 'w') w += incrementSeconds;
+        else b += incrementSeconds;
+      }
+      broadcast.sendMove({
+        fen: r.state.fen,
+        move: toUci(r.move),
+        moves: [...history, r.move].map(toUci),
+        whiteTimeMs: toMs(w),
+        blackTimeMs: toMs(b),
+      });
     }
   }
+
+  // When the game ends (any reason), finalize the live broadcast: this persists
+  // the finished game server-side and drops it from the live list. Runs once,
+  // only if this game was actually being broadcast.
+  useEffect(() => {
+    if (!gameOver || !result) return;
+    if (!broadcast.hasBroadcast()) return;
+    broadcast.end({
+      fen: fenRef.current,
+      moves: (history as Move[]).map(toUci),
+      result,
+      finishReason: finishReason ?? undefined,
+      whiteTimeMs: toMs(whiteTime),
+      blackTimeMs: toMs(blackTime),
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gameOver, result]);
 
   function handleFlip() {
     setOrientation((o) => ({
@@ -159,6 +209,12 @@ export default function LocalGame({ minutes, increment: incrementSeconds }: Loca
 
   async function handleSaveAndClose(): Promise<void> {
     if (history.length === 0) {
+      router.back();
+      return;
+    }
+    // A broadcast game is already persisted server-side (finalized on end), so
+    // the REST save-local below would only duplicate it — just close.
+    if (broadcast.hasBroadcast()) {
       router.back();
       return;
     }
@@ -200,6 +256,8 @@ export default function LocalGame({ minutes, increment: incrementSeconds }: Loca
   }
 
   function handleNewGame() {
+    // Clear the finished broadcast so the next game starts a fresh live stream.
+    broadcast.reset();
     fenRef.current = undefined;
     setWhiteTime(initialSeconds);
     setBlackTime(initialSeconds);
@@ -329,7 +387,18 @@ export default function LocalGame({ minutes, increment: incrementSeconds }: Loca
             }
           : null
       }
-      onStart={() => setStarted(true)}
+      onStart={() => {
+        setStarted(true);
+        // Register + stream this game live to the web spectator site. Names are
+        // required at setup, so they're always present here. Best-effort — a
+        // broadcast failure never blocks local play.
+        broadcast.start({
+          whiteName: whiteName.trim() || 'White',
+          blackName: blackName.trim() || 'Black',
+          initialTimeMs: infinite ? 0 : minutes * 60 * 1000,
+          incrementMs: incrementSeconds * 1000,
+        });
+      }}
       gameOverMessage={gameOver}
       onNewGame={handleNewGame}
     />
