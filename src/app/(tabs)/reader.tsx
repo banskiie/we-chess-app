@@ -10,6 +10,7 @@ import {
   hashPgn,
   parsePgnHeaders,
   parsePgnText,
+  STARTING_FEN,
   type PgnHeaders,
   type PgnLoadResult,
 } from '@/chess/pgn';
@@ -62,12 +63,13 @@ export default function Reader() {
   }, [games, selected]);
 
   // Every position of the open game (0 = initial, i = after move i) — the
-  // per-move analysis evaluates each of these to fill the eval bar.
+  // per-move analysis evaluates each of these to fill the eval bar. With no game
+  // loaded, this is just the starting position, so the empty-state board still
+  // shows the start eval (matching move 0 of a loaded game) instead of a flat bar.
   const positions = useMemo(() => {
-    if (!current) return [] as string[];
-    const c = new Chess(current.initialFen);
+    const c = new Chess(current?.initialFen ?? STARTING_FEN);
     const fens = [c.fen()];
-    for (const uci of current.moves) {
+    for (const uci of current?.moves ?? []) {
       try {
         c.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci.slice(4) || undefined });
         fens.push(c.fen());

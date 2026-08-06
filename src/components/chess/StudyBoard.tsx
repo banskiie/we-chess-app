@@ -43,8 +43,11 @@ export type { PgnLoadResult };
 // (e.g. Downloads), remember it so future downloads save there silently.
 const DOWNLOAD_DIR_KEY = 'pgn_download_dir_uri';
 const EVAL_BAR_WIDTH = 14;
-const EVAL_BAR_GAP = 4;
+const EVAL_BAR_GAP = 0; // eval bar sits flush against the board
 const EVAL_ANIM_MS = 350;
+// Lichess-style eval gauge tick lines — evenly spaced every 12.5% (center at
+// 50% is the "equal" line, drawn a bit stronger).
+const EVAL_TICKS = [12.5, 25, 37.5, 50, 62.5, 75, 87.5];
 // PlayerRow rendered height (36px avatar + 10px vertical padding each side) —
 // subtracted from the measured section height so the board fits between the rows.
 const PLAYER_ROW_HEIGHT = 56;
@@ -78,12 +81,17 @@ function EvalBar({ cp, flipped, boardHeight }: { cp: number | null; flipped: boo
           <Animated.View style={[styles.evalBarWhite, { height: whiteH }]} />
         </>
       )}
-      <Text style={[styles.evalLabel, { top: 4, color: flipped ? '#333' : '#ddd' }]}>
-        {flipped ? 'W' : 'B'}
-      </Text>
-      <Text style={[styles.evalLabel, { bottom: 4, color: flipped ? '#ddd' : '#333' }]}>
-        {flipped ? 'B' : 'W'}
-      </Text>
+      {/* Lichess-style tick dividers overlaid across the fill. */}
+      {EVAL_TICKS.map((pct) => (
+        <View
+          key={pct}
+          style={[
+            styles.evalTick,
+            pct === 50 && styles.evalTickMid,
+            { top: Math.round((pct / 100) * boardHeight) },
+          ]}
+        />
+      ))}
     </View>
   );
 }
@@ -555,18 +563,23 @@ const styles = StyleSheet.create({
   evalBar: {
     width: EVAL_BAR_WIDTH,
     marginRight: EVAL_BAR_GAP,
-    borderRadius: 3,
     overflow: 'hidden',
     backgroundColor: C.border,
   },
   evalBarBlack: { backgroundColor: '#1E1E1E' },
   evalBarWhite: { backgroundColor: '#EFEFEF' },
-  evalLabel: {
+  // Horizontal tick line — a mid-gray that reads on both the white and black
+  // halves of the bar (like Lichess's eval-gauge ticks). Thick + prominent.
+  evalTick: {
     position: 'absolute',
-    width: EVAL_BAR_WIDTH,
-    textAlign: 'center',
-    fontSize: 8,
-    fontFamily: F.bold,
+    left: 0,
+    right: 0,
+    height: 2,
+    backgroundColor: '#808080',
+  },
+  evalTickMid: {
+    height: 3,
+    backgroundColor: '#B0B0B0',
   },
 
   controls: {

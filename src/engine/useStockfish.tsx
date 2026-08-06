@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { WebView } from 'react-native-webview';
 import { Asset } from 'expo-asset';
 import * as LegacyFileSystem from 'expo-file-system/legacy';
-import engineAsset from '../../assets/engine/stockfish.enginejs';
+import engineAsset from '../../assets/engine/sf-loader.enginejs';
 import wasmAsset from '../../assets/engine/stockfish.wasm';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -228,7 +228,7 @@ export function useStockfish() {
           setAvailable(true);
           send('uci');
         } else if (s === 'wechess:no-engine') {
-          console.warn('[stockfish] no engine — stockfish.enginejs did not define Stockfish()');
+          console.warn('[stockfish] no engine — sf-loader.enginejs did not define Stockfish()');
           setAvailable(false);
           setStatus('unavailable');
         } else if (s.startsWith('wechess:error')) {

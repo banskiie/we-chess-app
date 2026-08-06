@@ -8,10 +8,18 @@ not Expo Go.
 
 ## What's installed here
 
-- `stockfish.enginejs` — the **Stockfish.js 18 "lite-single"** loader (single-
+- `sf-loader.enginejs` — the **Stockfish.js 18 "lite-single"** loader (single-
   threaded), copied from the `stockfish` npm package that the server already
   depends on (`server/node_modules/stockfish/bin/stockfish-18-lite-single.js`).
 - `stockfish.wasm` — its matching wasm (`stockfish-18-lite-single.wasm`, ~7 MB).
+
+⚠️ **The two files MUST have different base names** (`sf-loader` vs `stockfish`).
+React Native bundles non-image assets into Android `res/raw/` under the filename
+with the extension **stripped**, so `stockfish.enginejs` + `stockfish.wasm` would
+both become `assets_engine_stockfish` and collide — the **release** build fails
+at `:app:packageReleaseResources` with `Error: Duplicate resources` (the dev
+build doesn't hit it). That's why the loader is `sf-loader.enginejs`, not
+`stockfish.enginejs`.
 
 `useStockfish` loads both at runtime, base64-decodes the wasm in-page, and hands
 the bytes to the loader via emscripten's `wasmBinary` option — so nothing is
@@ -34,8 +42,10 @@ obligation, not just a formality.
 To change engines, replace both files with another **single-file, single-
 threaded** build that exposes a global `Stockfish` factory (`Stockfish(opts)` →
 engine or a promise of one, with `postMessage` + `addMessageListener`/`onmessage`).
-Keep the filenames (`stockfish.enginejs` + `stockfish.wasm`); Metro is configured
-to bundle `.enginejs`/`.wasm` as assets in `metro.config.js`. If a build inlines
+Keep the extensions (`.enginejs` + `.wasm`) — Metro is configured to bundle them
+as assets in `metro.config.js` — but keep the two **base names different** (see
+the Duplicate-resources warning above); update the import in `useStockfish.tsx`
+if you rename. If a build inlines
 its own wasm (pure asm.js), you can drop the `.wasm` and the `wasmBinary` wiring.
 
 ## Verifying it works
