@@ -1,113 +1,299 @@
-import { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useQuery } from '@tanstack/react-query';
-import StudyBoard, { type PgnLoadResult } from '@/components/chess/StudyBoard';
-import { importPgn, getAnalysis } from '@/api/analysis';
+import StudyBoard from '@/components/chess/StudyBoard';
+import { GamesList, type GameRow } from '@/study/GamesList';
+import { useStockfish } from '@/engine/useStockfish';
+import { Chess } from 'chess.js';
+import {
+  fenAfterMoves,
+  hashPgn,
+  parsePgnHeaders,
+  parsePgnText,
+  type PgnHeaders,
+  type PgnLoadResult,
+} from '@/chess/pgn';
+import { type StoredEval } from '@/study/analysisCache';
 import { C, F } from '@/theme';
 
-// Stop polling for analysis after this long — if the worker skipped the game
-// (engine unavailable) or is badly backed up, we give up quietly and the board
-// just shows without an eval bar rather than polling forever. Generous enough
-// for a long master game (~80+ moves at depth 18 is well under a minute, but
-// the worker may be busy with other jobs first).
-const ANALYSIS_TIMEOUT_MS = 6 * 60 * 1000;
-const POLL_INTERVAL_MS = 3000;
+// Background scan: analyze each WHOLE game once — one eval per game (the final
+// position, i.e. the game played out). Depth 12 balances accuracy against
+// churning through a large database in succession.
+const SCAN_DEPTH = 12;
+// Per-move analysis of the OPEN game (drives the eval bar): every position is
+// evaluated. Slightly shallower so a full game fills the bar reasonably fast.
+const MOVE_DEPTH = 12;
 
-// The paste/upload UI lives inside StudyBoard's own PGN editor (opened via the
-// magnifying-glass button in its controls row) — this screen holds whatever PGN
-// is currently loaded and, for each new one, kicks off backend Stockfish
-// analysis so the eval bar works on arbitrary uploaded games (same
-// import-then-poll flow the saved-game Analysis screen uses). whiteLabel/
-// blackLabel are left unset unless the PGN named the players — StudyBoard falls
-// back to plain "White"/"Black" itself.
+type StudyGame = { id: string; pgn: string; headers: PgnHeaders };
+type StudyTab = 'board' | 'games';
+
+// The Study tab: a self-contained PGN reader. Loads a single game OR a whole
+// multi-game database. The OPEN game is analyzed per-move by the on-device
+// Stockfish so the eval bar tracks every move; the Games list shows a quick
+// one-eval-per-game overview. In-memory only; a fresh upload analyzes fresh.
 export default function Reader() {
-  const [loaded, setLoaded] = useState<PgnLoadResult | null>(null);
-  // The imported game's id, used to poll its analysis rows. Null while no PGN
-  // is loaded or while the import request is still in flight.
-  const [gameId, setGameId] = useState<string | null>(null);
-  const pollStartedAt = useRef(0);
+  const [games, setGames] = useState<StudyGame[]>([]);
+  const [selected, setSelected] = useState(0);
+  const [tab, setTab] = useState<StudyTab>('board');
+  const [evals, setEvals] = useState<Record<string, StoredEval>>({});
+  const [scanIndex, setScanIndex] = useState(-1); // game currently being analyzed
+  const [moveEvals, setMoveEvals] = useState<(number | null)[]>([]); // open game, per position
 
-  const handlePgnLoad = useCallback(async (result: PgnLoadResult) => {
-    setLoaded(result);
-    setGameId(null);
+  // One on-device engine, shared by the board (live eval) and the games scan.
+  const engine = useStockfish();
+
+  // Latest evals, readable inside the async scan loop without re-subscribing.
+  // In-memory only — analysis is NOT persisted, so every uploaded file is
+  // analyzed fresh (no restoring old results from storage on reload).
+  const evalsRef = useRef(evals);
+  useEffect(() => {
+    evalsRef.current = evals;
+  }, [evals]);
+
+  // The currently-open game, fully parsed for the board.
+  const current = useMemo<PgnLoadResult | null>(() => {
+    const g = games[selected];
+    if (!g) return null;
     try {
-      // Send the normalized single-game PGN so the backend parses exactly the
-      // moves shown here (aligned per-move eval indices).
-      const { gameId } = await importPgn(result.pgn);
-      pollStartedAt.current = Date.now();
-      setGameId(gameId);
+      return parsePgnText(g.pgn);
     } catch {
-      // Analysis is a nice-to-have — if the import fails (offline, server
-      // down), the board still works, just without an eval bar.
+      return null;
     }
+  }, [games, selected]);
+
+  // Every position of the open game (0 = initial, i = after move i) — the
+  // per-move analysis evaluates each of these to fill the eval bar.
+  const positions = useMemo(() => {
+    if (!current) return [] as string[];
+    const c = new Chess(current.initialFen);
+    const fens = [c.fen()];
+    for (const uci of current.moves) {
+      try {
+        c.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci.slice(4) || undefined });
+        fens.push(c.fen());
+      } catch {
+        break;
+      }
+    }
+    return fens;
+  }, [current]);
+
+  const showTabs = games.length > 1;
+  const boardVisible = tab === 'board' || !showTabs;
+
+  // ── loading ────────────────────────────────────────────────────────────────
+
+  const handlePgnLoad = useCallback((result: PgnLoadResult) => {
+    const g: StudyGame = {
+      id: hashPgn(result.pgn),
+      pgn: result.pgn,
+      headers: parsePgnHeaders(result.pgn),
+    };
+    setEvals({}); // fresh upload → clear any prior analysis
+    setGames([g]);
+    setSelected(0);
+    setTab('board');
   }, []);
 
-  // Poll the imported game's analysis until the worker writes its rows (the
-  // backend saves them all at once when the pass finishes), then stop. Gives up
-  // after ANALYSIS_TIMEOUT_MS so a skipped/stuck job doesn't poll forever.
-  const { data: analysisRows } = useQuery({
-    queryKey: ['reader-analysis', gameId],
-    queryFn: () => getAnalysis(gameId!),
-    enabled: !!gameId,
-    refetchInterval: (query) => {
-      const rows = query.state.data;
-      if (rows && rows.length > 0) return false; // analysis is in
-      if (Date.now() - pollStartedAt.current > ANALYSIS_TIMEOUT_MS) return false;
-      return POLL_INTERVAL_MS;
+  const handleGamesLoad = useCallback(
+    (loaded: { pgn: string; headers: PgnHeaders }[]) => {
+      const gs: StudyGame[] = loaded.map((g) => ({
+        id: hashPgn(g.pgn),
+        pgn: g.pgn,
+        headers: g.headers,
+      }));
+      setEvals({}); // fresh upload → analyze from scratch (nothing restored)
+      setGames(gs);
+      setSelected(0);
+      setTab(gs.length > 1 ? 'games' : 'board');
     },
-  });
+    [],
+  );
 
-  const analyzing = !!gameId && !(analysisRows && analysisRows.length > 0);
+  const handleSelect = useCallback((i: number) => {
+    setSelected(i);
+    setTab('board');
+  }, []);
+
+  // ── games-list overview scan ─────────────────────────────────────────────
+  // One quick eval per game (final position) for the Games list. Runs only while
+  // the Games tab is open, so it never competes with the open game's per-move
+  // analysis (below) for the single shared engine. One search at a time.
+  useEffect(() => {
+    if (tab !== 'games' || !engine.ready || games.length <= 1) {
+      setScanIndex(-1);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      for (let i = 0; i < games.length; i++) {
+        if (cancelled) return;
+        const g = games[i];
+        if (evalsRef.current[g.id]) continue; // already analyzed this session
+        setScanIndex(i);
+        let parsed;
+        try {
+          parsed = parsePgnText(g.pgn);
+        } catch {
+          continue;
+        }
+        // Evaluate the final position — but if the game ended in checkmate/
+        // stalemate (no legal moves), the engine has nothing to search there, so
+        // back up one ply to the last real position instead.
+        let fen = parsed.finalFen;
+        try {
+          if (new Chess(fen).moves().length === 0 && parsed.moves.length > 0) {
+            fen = fenAfterMoves(parsed.initialFen, parsed.moves, parsed.moves.length - 1);
+          }
+        } catch {
+          // keep finalFen
+        }
+        const res = await engine.evaluate(fen, { depth: SCAN_DEPTH });
+        if (cancelled) return;
+        if (res) {
+          const stored: StoredEval = {
+            cp: res.whiteCp,
+            mate: res.mate,
+            depth: res.depth,
+            ply: parsed.moves.length,
+          };
+          setEvals((prev) => ({ ...prev, [g.id]: stored }));
+        }
+      }
+      if (!cancelled) setScanIndex(-1);
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, engine.ready, games]);
+
+  // ── open-game per-move analysis ──────────────────────────────────────────
+  // Evaluate EVERY position of the game currently on the board, one at a time,
+  // filling the eval bar per move (like ReplayBoard's per-move analysis, but with
+  // the local engine). Runs only while the board is visible, so it never fights
+  // the games-list scan. Cancels/restarts when the open game changes.
+  useEffect(() => {
+    if (!boardVisible || !engine.ready || positions.length === 0) {
+      return;
+    }
+    let cancelled = false;
+    setMoveEvals(new Array(positions.length).fill(null));
+    (async () => {
+      for (let i = 0; i < positions.length; i++) {
+        if (cancelled) return;
+        const res = await engine.evaluate(positions[i], { depth: MOVE_DEPTH });
+        if (cancelled) return;
+        const cp = res
+          ? res.whiteCp ?? (res.mate != null ? (res.mate > 0 ? 100000 : -100000) : null)
+          : null;
+        setMoveEvals((prev) => {
+          const next = prev.length === positions.length ? [...prev] : new Array(positions.length).fill(null);
+          next[i] = cp;
+          return next;
+        });
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [positions, boardVisible, engine.ready]);
+
+  const gameRows = useMemo<GameRow[]>(
+    () => games.map((g) => ({ id: g.id, headers: g.headers, eval: evals[g.id] ?? null })),
+    [games, evals],
+  );
+  const scannedCount = useMemo(
+    () => games.reduce((n, g) => (evals[g.id] ? n + 1 : n), 0),
+    [games, evals],
+  );
 
   return (
     <SafeAreaView style={s.container} edges={['top']}>
       <View style={s.content}>
-        <View style={s.titleRow}>
-          <Text style={s.title}>Study</Text>
-          {analyzing ? (
-            <View style={s.analyzing}>
-              <ActivityIndicator size="small" color={C.accent} />
-              <Text style={s.analyzingText}>Analyzing…</Text>
-            </View>
-          ) : null}
+        {/* Hidden engine host — wrapped in an absolute, 0-size, clipped box so
+            the WebView can never take layout space (it was pushing the board
+            down and shrinking it). */}
+        <View style={s.engineHost} pointerEvents="none">
+          {engine.EngineView}
         </View>
 
-        <View style={s.boardWrap}>
+        {showTabs && (
+          <View style={s.tabbar}>
+            <TabBtn label="Board" active={tab === 'board'} onPress={() => setTab('board')} />
+            <TabBtn
+              label={`Games (${games.length})`}
+              active={tab === 'games'}
+              onPress={() => setTab('games')}
+            />
+          </View>
+        )}
+
+        {/* Board pane — kept mounted (state preserved) and toggled via display. */}
+        <View style={[s.pane, { display: boardVisible ? 'flex' : 'none' }]}>
           <StudyBoard
-            moves={loaded?.moves ?? []}
-            initialFen={loaded?.initialFen}
-            analysisRows={analysisRows}
-            whiteLabel={loaded?.whiteLabel}
-            blackLabel={loaded?.blackLabel}
+            moves={current?.moves ?? []}
+            initialFen={current?.initialFen}
+            whiteLabel={current?.whiteLabel}
+            blackLabel={current?.blackLabel}
             onPgnLoad={handlePgnLoad}
+            onGamesLoad={handleGamesLoad}
+            moveEvals={moveEvals}
           />
         </View>
+
+        {showTabs && (
+          <View style={[s.pane, { display: tab === 'games' ? 'flex' : 'none' }]}>
+            <GamesList
+              games={gameRows}
+              selectedIndex={selected}
+              scanIndex={scanIndex}
+              scanning={scanIndex >= 0}
+              scannedCount={scannedCount}
+              engineStatus={engine.status}
+              engineError={engine.errorMsg}
+              onSelect={handleSelect}
+            />
+          </View>
+        )}
       </View>
     </SafeAreaView>
   );
 }
 
+function TabBtn({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
+  return (
+    <Pressable style={[s.tabBtn, active && s.tabBtnActive]} onPress={onPress}>
+      <Text style={[s.tabBtnText, active && s.tabBtnTextActive]}>{label}</Text>
+    </Pressable>
+  );
+}
+
 const s = StyleSheet.create({
   container: { flex: 1, backgroundColor: C.bg },
+  content: { flex: 1 },
+  pane: { flex: 1 },
+  // Keeps the hidden engine WebView completely out of the layout flow.
+  engineHost: { position: 'absolute', width: 0, height: 0, overflow: 'hidden' },
 
-  // Same top padding as the Games tab's scroll container so the header sits
-  // at the same height as every other tab — no bottom padding, and no
-  // horizontal padding, since the board needs to fill down to (and across)
-  // the edges of the screen (the tab bar already reserves the bottom safe
-  // area, and the title gets its own horizontal inset instead).
-  content: { flex: 1, paddingTop: 20 },
-
-  titleRow: {
+  tabbar: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    marginBottom: 24,
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingTop: 10,
+    paddingBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: C.border,
   },
-  title: { fontFamily: F.bold, fontSize: 28, color: C.text },
-  analyzing: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  analyzingText: { fontFamily: F.semiBold, fontSize: 13, color: C.subtext },
-
-  boardWrap: { flex: 1 },
+  tabBtn: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: 9,
+    borderRadius: 10,
+    backgroundColor: C.card,
+  },
+  tabBtnActive: { backgroundColor: C.accent },
+  tabBtnText: { fontFamily: F.bold, fontSize: 14, color: C.subtext },
+  tabBtnTextActive: { color: '#1C1C1E' },
 });

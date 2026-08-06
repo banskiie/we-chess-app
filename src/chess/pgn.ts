@@ -32,6 +32,8 @@ export type PgnLoadResult = {
   // to their own default White/Black labels.
   whiteLabel?: string;
   blackLabel?: string;
+  // FEN of the final position (used by the multi-game background scan).
+  finalFen: string;
 };
 
 // Real-world .pgn files break chess.js in two common ways that have nothing to
@@ -89,7 +91,14 @@ export function parsePgnText(pgnText: string): PgnLoadResult {
   // as absent so it falls back to the default White/Black labels.
   const whiteLabel = headers.White && headers.White !== '?' ? headers.White : undefined;
   const blackLabel = headers.Black && headers.Black !== '?' ? headers.Black : undefined;
-  return { moves, pgn, initialFen: headers.FEN || STARTING_FEN, whiteLabel, blackLabel };
+  return {
+    moves,
+    pgn,
+    initialFen: headers.FEN || STARTING_FEN,
+    finalFen: chess.fen(),
+    whiteLabel,
+    blackLabel,
+  };
 }
 
 // Inverse of parsePgnText — renders a game back out as PGN text, so opening an
@@ -120,4 +129,95 @@ export function evalToWhitePct(cp: number | null): number {
   if (cp >= 10000) return 100;
   if (cp <= -10000) return 0;
   return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * cp)) - 1);
+}
+
+// ── Multi-game databases ─────────────────────────────────────────────────────
+
+// Split a multi-game PGN database into individual single-game PGN strings. A new
+// game starts at the first tag line that appears AFTER the current game's
+// movetext (same rule normalizePgn uses to isolate the first game). One pass —
+// handles the 3000+ game exports without parsing any moves.
+export function splitPgnGames(pgnText: string): string[] {
+  const noBom = pgnText.replace(/^﻿/, '');
+  const lines = noBom.split(/\r?\n/);
+  const games: string[] = [];
+  let current: string[] = [];
+  let seenMovetext = false;
+  const flush = () => {
+    const g = current.join('\n').trim();
+    if (g) games.push(g);
+    current = [];
+    seenMovetext = false;
+  };
+  for (const line of lines) {
+    const t = line.trim();
+    const isTag = t.startsWith('[') && t.endsWith(']');
+    if (isTag && seenMovetext) flush(); // next game begins
+    if (t.length > 0 && !isTag) seenMovetext = true;
+    current.push(line);
+  }
+  flush();
+  return games;
+}
+
+// Lightweight PGN Seven-Tag-Roster (+ a few extras) read straight from the tag
+// block via regex — NO move parsing, so listing thousands of games is cheap.
+export type PgnHeaders = {
+  white?: string;
+  black?: string;
+  result?: string;
+  event?: string;
+  site?: string;
+  date?: string;
+  round?: string;
+  whiteElo?: string;
+  blackElo?: string;
+  eco?: string;
+};
+
+export function parsePgnHeaders(pgn: string): PgnHeaders {
+  const h: PgnHeaders = {};
+  const re = /\[(\w+)\s+"([^"]*)"\]/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(pgn))) {
+    const val = m[2];
+    switch (m[1].toLowerCase()) {
+      case 'white': h.white = val; break;
+      case 'black': h.black = val; break;
+      case 'result': h.result = val; break;
+      case 'event': h.event = val; break;
+      case 'site': h.site = val; break;
+      case 'date': h.date = val; break;
+      case 'round': h.round = val; break;
+      case 'whiteelo': h.whiteElo = val; break;
+      case 'blackelo': h.blackElo = val; break;
+      case 'eco': h.eco = val; break;
+    }
+  }
+  return h;
+}
+
+// Small stable id for a game's PGN text — used to key its cached analysis in
+// local storage so a game is never re-analyzed once scanned. (djb2, base36.)
+export function hashPgn(s: string): string {
+  let h = 5381;
+  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36);
+}
+
+// FEN after replaying up to `ply` half-moves from a starting FEN. The scan
+// evaluates a representative middlegame position (rather than the finished
+// position, whose eval just echoes the result).
+export function fenAfterMoves(initialFen: string, uciMoves: string[], ply: number): string {
+  const c = new Chess(initialFen);
+  const n = Math.min(ply, uciMoves.length);
+  for (let i = 0; i < n; i++) {
+    const u = uciMoves[i];
+    try {
+      c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u.slice(4) || undefined });
+    } catch {
+      break;
+    }
+  }
+  return c.fen();
 }

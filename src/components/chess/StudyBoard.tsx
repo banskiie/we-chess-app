@@ -14,27 +14,26 @@ import * as SecureStore from 'expo-secure-store';
 import ChessBoard from './ChessBoard';
 import { playMoveSound } from '@/audio/sounds';
 import { C, F } from '@/theme';
-import type { AnalysisRow, Color } from '@/types/api';
+import type { Color } from '@/types/api';
 import { uciToMove } from '@/chess/uci';
 import {
   evalToWhitePct,
   movesToPgn,
   normalizePgn,
+  parsePgnHeaders,
   parsePgnText,
   readPickedFile,
+  splitPgnGames,
   wasCapture,
+  type PgnHeaders,
   type PgnLoadResult,
 } from '@/chess/pgn';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// StudyBoard — the standalone board for the Study tab (formerly the "Reader").
-//
-// This is an INDEPENDENT copy of the saved-game ReplayBoard, forked so the
-// Study experience can grow its own complex features (variations, annotations,
-// engine lines, opening tree, etc.) without touching — or being constrained by
-// — the replay board used on the saved-game Analysis screen. The two share only
-// the pure PGN/eval helpers in `@/chess/pgn`. Behaviour here starts identical to
-// the old Reader and is meant to diverge from here on.
+// StudyBoard — the standalone replay board for the Study tab. Step / flip / load
+// PGN, with an eval bar fed by the on-device engine analyzing the current
+// position (when the host wires one in). Whole-game analysis for the Games list
+// is done separately by the host (reader.tsx).
 // ─────────────────────────────────────────────────────────────────────────────
 
 // Re-exported so callers can `import StudyBoard, { PgnLoadResult }` in one line.
@@ -46,9 +45,8 @@ const DOWNLOAD_DIR_KEY = 'pgn_download_dir_uri';
 const EVAL_BAR_WIDTH = 14;
 const EVAL_BAR_GAP = 4;
 const EVAL_ANIM_MS = 350;
-// Matches playerRow's actual rendered height (36px avatar + 10px vertical
-// padding on each side) — subtracted from available height so the board is
-// sized to leave the rows snug against it.
+// PlayerRow rendered height (36px avatar + 10px vertical padding each side) —
+// subtracted from the measured section height so the board fits between the rows.
 const PLAYER_ROW_HEIGHT = 56;
 
 // ── EvalBar ────────────────────────────────────────────────────────────────
@@ -67,8 +65,6 @@ function EvalBar({ cp, flipped, boardHeight }: { cp: number | null; flipped: boo
   const whiteH = animPct.interpolate({ inputRange: [0, 100], outputRange: [0, boardHeight] });
   const blackH = animPct.interpolate({ inputRange: [0, 100], outputRange: [boardHeight, 0] });
 
-  // Normal:  black player at top of screen → black fill at top, white at bottom.
-  // Flipped: white player at top of screen → white fill at top, black at bottom.
   return (
     <View style={[styles.evalBar, { height: boardHeight }]}>
       {flipped ? (
@@ -82,8 +78,6 @@ function EvalBar({ cp, flipped, boardHeight }: { cp: number | null; flipped: boo
           <Animated.View style={[styles.evalBarWhite, { height: whiteH }]} />
         </>
       )}
-
-      {/* Labels anchored to their player's edge so the meaning is always clear */}
       <Text style={[styles.evalLabel, { top: 4, color: flipped ? '#333' : '#ddd' }]}>
         {flipped ? 'W' : 'B'}
       </Text>
@@ -113,8 +107,6 @@ function PlayerRow({ label, color }: { label: string; color: Color }) {
 export type StudyBoardProps = {
   moves: string[];
   initialFen?: string;
-  // Drives the eval bar's fill only — no move-by-move analysis text is shown.
-  analysisRows?: AnalysisRow[];
   // Player names shown as avatar rows above/below the board — swap sides
   // automatically with Flip. Always shown; falls back to "White"/"Black".
   whiteLabel?: string;
@@ -122,30 +114,37 @@ export type StudyBoardProps = {
   // Called when the viewer loads a different PGN via the controls row's editor.
   // The host owns the actual moves/initialFen/label state (see reader.tsx).
   onPgnLoad?: (result: PgnLoadResult) => void;
+  // Called when a MULTI-game PGN database is loaded — the host lists the games
+  // under the "Games" tab and picks which one to show (see reader.tsx).
+  onGamesLoad?: (games: { pgn: string; headers: PgnHeaders }[]) => void;
   // Whether the PGN editor lets the viewer change the PGN (editable textarea +
   // "Choose File"/"Set") vs. just view/download it. Defaults to true.
   pgnEditable?: boolean;
+  // Per-move evals for the open game (white-POV centipawns), indexed by POSITION
+  // (0 = initial, i = after move i). Precomputed by the host's engine, so the
+  // eval bar just reads moveEvals[index] as you step — the board makes no engine
+  // calls itself. null entries = that position isn't analyzed yet.
+  moveEvals?: (number | null)[];
 };
 
 export default function StudyBoard({
   moves,
   initialFen,
-  analysisRows,
   whiteLabel = 'White',
   blackLabel = 'Black',
   pgnEditable = true,
   onPgnLoad,
+  onGamesLoad,
+  moveEvals,
 }: StudyBoardProps) {
   const boardRef = useRef<ChessboardRef>(null);
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
 
-  // The eval bar is always shown; it sits neutral at 50/50 until engine
-  // analysis arrives, then animates — a stable layout rather than popping in.
-  const showEvalBar = true;
+  // Board sized to the MEASURED board section (the flex:1 area above the bottom
+  // controls) — exactly like ReplayBoard, which fits the board to the view width
+  // correctly. board = min(sectionWidth − evalBar, sectionHeight − playerRows).
+  // Initial values are a screen estimate that onLayout corrects on mount.
   const evalBarSpace = EVAL_BAR_WIDTH + EVAL_BAR_GAP;
-
-  // The board is sized to fit the space actually available to the whole section
-  // (measured via onLayout on boardSection) minus the player rows' own height.
   const [sectionSize, setSectionSize] = useState({ width: screenWidth, height: screenHeight });
   const rowsHeight = PLAYER_ROW_HEIGHT * 2;
   const boardSize = Math.floor(
@@ -192,9 +191,8 @@ export default function StudyBoard({
     return fens;
   }, [parsedMoves, initialFen]);
 
-  // Force a fresh mount at the current position whenever a layout pass would
-  // actually change boardSize, so the library's shared piece positions don't
-  // drift a few pixels off their squares.
+  // Whenever a layout pass would actually change boardSize, force a fresh mount
+  // at the current position so the library's shared piece positions don't drift.
   const onBoardSectionLayout = useCallback(
     (e: { nativeEvent: { layout: { width: number; height: number } } }) => {
       const { width, height } = e.nativeEvent.layout;
@@ -262,24 +260,40 @@ export default function StudyBoard({
 
   // ── PGN editor actions ───────────────────────────────────────────────────
 
-  function loadDraftText(text: string) {
+  // Load one OR many games from arbitrary PGN text. A single game goes straight
+  // to the board (onPgnLoad); a multi-game database is handed to the host to list
+  // under the "Games" tab (onGamesLoad).
+  function loadFromText(text: string) {
     if (!text.trim()) return;
-    try {
-      const result = parsePgnText(text);
-      if (result.moves.length === 0) {
-        setDraftError('No moves found in that PGN. Check the formatting and try again.');
-        return;
-      }
-      setDraftError(null);
-      setEditorVisible(false);
-      onPgnLoad?.(result);
-    } catch {
-      setDraftError('That doesn’t look like valid PGN. Check the formatting and try again.');
+    const parts = splitPgnGames(text);
+    if (parts.length === 0) {
+      setDraftError('No games found in that PGN. Check the formatting and try again.');
+      return;
     }
+    if (parts.length === 1) {
+      try {
+        const result = parsePgnText(parts[0]);
+        if (result.moves.length === 0) {
+          setDraftError('No moves found in that PGN. Check the formatting and try again.');
+          return;
+        }
+        setDraftError(null);
+        setEditorVisible(false);
+        onPgnLoad?.(result);
+      } catch {
+        setDraftError('That doesn’t look like valid PGN. Check the formatting and try again.');
+      }
+      return;
+    }
+    // Multi-game database — light header parse only (no moves), fast for 1000s.
+    const games = parts.map((p) => ({ pgn: p, headers: parsePgnHeaders(p) }));
+    setDraftError(null);
+    setEditorVisible(false);
+    onGamesLoad?.(games);
   }
 
   function handleSetPgn() {
-    loadDraftText(draftText);
+    loadFromText(draftText);
   }
 
   // Prefill the editor with whatever game is on the board (view-only contexts)
@@ -300,9 +314,18 @@ export default function StudyBoard({
       if (result.canceled || !result.assets?.[0]) return;
 
       const text = await readPickedFile(result.assets[0].uri);
-      // Reduce to the first game BEFORE filling the textarea — multi-game
-      // databases can be huge and freeze a multiline TextInput.
-      setDraftText(normalizePgn(text));
+      const parts = splitPgnGames(text);
+      if (parts.length > 1) {
+        // A multi-game database — don't dump megabytes into the TextInput (it
+        // freezes). Parse the list directly and hand it to the host's Games tab.
+        const games = parts.map((p) => ({ pgn: p, headers: parsePgnHeaders(p) }));
+        setDraftError(null);
+        setEditorVisible(false);
+        onGamesLoad?.(games);
+        return;
+      }
+      // Single game — show it in the editor for review before loading.
+      setDraftText(parts[0] ?? normalizePgn(text));
       setDraftError(null);
     } catch (err) {
       console.error('handlePickFile failed:', err);
@@ -374,7 +397,10 @@ export default function StudyBoard({
   const topColor: Color = flipped ? 'w' : 'b';
   const bottomLabel = flipped ? blackLabel : whiteLabel;
   const bottomColor: Color = flipped ? 'b' : 'w';
-  const currentAnalysis = analysisRows?.find((r) => r.moveIndex === index - 1);
+
+  // Eval bar fill: the current position's eval (white-POV centipawns), read from
+  // the precomputed per-move array. null → neutral 50/50 (not analyzed yet).
+  const evalCp = moveEvals?.[index] ?? null;
 
   // PGN editor — replaces the board entirely (full page) so typing/pasting gets
   // real screen space.
@@ -436,19 +462,13 @@ export default function StudyBoard({
 
   return (
     <View style={styles.container}>
-      {/* The whole group (rows + board) is centred as a block within the
-          available space so the rows stay snug against the board. */}
+      {/* Player rows + board (with eval bar), centered in the space above the
+          bottom controls toolbar. */}
       <View style={styles.boardSection} onLayout={onBoardSectionLayout}>
         <PlayerRow label={topLabel} color={topColor} />
 
         <View style={[styles.boardRow, { height: boardSize }]}>
-          {showEvalBar && (
-            <EvalBar
-              cp={currentAnalysis?.evaluationCp ?? null}
-              flipped={flipped}
-              boardHeight={boardSize}
-            />
-          )}
+          <EvalBar cp={evalCp} flipped={flipped} boardHeight={boardSize} />
           <ChessBoard
             ref={boardRef}
             boardKey={boardKey}
@@ -462,7 +482,7 @@ export default function StudyBoard({
         <PlayerRow label={bottomLabel} color={bottomColor} />
       </View>
 
-      {/* Playback + Flip + PGN editor entry */}
+      {/* Playback + Flip + PGN editor entry — a toolbar at the BOTTOM. */}
       <View style={styles.controls}>
         <CtrlBtn icon="chevron-back" disabled={atStart} onPress={doStepBack} />
         <CtrlBtn icon="chevron-forward" disabled={atEnd} onPress={doStepForward} />
@@ -539,12 +559,8 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     backgroundColor: C.border,
   },
-  evalBarBlack: {
-    backgroundColor: '#1E1E1E',
-  },
-  evalBarWhite: {
-    backgroundColor: '#EFEFEF',
-  },
+  evalBarBlack: { backgroundColor: '#1E1E1E' },
+  evalBarWhite: { backgroundColor: '#EFEFEF' },
   evalLabel: {
     position: 'absolute',
     width: EVAL_BAR_WIDTH,
@@ -560,6 +576,8 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     paddingHorizontal: 8,
     backgroundColor: C.card,
+    borderTopWidth: 1,
+    borderTopColor: C.border,
   },
   ctrlBtn: {
     width: 56,

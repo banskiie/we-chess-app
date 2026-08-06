@@ -74,7 +74,11 @@ export default function Games() {
   const [navigating, setNavigating] = useState(false)
   const [findingMatch, setFindingMatch] = useState(false)
   const { find, cancel } = useMatchmaking()
-  const { create: createRoom, cancel: cancelRoom, join: joinRoom } = useCustomRoom()
+  const {
+    create: createRoom,
+    cancel: cancelRoom,
+    join: joinRoom,
+  } = useCustomRoom()
 
   // Custom mode
   const [customModalVisible, setCustomModalVisible] = useState(false)
@@ -155,7 +159,10 @@ export default function Games() {
       setCustomModalVisible(false)
       setHostRoomCode(code)
     } catch (err) {
-      Alert.alert("Custom Online Room", err instanceof Error ? err.message : "Could not create room.")
+      Alert.alert(
+        "Custom Online Room",
+        err instanceof Error ? err.message : "Could not create room.",
+      )
     } finally {
       setCreatingRoom(false)
     }
@@ -168,7 +175,9 @@ export default function Games() {
 
   function handleShareRoomCode() {
     if (!hostRoomCode) return
-    Share.share({ message: `Join my we-chess game! Room code: ${hostRoomCode}` })
+    Share.share({
+      message: `Join my we-chess game! Room code: ${hostRoomCode}`,
+    })
   }
 
   function handleJoinCardPress() {
@@ -184,7 +193,10 @@ export default function Games() {
       setJoinModalVisible(false)
       router.replace(`/game/${gameId}`)
     } catch (err) {
-      Alert.alert("Join Room", err instanceof Error ? err.message : "Could not join room.")
+      Alert.alert(
+        "Join Room",
+        err instanceof Error ? err.message : "Could not join room.",
+      )
     } finally {
       setJoiningRoom(false)
     }
@@ -197,7 +209,7 @@ export default function Games() {
   const modeLabel = MODES.find((m) => m.id === selection?.modeId)?.label
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
+    <SafeAreaView style={styles.container} edges={["top"]}>
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scroll}
@@ -207,7 +219,11 @@ export default function Games() {
         {MODES.map((mode) => (
           <View key={mode.id} style={styles.modeGroup}>
             <View style={styles.modeHeader}>
-              <Ionicons name={MODE_ICONS[mode.id]} size={18} color={C.subtext} />
+              <Ionicons
+                name={MODE_ICONS[mode.id]}
+                size={18}
+                color={C.subtext}
+              />
               <Text style={styles.modeTitle}>{mode.label}</Text>
             </View>
 
@@ -252,14 +268,9 @@ export default function Games() {
             <Text style={styles.modeTitle}>Custom</Text>
           </View>
 
-          <Pressable
-            style={styles.customCard}
-            onPress={handleCustomCardPress}
-          >
-            <Text style={styles.variationLabel}>
-              {`${editMinutes} min${editIncrement > 0 ? ` | ${editIncrement}s` : ""}`}
-            </Text>
-            <Ionicons name="create-outline" size={15} color={C.subtext} />
+          <Pressable style={styles.customCard} onPress={handleCustomCardPress}>
+            <Ionicons name="create-outline" size={16} color={C.subtext} />
+            <Text style={styles.variationLabel}>Create Custom</Text>
           </Pressable>
 
           <Pressable style={styles.joinRoomCard} onPress={handleJoinCardPress}>
@@ -324,38 +335,58 @@ export default function Games() {
               />
             </Pressable>
 
-            <View style={[styles.stepperSection, infiniteTime && styles.stepperDisabled]}>
+            <View
+              style={[
+                styles.stepperSection,
+                infiniteTime && styles.stepperDisabled,
+              ]}
+            >
               <Text style={styles.stepperLabel}>Time per side</Text>
               <View style={styles.stepper}>
                 <Pressable
                   style={styles.stepperBtn}
-                  onPress={() => !infiniteTime && setEditMinutes((m) => clamp(m - 1, 1, 60))}
+                  onPress={() =>
+                    !infiniteTime && setEditMinutes((m) => clamp(m - 1, 1, 60))
+                  }
                 >
                   <Text style={styles.stepperBtnText}>−</Text>
                 </Pressable>
                 <Text style={styles.stepperValue}>{editMinutes} min</Text>
                 <Pressable
                   style={styles.stepperBtn}
-                  onPress={() => !infiniteTime && setEditMinutes((m) => clamp(m + 1, 1, 60))}
+                  onPress={() =>
+                    !infiniteTime && setEditMinutes((m) => clamp(m + 1, 1, 60))
+                  }
                 >
                   <Text style={styles.stepperBtnText}>+</Text>
                 </Pressable>
               </View>
             </View>
 
-            <View style={[styles.stepperSection, infiniteTime && styles.stepperDisabled]}>
+            <View
+              style={[
+                styles.stepperSection,
+                infiniteTime && styles.stepperDisabled,
+              ]}
+            >
               <Text style={styles.stepperLabel}>Increment per move</Text>
               <View style={styles.stepper}>
                 <Pressable
                   style={styles.stepperBtn}
-                  onPress={() => !infiniteTime && setEditIncrement((i) => clamp(i - 1, 0, 60))}
+                  onPress={() =>
+                    !infiniteTime &&
+                    setEditIncrement((i) => clamp(i - 1, 0, 60))
+                  }
                 >
                   <Text style={styles.stepperBtnText}>−</Text>
                 </Pressable>
                 <Text style={styles.stepperValue}>{editIncrement}s</Text>
                 <Pressable
                   style={styles.stepperBtn}
-                  onPress={() => !infiniteTime && setEditIncrement((i) => clamp(i + 1, 0, 60))}
+                  onPress={() =>
+                    !infiniteTime &&
+                    setEditIncrement((i) => clamp(i + 1, 0, 60))
+                  }
                 >
                   <Text style={styles.stepperBtnText}>+</Text>
                 </Pressable>
@@ -385,7 +416,10 @@ export default function Games() {
                   <Text style={styles.confirmBtnText}>Play Local</Text>
                 )}
               </Pressable>
-              <Pressable style={styles.modalCancelBtn} onPress={handleCustomCancel}>
+              <Pressable
+                style={styles.modalCancelBtn}
+                onPress={handleCustomCancel}
+              >
                 <Text style={styles.modalCancelBtnText}>Cancel</Text>
               </Pressable>
             </View>
@@ -409,7 +443,10 @@ export default function Games() {
                 {modeLabel} · {selection.variation.label}
               </Text>
             )}
-            <Pressable style={styles.modalCancelBtn} onPress={handleCancelFindMatch}>
+            <Pressable
+              style={styles.modalCancelBtn}
+              onPress={handleCancelFindMatch}
+            >
               <Text style={styles.modalCancelBtnText}>Cancel</Text>
             </Pressable>
           </View>
@@ -426,7 +463,9 @@ export default function Games() {
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>Room Created</Text>
-            <Text style={styles.modalSubtitle}>Share this code with your opponent</Text>
+            <Text style={styles.modalSubtitle}>
+              Share this code with your opponent
+            </Text>
             <View style={styles.roomCodeBox}>
               <Text style={styles.roomCodeText}>{hostRoomCode}</Text>
             </View>
@@ -467,7 +506,10 @@ export default function Games() {
             />
             <View style={styles.modalActions}>
               <Pressable
-                style={[styles.confirmBtn, joinCode.trim().length === 0 && styles.stepperDisabled]}
+                style={[
+                  styles.confirmBtn,
+                  joinCode.trim().length === 0 && styles.stepperDisabled,
+                ]}
                 onPress={handleJoinRoom}
                 disabled={joiningRoom || joinCode.trim().length === 0}
               >
@@ -477,7 +519,10 @@ export default function Games() {
                   <Text style={styles.confirmBtnText}>Join</Text>
                 )}
               </Pressable>
-              <Pressable style={styles.modalCancelBtn} onPress={handleJoinCancel}>
+              <Pressable
+                style={styles.modalCancelBtn}
+                onPress={handleJoinCancel}
+              >
                 <Text style={styles.modalCancelBtnText}>Cancel</Text>
               </Pressable>
             </View>
@@ -513,7 +558,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   variationCellActive: { backgroundColor: "#3A2810" },
-  variationLabel: { fontFamily: F.semiBold, fontSize: 15, color: C.text },
+  variationLabel: { fontFamily: F.semiBold, fontSize: 14, color: C.text },
   variationLabelActive: { color: C.accent },
 
   customCard: {
@@ -683,5 +728,9 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     alignItems: "center",
   },
-  modalCancelBtnText: { fontFamily: F.semiBold, color: C.subtext, fontSize: 15 },
+  modalCancelBtnText: {
+    fontFamily: F.semiBold,
+    color: C.subtext,
+    fontSize: 15,
+  },
 })
