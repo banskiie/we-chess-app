@@ -39,6 +39,7 @@ export default function Reader() {
   const [evals, setEvals] = useState<Record<string, StoredEval>>({});
   const [scanIndex, setScanIndex] = useState(-1); // game currently being analyzed
   const [moveEvals, setMoveEvals] = useState<(number | null)[]>([]); // open game, per position
+  const [movePvs, setMovePvs] = useState<(string[] | null)[]>([]); // open game best line per position
 
   // One on-device engine, shared by the board (live eval) and the games scan.
   const engine = useStockfish();
@@ -181,6 +182,7 @@ export default function Reader() {
     }
     let cancelled = false;
     setMoveEvals(new Array(positions.length).fill(null));
+    setMovePvs(new Array(positions.length).fill(null));
     (async () => {
       for (let i = 0; i < positions.length; i++) {
         if (cancelled) return;
@@ -192,6 +194,13 @@ export default function Reader() {
         setMoveEvals((prev) => {
           const next = prev.length === positions.length ? [...prev] : new Array(positions.length).fill(null);
           next[i] = cp;
+          return next;
+        });
+        // Keep the engine's best line for this position too (drives the engine
+        // lines panel). Same analysis pass — no extra searches.
+        setMovePvs((prev) => {
+          const next = prev.length === positions.length ? [...prev] : new Array(positions.length).fill(null);
+          next[i] = res?.pv ?? null;
           return next;
         });
       }
@@ -242,6 +251,7 @@ export default function Reader() {
             onPgnLoad={handlePgnLoad}
             onGamesLoad={handleGamesLoad}
             moveEvals={moveEvals}
+            movePvs={movePvs}
           />
         </View>
 

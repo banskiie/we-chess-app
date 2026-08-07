@@ -51,8 +51,8 @@ const EVAL_TICKS = [12.5, 25, 37.5, 50, 62.5, 75, 87.5];
 // PlayerRow rendered height (36px avatar + 10px vertical padding each side) —
 // subtracted from the measured section height so the board fits between the rows.
 const PLAYER_ROW_HEIGHT = 56;
-// Move-list strip below the board (numbered SAN moves you can tap to jump to).
-const MOVE_LIST_HEIGHT = 104;
+// Panels stacked below the board. Kept compact so the board still dominates.
+const MOVE_LIST_HEIGHT = 92;
 
 // Move quality glyphs, Lichess-style. Derived from how much the mover's winning
 // chances dropped across the move — the same win-% model Lichess uses. Using
@@ -86,6 +86,36 @@ function formatEval(cp: number | null): string {
   if (v > 0) return '+' + v.toFixed(1);
   if (v < 0) return v.toFixed(1);
   return '0.0';
+}
+
+// Turn the engine's best line (UCI moves from `fen`) into a numbered SAN string
+// like "23. Rxd8 Bxc2 24. Rxc2 …" for the engine-lines panel. Stops at the first
+// move that doesn't apply (defensive — the PV should always be legal).
+function pvToSanLine(fen: string, uciPv: string[]): string {
+  const chess = new Chess(fen);
+  const fields = fen.split(' ');
+  let fullmove = parseInt(fields[5] || '1', 10);
+  let whiteToMove = fields[1] !== 'b';
+  let out = '';
+  for (let i = 0; i < uciPv.length; i++) {
+    const uci = uciPv[i];
+    let san: string;
+    try {
+      san = chess.move({
+        from: uci.slice(0, 2),
+        to: uci.slice(2, 4),
+        promotion: uci.slice(4) || undefined,
+      }).san;
+    } catch {
+      break;
+    }
+    if (whiteToMove) out += `${fullmove}. `;
+    else if (i === 0) out += `${fullmove}… `;
+    out += san + ' ';
+    if (!whiteToMove) fullmove++;
+    whiteToMove = !whiteToMove;
+  }
+  return out.trim();
 }
 
 // ── EvalBar ────────────────────────────────────────────────────────────────
@@ -169,6 +199,10 @@ export type StudyBoardProps = {
   // eval bar just reads moveEvals[index] as you step — the board makes no engine
   // calls itself. null entries = that position isn't analyzed yet.
   moveEvals?: (number | null)[];
+  // The engine's best line (principal variation, UCI moves) for each POSITION,
+  // same indexing as moveEvals. Drives the engine-lines panel. Undefined when no
+  // engine is wired; null entries = not analyzed yet.
+  movePvs?: (string[] | null)[];
 };
 
 export default function StudyBoard({
@@ -180,6 +214,7 @@ export default function StudyBoard({
   onPgnLoad,
   onGamesLoad,
   moveEvals,
+  movePvs,
 }: StudyBoardProps) {
   const boardRef = useRef<ChessboardRef>(null);
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
@@ -291,6 +326,16 @@ export default function StudyBoard({
   // Auto-scroll the move list so the current move stays in view as you step.
   const moveScrollRef = useRef<ScrollView>(null);
   const chipYs = useRef<number[]>([]);
+
+  // The engine's best line for the position on the board, as a numbered SAN
+  // string (empty while unanalyzed or at a terminal position).
+  const pvLine = useMemo(() => {
+    const pv = movePvs?.[index];
+    if (!pv || pv.length === 0) return '';
+    const fen = positions[index];
+    if (!fen) return '';
+    return pvToSanLine(fen, pv);
+  }, [movePvs, index, positions]);
 
   // Whenever a layout pass would actually change boardSize, force a fresh mount
   // at the current position so the library's shared piece positions don't drift.
@@ -611,12 +656,21 @@ export default function StudyBoard({
         <PlayerRow label={bottomLabel} color={bottomColor} />
       </View>
 
+      {/* Engine's best line for the current position (best move + PV). */}
+      {movePvs !== undefined && parsedMoves.length > 0 && (
+        <View style={styles.engineLine}>
+          <Text style={styles.engineEval}>{formatEval(evalCp)}</Text>
+          <Text style={styles.enginePv} numberOfLines={1}>
+            {pvLine || (evalCp == null && !atEnd ? 'Analyzing…' : '')}
+          </Text>
+        </View>
+      )}
+
       {/* Numbered, tappable move list with per-move eval glyphs — Lichess-style. */}
       {parsedMoves.length > 0 && (
         <MoveList
           tokens={moveTokens}
           activeMove={index - 1}
-          evalText={formatEval(evalCp)}
           scrollRef={moveScrollRef}
           chipYs={chipYs}
           onSelectMove={(moveIndex) => goToIndex(moveIndex + 1)}
@@ -642,14 +696,12 @@ export default function StudyBoard({
 function MoveList({
   tokens,
   activeMove,
-  evalText,
   scrollRef,
   chipYs,
   onSelectMove,
 }: {
   tokens: MoveToken[];
   activeMove: number; // moveIndex currently on the board (-1 at start)
-  evalText: string;
   scrollRef: { current: ScrollView | null };
   chipYs: { current: number[] };
   onSelectMove: (moveIndex: number) => void;
@@ -658,7 +710,6 @@ function MoveList({
     <View style={styles.moveList}>
       <View style={styles.moveListHeader}>
         <Text style={styles.moveListTitle}>Moves</Text>
-        <Text style={styles.moveEval}>{evalText}</Text>
       </View>
       <ScrollView
         ref={scrollRef}
@@ -826,6 +877,29 @@ const styles = StyleSheet.create({
   moveChipActive: { backgroundColor: '#48484A' },
   moveSan: { fontFamily: F.semiBold, fontSize: 15, color: C.text },
   moveSanActive: { color: C.text },
+
+  // ── engine lines panel ──────────────────────────────────────────────────────
+  engineLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    backgroundColor: C.bg,
+    borderTopWidth: 1,
+    borderTopColor: C.border,
+  },
+  engineEval: {
+    fontFamily: F.bold,
+    fontSize: 13,
+    color: C.text,
+    backgroundColor: C.card,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 5,
+    overflow: 'hidden',
+  },
+  enginePv: { flex: 1, fontFamily: F.semiBold, fontSize: 13, color: C.subtext },
 
   controls: {
     flexDirection: 'row',
