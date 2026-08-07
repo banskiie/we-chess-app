@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Platform, Pressable, StyleSheet, Text, TextInput, ToastAndroid, useWindowDimensions, View } from 'react-native';
+import { Animated, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, ToastAndroid, useWindowDimensions, View } from 'react-native';
 import { Chess } from 'chess.js';
 import { ChessboardRef } from 'react-native-chessboard';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -51,6 +51,42 @@ const EVAL_TICKS = [12.5, 25, 37.5, 50, 62.5, 75, 87.5];
 // PlayerRow rendered height (36px avatar + 10px vertical padding each side) —
 // subtracted from the measured section height so the board fits between the rows.
 const PLAYER_ROW_HEIGHT = 56;
+// Move-list strip below the board (numbered SAN moves you can tap to jump to).
+const MOVE_LIST_HEIGHT = 104;
+
+// Move quality glyphs, Lichess-style. Derived from how much the mover's winning
+// chances dropped across the move — the same win-% model Lichess uses. Using
+// evalToWhitePct (0–100, white POV): a 0.1/0.2/0.3 drop on Lichess's -1..1
+// "winning chances" scale is 5/10/15 percentage points here.
+type MoveGlyph = 'inaccuracy' | 'mistake' | 'blunder';
+const GLYPH_TEXT: Record<MoveGlyph, string> = {
+  inaccuracy: '?!',
+  mistake: '?',
+  blunder: '??',
+};
+const GLYPH_COLOR: Record<MoveGlyph, string> = {
+  inaccuracy: '#E1C34B', // yellow
+  mistake: '#E08E3C', // orange
+  blunder: '#CA3431', // red
+};
+
+// A flat token stream for the wrapping move list: move-number labels interleaved
+// with the tappable moves themselves.
+type MoveToken =
+  | { kind: 'num'; text: string }
+  | { kind: 'move'; moveIndex: number; san: string; glyph: MoveGlyph | null };
+
+// Format a white-POV centipawn eval for display (e.g. "+1.2", "-0.5", "#").
+// moveEvals encodes forced mate as a saturated ±100000, so |cp| ≥ 10000 → mate.
+function formatEval(cp: number | null): string {
+  if (cp == null) return '—';
+  if (cp >= 10000) return '#';
+  if (cp <= -10000) return '-#';
+  const v = cp / 100;
+  if (v > 0) return '+' + v.toFixed(1);
+  if (v < 0) return v.toFixed(1);
+  return '0.0';
+}
 
 // ── EvalBar ────────────────────────────────────────────────────────────────
 
@@ -199,6 +235,63 @@ export default function StudyBoard({
     return fens;
   }, [parsedMoves, initialFen]);
 
+  // SAN for every move — what the move list actually displays (chess.js derives
+  // check/capture/disambiguation notation as it walks the line).
+  const sanList = useMemo(() => {
+    const chess = new Chess(initialFen);
+    const out: string[] = [];
+    for (const m of parsedMoves) {
+      try {
+        out.push(chess.move(m).san);
+      } catch {
+        break;
+      }
+    }
+    return out;
+  }, [parsedMoves, initialFen]);
+
+  // Per-move quality glyph, from the eval swing across each move. Needs BOTH the
+  // before and after positions analyzed (null while the engine is still working).
+  const glyphs = useMemo<(MoveGlyph | null)[]>(() => {
+    return sanList.map((_, i) => {
+      const before = moveEvals?.[i];
+      const after = moveEvals?.[i + 1];
+      if (before == null || after == null) return null;
+      const wBefore = evalToWhitePct(before);
+      const wAfter = evalToWhitePct(after);
+      // Whoever was to move at position i made move i; measure THEIR win-% loss.
+      const mover = positions[i]?.split(' ')[1] === 'b' ? 'b' : 'w';
+      const loss = mover === 'w' ? wBefore - wAfter : wAfter - wBefore;
+      if (loss >= 15) return 'blunder';
+      if (loss >= 10) return 'mistake';
+      if (loss >= 5) return 'inaccuracy';
+      return null;
+    });
+  }, [sanList, positions, moveEvals]);
+
+  // Interleave move-number labels with the moves for the wrapping list.
+  const moveTokens = useMemo<MoveToken[]>(() => {
+    const toks: MoveToken[] = [];
+    for (let i = 0; i < sanList.length; i++) {
+      const fen = positions[i];
+      const fields = fen ? fen.split(' ') : null;
+      const whiteToMove = fields ? fields[1] !== 'b' : i % 2 === 0;
+      const num = fields ? fields[5] : String(Math.floor(i / 2) + 1);
+      if (whiteToMove) {
+        toks.push({ kind: 'num', text: `${num}.` });
+      } else if (i === 0) {
+        // Line starts on Black's move (custom FEN) — show "N…" so it reads right.
+        toks.push({ kind: 'num', text: `${num}…` });
+      }
+      toks.push({ kind: 'move', moveIndex: i, san: sanList[i], glyph: glyphs[i] });
+    }
+    return toks;
+  }, [sanList, positions, glyphs]);
+
+  // Auto-scroll the move list so the current move stays in view as you step.
+  const moveScrollRef = useRef<ScrollView>(null);
+  const chipYs = useRef<number[]>([]);
+
   // Whenever a layout pass would actually change boardSize, force a fresh mount
   // at the current position so the library's shared piece positions don't drift.
   const onBoardSectionLayout = useCallback(
@@ -219,6 +312,20 @@ export default function StudyBoard({
   // ── sync ─────────────────────────────────────────────────────────────────
 
   useEffect(() => { indexRef.current = index; }, [index]);
+
+  // Keep the active move visible as you navigate. index N highlights move N-1
+  // (the move just played); index 0 (start) scrolls to the top.
+  useEffect(() => {
+    const activeMove = index - 1;
+    if (activeMove < 0) {
+      moveScrollRef.current?.scrollTo({ y: 0, animated: true });
+      return;
+    }
+    const y = chipYs.current[activeMove];
+    if (y != null) {
+      moveScrollRef.current?.scrollTo({ y: Math.max(0, y - 32), animated: true });
+    }
+  }, [index]);
 
   // When the game changes, remount the board at the initial position.
   useEffect(() => {
@@ -265,6 +372,20 @@ export default function StudyBoard({
     setBoardKey((k) => k + 1);
     setFlipped((f) => !f);
   }, [positions]);
+
+  // Jump straight to any position (tapping a move in the list). Unlike step
+  // fwd/back there's no slide to animate across a gap, so remount at that FEN.
+  const goToIndex = useCallback(
+    (target: number) => {
+      const clamped = Math.max(0, Math.min(parsedMoves.length, target));
+      if (clamped === indexRef.current) return;
+      setBoardFen(positions[clamped]);
+      setBoardKey((k) => k + 1);
+      indexRef.current = clamped;
+      setIndex(clamped);
+    },
+    [parsedMoves.length, positions],
+  );
 
   // ── PGN editor actions ───────────────────────────────────────────────────
 
@@ -490,6 +611,18 @@ export default function StudyBoard({
         <PlayerRow label={bottomLabel} color={bottomColor} />
       </View>
 
+      {/* Numbered, tappable move list with per-move eval glyphs — Lichess-style. */}
+      {parsedMoves.length > 0 && (
+        <MoveList
+          tokens={moveTokens}
+          activeMove={index - 1}
+          evalText={formatEval(evalCp)}
+          scrollRef={moveScrollRef}
+          chipYs={chipYs}
+          onSelectMove={(moveIndex) => goToIndex(moveIndex + 1)}
+        />
+      )}
+
       {/* Playback + Flip + PGN editor entry — a toolbar at the BOTTOM. */}
       <View style={styles.controls}>
         <CtrlBtn icon="chevron-back" disabled={atStart} onPress={doStepBack} />
@@ -497,6 +630,68 @@ export default function StudyBoard({
         <CtrlBtn icon="swap-vertical-outline" onPress={handleFlip} />
         <CtrlBtn icon="search" onPress={openEditor} />
       </View>
+    </View>
+  );
+}
+
+// ── MoveList ───────────────────────────────────────────────────────────────
+// A wrapping, scrollable run of numbered SAN moves. The current move is
+// highlighted; tapping any move jumps the board there; mistakes carry a colored
+// glyph. A small eval readout for the current position sits in the header.
+
+function MoveList({
+  tokens,
+  activeMove,
+  evalText,
+  scrollRef,
+  chipYs,
+  onSelectMove,
+}: {
+  tokens: MoveToken[];
+  activeMove: number; // moveIndex currently on the board (-1 at start)
+  evalText: string;
+  scrollRef: { current: ScrollView | null };
+  chipYs: { current: number[] };
+  onSelectMove: (moveIndex: number) => void;
+}) {
+  return (
+    <View style={styles.moveList}>
+      <View style={styles.moveListHeader}>
+        <Text style={styles.moveListTitle}>Moves</Text>
+        <Text style={styles.moveEval}>{evalText}</Text>
+      </View>
+      <ScrollView
+        ref={scrollRef}
+        style={styles.moveScroll}
+        contentContainerStyle={styles.moveScrollContent}
+        showsVerticalScrollIndicator
+      >
+        {tokens.map((t, i) =>
+          t.kind === 'num' ? (
+            <Text key={`n${i}`} style={styles.moveNum}>
+              {t.text}
+            </Text>
+          ) : (
+            <Pressable
+              key={`m${t.moveIndex}`}
+              onLayout={(e) => {
+                chipYs.current[t.moveIndex] = e.nativeEvent.layout.y;
+              }}
+              onPress={() => onSelectMove(t.moveIndex)}
+              style={[styles.moveChip, t.moveIndex === activeMove && styles.moveChipActive]}
+            >
+              <Text
+                style={[styles.moveSan, t.moveIndex === activeMove && styles.moveSanActive]}
+              >
+                {t.san}
+                {t.glyph ? (
+                  <Text style={{ color: GLYPH_COLOR[t.glyph] }}>{GLYPH_TEXT[t.glyph]}</Text>
+                ) : null}
+              </Text>
+            </Pressable>
+          ),
+        )}
+      </ScrollView>
     </View>
   );
 }
@@ -581,6 +776,56 @@ const styles = StyleSheet.create({
     height: 3,
     backgroundColor: '#B0B0B0',
   },
+
+  // ── move list ──────────────────────────────────────────────────────────────
+  moveList: {
+    height: MOVE_LIST_HEIGHT,
+    backgroundColor: C.card,
+    borderTopWidth: 1,
+    borderTopColor: C.border,
+  },
+  moveListHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingTop: 6,
+    paddingBottom: 4,
+  },
+  moveListTitle: {
+    fontFamily: F.semiBold,
+    fontSize: 12,
+    color: C.subtext,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  moveEval: { fontFamily: F.bold, fontSize: 14, color: C.text },
+  moveScroll: { flex: 1 },
+  moveScrollContent: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+    paddingBottom: 8,
+  },
+  moveNum: {
+    fontFamily: F.semiBold,
+    fontSize: 14,
+    color: C.subtext,
+    marginLeft: 6,
+    marginRight: 2,
+  },
+  moveChip: {
+    paddingHorizontal: 4,
+    paddingVertical: 1,
+    borderRadius: 5,
+  },
+  // Neutral gray selection pill — deliberately NOT the orange accent, so the
+  // "selected move" never reads as a move-quality annotation (those own the
+  // orange/yellow/red glyph colors). Text stays its normal light color.
+  moveChipActive: { backgroundColor: '#48484A' },
+  moveSan: { fontFamily: F.semiBold, fontSize: 15, color: C.text },
+  moveSanActive: { color: C.text },
 
   controls: {
     flexDirection: 'row',
