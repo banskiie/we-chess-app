@@ -11,6 +11,7 @@ import { File, Paths } from 'expo-file-system';
 import * as LegacyFileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import * as SecureStore from 'expo-secure-store';
+import { Canvas, Group, Path, Skia } from '@shopify/react-native-skia';
 import ChessBoard from './ChessBoard';
 import { playMoveSound } from '@/audio/sounds';
 import { C, F } from '@/theme';
@@ -53,6 +54,13 @@ const EVAL_TICKS = [12.5, 25, 37.5, 50, 62.5, 75, 87.5];
 const PLAYER_ROW_HEIGHT = 56;
 // Panels stacked below the board. Kept compact so the board still dominates.
 const MOVE_LIST_HEIGHT = 92;
+
+// Best-move arrow (engine's top move for the current position), drawn as a
+// semi-transparent green overlay — green reads as "play this", distinct from the
+// orange/red mistake glyphs. Opacity is applied at the group level so the shaft
+// and head don't double-darken where they overlap.
+const ARROW_COLOR = '#15803D';
+const ARROW_OPACITY = 0.72;
 
 // Move quality glyphs, Lichess-style. Derived from how much the mover's winning
 // chances dropped across the move — the same win-% model Lichess uses. Using
@@ -162,6 +170,75 @@ function EvalBar({ cp, flipped, boardHeight }: { cp: number | null; flipped: boo
   );
 }
 
+// ── BestMoveArrow ────────────────────────────────────────────────────────────
+
+// Center (in board pixels) of a square like "e4", accounting for orientation.
+function squareCenter(sq: string, boardSize: number, flipped: boolean) {
+  const file = sq.charCodeAt(0) - 97; // a=0 … h=7
+  const rank = parseInt(sq[1], 10); // 1 … 8
+  const s = boardSize / 8;
+  const col = flipped ? 7 - file : file;
+  const rowFromTop = flipped ? rank - 1 : 8 - rank;
+  return { x: (col + 0.5) * s, y: (rowFromTop + 0.5) * s };
+}
+
+// An arrow over the board from the best move's source square to its target,
+// laid out as an absolute SVG overlay (never intercepts touch). `uci` is the
+// engine's best move, e.g. "g1f3".
+function BestMoveArrow({
+  uci,
+  boardSize,
+  flipped,
+}: {
+  uci: string;
+  boardSize: number;
+  flipped: boolean;
+}) {
+  if (!uci || uci.length < 4 || boardSize <= 0) return null;
+  const from = squareCenter(uci.slice(0, 2), boardSize, flipped);
+  const to = squareCenter(uci.slice(2, 4), boardSize, flipped);
+  const s = boardSize / 8;
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const len = Math.hypot(dx, dy) || 1;
+  const ux = dx / len;
+  const uy = dy / len;
+  const px = -uy; // unit perpendicular
+  const py = ux;
+  const headLen = s * 0.42;
+  const headW = s * 0.32;
+  const shaftW = s * 0.16;
+  const endX = to.x - ux * headLen; // shaft stops where the head begins
+  const endY = to.y - uy * headLen;
+
+  const shaft = Skia.Path.Make();
+  shaft.moveTo(from.x, from.y);
+  shaft.lineTo(endX, endY);
+
+  const head = Skia.Path.Make();
+  head.moveTo(to.x, to.y);
+  head.lineTo(endX + px * headW, endY + py * headW);
+  head.lineTo(endX - px * headW, endY - py * headW);
+  head.close();
+
+  return (
+    <View style={StyleSheet.absoluteFill} pointerEvents="none">
+      <Canvas style={{ width: boardSize, height: boardSize }}>
+        <Group opacity={ARROW_OPACITY}>
+          <Path
+            path={shaft}
+            color={ARROW_COLOR}
+            style="stroke"
+            strokeWidth={shaftW}
+            strokeCap="round"
+          />
+          <Path path={head} color={ARROW_COLOR} />
+        </Group>
+      </Canvas>
+    </View>
+  );
+}
+
 // ── PlayerRow ──────────────────────────────────────────────────────────────
 
 function PlayerRow({ label, color }: { label: string; color: Color }) {
@@ -242,6 +319,7 @@ export default function StudyBoard({
 
   const [index, setIndex] = useState(0);
   const [flipped, setFlipped] = useState(false);
+  const [showArrow, setShowArrow] = useState(true); // best-move arrow toggle
 
   // Mirror of index for reads inside async/imperative callbacks (avoids stale closure).
   const indexRef = useRef(0);
@@ -576,6 +654,9 @@ export default function StudyBoard({
   // the precomputed per-move array. null → neutral 50/50 (not analyzed yet).
   const evalCp = moveEvals?.[index] ?? null;
 
+  // Engine's best move for the current position (drives the board arrow).
+  const bestMove = movePvs?.[index]?.[0];
+
   // PGN editor — replaces the board entirely (full page) so typing/pasting gets
   // real screen space.
   if (editorVisible) {
@@ -643,14 +724,19 @@ export default function StudyBoard({
 
         <View style={[styles.boardRow, { height: boardSize }]}>
           <EvalBar cp={evalCp} flipped={flipped} boardHeight={boardSize} />
-          <ChessBoard
-            ref={boardRef}
-            boardKey={boardKey}
-            boardSize={boardSize}
-            fen={boardFen}
-            flipped={flipped}
-            gestureEnabled={false}
-          />
+          <View style={{ width: boardSize, height: boardSize }}>
+            <ChessBoard
+              ref={boardRef}
+              boardKey={boardKey}
+              boardSize={boardSize}
+              fen={boardFen}
+              flipped={flipped}
+              gestureEnabled={false}
+            />
+            {showArrow && bestMove ? (
+              <BestMoveArrow uci={bestMove} boardSize={boardSize} flipped={flipped} />
+            ) : null}
+          </View>
         </View>
 
         <PlayerRow label={bottomLabel} color={bottomColor} />
@@ -682,6 +768,7 @@ export default function StudyBoard({
         <CtrlBtn icon="chevron-back" disabled={atStart} onPress={doStepBack} />
         <CtrlBtn icon="chevron-forward" disabled={atEnd} onPress={doStepForward} />
         <CtrlBtn icon="swap-vertical-outline" onPress={handleFlip} />
+        <CtrlBtn icon="bulb-outline" active={showArrow} onPress={() => setShowArrow((v) => !v)} />
         <CtrlBtn icon="search" onPress={openEditor} />
       </View>
     </View>
@@ -752,10 +839,13 @@ function MoveList({
 function CtrlBtn({
   icon,
   disabled,
+  active,
   onPress,
 }: {
   icon: React.ComponentProps<typeof Ionicons>['name'];
   disabled?: boolean;
+  // Toggle buttons (e.g. the best-move arrow) tint accent when on.
+  active?: boolean;
   onPress?: () => void;
 }) {
   return (
@@ -768,7 +858,7 @@ function CtrlBtn({
       disabled={disabled}
       onPress={onPress}
     >
-      <Ionicons name={icon} size={30} color={disabled ? C.border : C.text} />
+      <Ionicons name={icon} size={30} color={disabled ? C.border : active ? C.accent : C.text} />
     </Pressable>
   );
 }
