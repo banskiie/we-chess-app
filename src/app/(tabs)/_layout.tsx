@@ -1,11 +1,16 @@
 import { Tabs } from 'expo-router';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, F } from '@/theme';
 
 type IoniconsName = React.ComponentProps<typeof Ionicons>['name'];
+
+// Vertical space the icon+label row actually occupies, and the top padding that
+// lifts it off the bar's border. Named because the bar height is derived from them.
+const TAB_PADDING_TOP = 16;
+const TAB_CONTENT_HEIGHT = 44;
 
 // Icons are drawn at different sizes (28/26/24) per tab; without a common
 // box they align by their differently-sized tops instead of their centers,
@@ -32,10 +37,24 @@ export default function TabsLayout() {
       screenOptions={{
         tabBarActiveTintColor: C.accent,
         tabBarInactiveTintColor: C.subtext,
+        // Plain, feedback-free tab buttons. The default button draws a
+        // borderless Android ripple (a circle sized from the item's width, so it
+        // spills past the short row and clips) plus an opacity fade elsewhere —
+        // both looked off here. android_ripple={null} disables the ripple, and
+        // passing no pressed style leaves the fade out too; the active tint
+        // already signals which tab you're on.
+        tabBarButton: ({ pressColor, pressOpacity, hoverEffect, href, ...props }) => (
+          <Pressable
+            {...(props as React.ComponentProps<typeof Pressable>)}
+            android_ripple={null}
+          />
+        ),
         tabBarStyle: {
-          height: 66 + bottomInset,
+          // height tracks paddingTop — bumping the top padding alone would just
+          // squeeze the icon/label row rather than lift it off the border.
+          height: TAB_CONTENT_HEIGHT + TAB_PADDING_TOP + bottomInset + 8,
           paddingBottom: bottomInset + 8,
-          paddingTop: 14,
+          paddingTop: TAB_PADDING_TOP,
           backgroundColor: C.card,
           borderTopWidth: 1,
           borderTopColor: C.border,

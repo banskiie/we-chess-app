@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -22,6 +23,10 @@ export default function Register() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
+  // Chains the "next" key through the three fields.
+  const emailRef = useRef<TextInput>(null);
+  const passwordRef = useRef<TextInput>(null);
+
   async function handleRegister() {
     if (!username.trim() || !email.trim() || !password) return;
     setError('');
@@ -38,55 +43,87 @@ export default function Register() {
 
   return (
     <SafeAreaView style={styles.safe}>
+      {/* iOS needs KeyboardAvoidingView to lift the content; on Android the
+          window is resized for us (softwareKeyboardLayoutMode defaults to
+          "resize"), which shrinks the ScrollView's viewport instead. */}
       <KeyboardAvoidingView
-        style={styles.container}
+        style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <Text style={styles.title}>Create Account</Text>
+        {/* flexGrow + centered content keeps the form vertically centered when
+            there's room, and lets it scroll once the keyboard eats the space —
+            with three fields this page runs out of room first.
+            keyboardShouldPersistTaps="handled" means tapping Register while the
+            keyboard is open submits on the FIRST tap instead of just dismissing. */}
+        <ScrollView
+          contentContainerStyle={styles.content}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          showsVerticalScrollIndicator={false}
+        >
+          <Text style={styles.title}>Create Account</Text>
 
-        <View style={styles.form}>
-          <TextInput
-            style={styles.input}
-            placeholder="Username"
-            placeholderTextColor={C.placeholder}
-            autoCapitalize="none"
-            autoCorrect={false}
-            value={username}
-            onChangeText={setUsername}
-          />
-          <TextInput
-            style={styles.input}
-            placeholder="Email"
-            placeholderTextColor={C.placeholder}
-            autoCapitalize="none"
-            keyboardType="email-address"
-            value={email}
-            onChangeText={setEmail}
-          />
-          <TextInput
-            style={styles.input}
-            placeholder="Password (min. 6 characters)"
-            placeholderTextColor={C.placeholder}
-            secureTextEntry
-            value={password}
-            onChangeText={setPassword}
-            onSubmitEditing={handleRegister}
-          />
+          <View style={styles.form}>
+            <TextInput
+              style={styles.input}
+              placeholder="Username"
+              placeholderTextColor={C.placeholder}
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoComplete="username"
+              textContentType="username"
+              returnKeyType="next"
+              // Keep the keyboard up while moving between fields.
+              submitBehavior="submit"
+              onSubmitEditing={() => emailRef.current?.focus()}
+              value={username}
+              onChangeText={setUsername}
+            />
+            <TextInput
+              ref={emailRef}
+              style={styles.input}
+              placeholder="Email"
+              placeholderTextColor={C.placeholder}
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoComplete="email"
+              textContentType="emailAddress"
+              keyboardType="email-address"
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => passwordRef.current?.focus()}
+              value={email}
+              onChangeText={setEmail}
+            />
+            <TextInput
+              ref={passwordRef}
+              style={styles.input}
+              placeholder="Password (min. 6 characters)"
+              placeholderTextColor={C.placeholder}
+              secureTextEntry
+              autoComplete="new-password"
+              textContentType="newPassword"
+              returnKeyType="done"
+              onSubmitEditing={handleRegister}
+              value={password}
+              onChangeText={setPassword}
+            />
 
-          {error ? <Text style={styles.error}>{error}</Text> : null}
+            {error ? <Text style={styles.error}>{error}</Text> : null}
 
-          <Pressable style={styles.button} onPress={handleRegister} disabled={loading}>
-            {loading ? (
-              <ActivityIndicator color={C.bg} />
-            ) : (
-              <Text style={styles.buttonText}>Register</Text>
-            )}
-          </Pressable>
+            <Pressable style={styles.button} onPress={handleRegister} disabled={loading}>
+              {loading ? (
+                <ActivityIndicator color={C.bg} />
+              ) : (
+                <Text style={styles.buttonText}>Register</Text>
+              )}
+            </Pressable>
 
-          <Pressable onPress={() => router.back()}>
-            <Text style={styles.link}>Already have an account? Log in</Text>
-          </Pressable>
-        </View>
+            <Pressable onPress={() => router.back()}>
+              <Text style={styles.link}>Already have an account? Log in</Text>
+            </Pressable>
+          </View>
+        </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -94,7 +131,13 @@ export default function Register() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: C.bg },
-  container: { flex: 1, justifyContent: 'center', paddingHorizontal: 32 },
+  flex: { flex: 1 },
+  content: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    paddingHorizontal: 32,
+    paddingVertical: 32,
+  },
   title: { fontFamily: F.bold, fontSize: 32, textAlign: 'center', marginBottom: 40, color: C.text },
   form: { gap: 12 },
   input: {
