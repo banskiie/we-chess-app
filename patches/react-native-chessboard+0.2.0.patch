@@ -188,3 +188,169 @@ index b4a278c..0a046db 100644
            />
          )}
        </GestureHandlerRootView>
+diff --git a/node_modules/react-native-chessboard/src/components/skia/skia-dots.tsx b/node_modules/react-native-chessboard/src/components/skia/skia-dots.tsx
+index 5032bfe..9cbb6a3 100644
+--- a/node_modules/react-native-chessboard/src/components/skia/skia-dots.tsx
++++ b/node_modules/react-native-chessboard/src/components/skia/skia-dots.tsx
+@@ -9,29 +9,65 @@ interface SkiaDotsProps {
+   boardState: BoardState;
+ }
+ 
+-// All valid-move dots are built by ONE derived path that reads the shared
+-// `validMoves` once (a single subscription) and adds a circle per target —
+-// instead of 64 per-square components each subscribing to `validMoves` and
+-// scanning it. It re-runs ONLY when `validMoves` changes (not every frame),
+-// so it costs nothing at rest. Dots are binary (no per-square opacity), so
+-// one Path is a perfect fit.
++// Move hints for the selected piece, in the usual two flavours:
++//   • quiet move  → small filled DOT centered on the square
++//   • capture     → hollow RING framing the square, so the piece stays visible
++//
++// Each flavour is ONE derived path that reads the shared values once (a single
++// subscription each) and adds a circle per target — instead of 64 per-square
++// components each subscribing and scanning. They re-run ONLY when the selection
++// changes (not every frame), so they cost nothing at rest.
++//
++// Captures come from `captureMoves` (move flags), not board occupancy, so en
++// passant — whose destination square is empty — still gets a ring.
++const HINT_COLOR = 'rgba(0, 0, 0, 0.24)';
++const DOT_RADIUS_RATIO = 0.15; // of square size
++const RING_RADIUS_RATIO = 0.4;
++const RING_WIDTH_RATIO = 0.08;
++
+ export const SkiaDots: React.FC<SkiaDotsProps> = React.memo(
+   ({ config, boardState }) => {
+     const { pieceSize, flipped } = config;
+-    const radius = pieceSize * 0.15;
+     const half = pieceSize / 2;
++    const dotRadius = pieceSize * DOT_RADIUS_RATIO;
++    const ringRadius = pieceSize * RING_RADIUS_RATIO;
++    const ringWidth = pieceSize * RING_WIDTH_RATIO;
++
++    const dotsPath = useDerivedValue(() => {
++      const p = Skia.Path.Make();
++      const moves = boardState.validMoves.get();
++      const captures = boardState.captureMoves.get();
++      for (let i = 0; i < moves.length; i++) {
++        if (captures.includes(moves[i])) continue; // drawn as a ring instead
++        const pos = squareToPosition(moves[i], pieceSize, flipped);
++        p.addCircle(pos.x + half, pos.y + half, dotRadius);
++      }
++      return p;
++    });
+ 
+-    const path = useDerivedValue(() => {
++    const ringsPath = useDerivedValue(() => {
+       const p = Skia.Path.Make();
+       const moves = boardState.validMoves.get();
++      const captures = boardState.captureMoves.get();
+       for (let i = 0; i < moves.length; i++) {
++        if (!captures.includes(moves[i])) continue;
+         const pos = squareToPosition(moves[i], pieceSize, flipped);
+-        p.addCircle(pos.x + half, pos.y + half, radius);
++        p.addCircle(pos.x + half, pos.y + half, ringRadius);
+       }
+       return p;
+     });
+ 
+-    return <Path path={path} color="rgba(0, 0, 0, 0.3)" opacity={0.5} />;
++    return (
++      <>
++        <Path path={dotsPath} color={HINT_COLOR} />
++        <Path
++          path={ringsPath}
++          color={HINT_COLOR}
++          style="stroke"
++          strokeWidth={ringWidth}
++        />
++      </>
++    );
+   }
+ );
+ 
+diff --git a/node_modules/react-native-chessboard/src/config/animations.ts b/node_modules/react-native-chessboard/src/config/animations.ts
+index 324786b..815dad0 100644
+--- a/node_modules/react-native-chessboard/src/config/animations.ts
++++ b/node_modules/react-native-chessboard/src/config/animations.ts
+@@ -15,9 +15,13 @@ import type { WithSpringConfig } from 'react-native-reanimated';
+ // invisible tail). 1e-4 ≈ 1% of the travel distance (~0.5px on a one-square
+ // move), so the completion callback fires as soon as the piece is visually
+ // settled and awaited moves (`ref.move()`) resolve without dead time.
++// Stiffness 900 (damping 60 keeps it critically damped: 2*sqrt(900*1)) settles a
++// move in ~150ms instead of ~230ms. The slower spring was noticeably laggy when
++// stepping quickly through a game — each move was still travelling when the next
++// was requested, so the board trailed the move list.
+ export const MOVE_SPRING: WithSpringConfig = {
+-  stiffness: 400,
+-  damping: 40,
++  stiffness: 900,
++  damping: 60,
+   mass: 1,
+   energyThreshold: 1e-4,
+ };
+diff --git a/node_modules/react-native-chessboard/src/state/move-executor.ts b/node_modules/react-native-chessboard/src/state/move-executor.ts
+index 5957db9..0a66d19 100644
+--- a/node_modules/react-native-chessboard/src/state/move-executor.ts
++++ b/node_modules/react-native-chessboard/src/state/move-executor.ts
+@@ -303,6 +303,16 @@ export const createMoveExecutor = (
+     // Get valid moves for this piece
+     const moves = chess.moves({ square, verbose: true });
+     boardState.validMoves.set(moves.map((m) => m.to));
++    // Split out the captures so the dots layer can ring them instead. Driven by
++    // the move FLAGS, not board occupancy: 'c' = normal capture, 'e' = en
++    // passant, whose destination square is empty (occupancy would miss it).
++    // Promotion-captures carry both flags ('cp'), so the substring test covers
++    // them too.
++    boardState.captureMoves.set(
++      moves
++        .filter((m) => m.flags.includes('c') || m.flags.includes('e'))
++        .map((m) => m.to)
++    );
+   };
+ 
+   const resetBoard = (
+diff --git a/node_modules/react-native-chessboard/src/state/types.ts b/node_modules/react-native-chessboard/src/state/types.ts
+index 2b02a76..8f43bef 100644
+--- a/node_modules/react-native-chessboard/src/state/types.ts
++++ b/node_modules/react-native-chessboard/src/state/types.ts
+@@ -40,6 +40,12 @@ export interface BoardState {
+   turn: SharedValue<Color>;
+   selectedSquare: SharedValue<Square | null>;
+   validMoves: SharedValue<Square[]>;
++  // Subset of `validMoves` whose targets are CAPTURES (including en passant,
++  // whose target square is empty — which is why this can't be derived from
++  // board occupancy). Rendered as rings instead of dots. Only written where
++  // `validMoves` is set non-empty (selectPiece), so a stale value can never be
++  // rendered: the dots layer reads it only while iterating `validMoves`.
++  captureMoves: SharedValue<Square[]>;
+   lastMove: SharedValue<{ from: Square; to: Square } | null>;
+   isCheck: SharedValue<boolean>;
+   kingInCheckSquare: SharedValue<Square | null>;
+diff --git a/node_modules/react-native-chessboard/src/state/use-board-state.ts b/node_modules/react-native-chessboard/src/state/use-board-state.ts
+index d5b8613..f1cb01a 100644
+--- a/node_modules/react-native-chessboard/src/state/use-board-state.ts
++++ b/node_modules/react-native-chessboard/src/state/use-board-state.ts
+@@ -132,6 +132,7 @@ export const useBoardState = (
+   const turn = useSharedValue<Color>(chess.turn());
+   const selectedSquare = useSharedValue<Square | null>(null);
+   const validMoves = useSharedValue<Square[]>([]);
++  const captureMoves = useSharedValue<Square[]>([]);
+   const lastMove = useSharedValue<{ from: Square; to: Square } | null>(null);
+   const isCheck = useSharedValue(chess.isCheck());
+   const kingInCheckSquare = useSharedValue<Square | null>(null);
+@@ -230,6 +231,7 @@ export const useBoardState = (
+       turn,
+       selectedSquare,
+       validMoves,
++      captureMoves,
+       lastMove,
+       isCheck,
+       kingInCheckSquare,
+@@ -240,6 +242,7 @@ export const useBoardState = (
+       turn,
+       selectedSquare,
+       validMoves,
++      captureMoves,
+       lastMove,
+       isCheck,
+       kingInCheckSquare,
