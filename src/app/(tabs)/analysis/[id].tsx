@@ -8,6 +8,11 @@ import { getAnalysis } from '@/api/analysis';
 import ReplayBoard from '@/components/chess/ReplayBoard';
 import { C, F } from '@/theme';
 
+// Stable empty array — ReplayBoard remounts the board when `moves` changes
+// IDENTITY, so a fresh `[]` per render would remount it every time this screen
+// re-renders (e.g. when the analysis query resolves after the game query).
+const NO_MOVES: string[] = [];
+
 export default function AnalysisScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
 
@@ -57,7 +62,7 @@ export default function AnalysisScreen() {
           renders them, swapping sides with Flip) — no separate header. */}
       <View style={styles.boardWrap}>
         <ReplayBoard
-          moves={game.movesJson ?? []}
+          moves={game.movesJson ?? NO_MOVES}
           analysisRows={analysisRows}
           whiteLabel={white}
           blackLabel={black}

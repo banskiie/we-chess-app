@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, ToastAndroid, useWindowDimensions, View } from 'react-native';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Animated, Easing, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, ToastAndroid, useWindowDimensions, View } from 'react-native';
 import { Chess } from 'chess.js';
 import { ChessboardRef } from 'react-native-chessboard';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -11,16 +11,19 @@ import { File, Paths } from 'expo-file-system';
 import * as LegacyFileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import * as SecureStore from 'expo-secure-store';
-import { Canvas, Group, Path, Skia } from '@shopify/react-native-skia';
+import { Canvas, Path, Skia } from '@shopify/react-native-skia';
 import ChessBoard from './ChessBoard';
 import { playMoveSound } from '@/audio/sounds';
 import { C, F } from '@/theme';
 import type { Color } from '@/types/api';
 import { uciToMove } from '@/chess/uci';
+import { findOpening } from '@/chess/openings';
 import {
   evalToWhitePct,
   movesToPgn,
   normalizePgn,
+  fenToPgn,
+  parseFenText,
   parsePgnHeaders,
   parsePgnText,
   readPickedFile,
@@ -45,7 +48,10 @@ export type { PgnLoadResult };
 const DOWNLOAD_DIR_KEY = 'pgn_download_dir_uri';
 const EVAL_BAR_WIDTH = 14;
 const EVAL_BAR_GAP = 0; // eval bar sits flush against the board
-const EVAL_ANIM_MS = 350;
+// Eval bar slide. Short enough to keep up when you hold down the step button —
+// at 350ms each move's animation was still running when the next one started, so
+// the bar visibly trailed the position.
+const EVAL_ANIM_MS = 180;
 // Lichess-style eval gauge tick lines — evenly spaced every 12.5% (center at
 // 50% is the "equal" line, drawn a bit stronger).
 const EVAL_TICKS = [12.5, 25, 37.5, 50, 62.5, 75, 87.5];
@@ -53,14 +59,22 @@ const EVAL_TICKS = [12.5, 25, 37.5, 50, 62.5, 75, 87.5];
 // subtracted from the measured section height so the board fits between the rows.
 const PLAYER_ROW_HEIGHT = 56;
 // Panels stacked below the board. Kept compact so the board still dominates.
-const MOVE_LIST_HEIGHT = 92;
+// Includes the header strip, so it grows with that header's padding rather than
+// eating into the scrollable move rows.
+const MOVE_LIST_HEIGHT = 101;
 
 // Best-move arrow (engine's top move for the current position), drawn as a
-// semi-transparent green overlay — green reads as "play this", distinct from the
-// orange/red mistake glyphs. Opacity is applied at the group level so the shaft
-// and head don't double-darken where they overlap.
+// single translucent green polygon — green reads as "play this", distinct from
+// the orange/red mistake glyphs. One shape means one uniform wash of colour, so
+// the pieces underneath stay readable through it.
 const ARROW_COLOR = '#15803D';
-const ARROW_OPACITY = 0.72;
+const ARROW_OPACITY = 0.55;
+// Quick cross-fade, shared by the best-move arrow and the board flip so both
+// transitions feel like the same gesture. Out is shorter than in: the old state
+// clears fast, the new one settles in. Kept well under the ~150ms where a
+// transition stops reading as instant — a flip is out + one frame + in.
+const FADE_IN_MS = 90;
+const FADE_OUT_MS = 60;
 
 // Move quality glyphs, Lichess-style. Derived from how much the mover's winning
 // chances dropped across the move — the same win-% model Lichess uses. Using
@@ -135,6 +149,10 @@ function EvalBar({ cp, flipped, boardHeight }: { cp: number | null; flipped: boo
     Animated.timing(animPct, {
       toValue: evalToWhitePct(cp),
       duration: EVAL_ANIM_MS,
+      // Decelerating rather than the default ease-in-out: the bar leaves for the
+      // new value immediately instead of easing in, which is most of what makes
+      // a short animation read as "snappy" rather than merely short.
+      easing: Easing.out(Easing.quad),
       useNativeDriver: false,
     }).start();
   }, [cp]);
@@ -183,20 +201,92 @@ function squareCenter(sq: string, boardSize: number, flipped: boolean) {
 }
 
 // An arrow over the board from the best move's source square to its target,
-// laid out as an absolute SVG overlay (never intercepts touch). `uci` is the
-// engine's best move, e.g. "g1f3".
+// laid out as an absolute overlay (never intercepts touch). `uci` is the engine's
+// best move (e.g. "g1f3"), or undefined for "no arrow".
+//
+// When the arrow animates, by case:
+//   • entering (nothing → arrow)      fade in
+//   • leaving  (arrow → nothing)      fade out
+//   • flipping (same arrow, mirrored) fade in, on top of the board's flip fade
+//   • scrubbing (move → move)         INSTANT — fading on every step just made
+//                                     the arrow blink, which read as flicker
+//
+// The component stays mounted and owns its own visibility so it can still
+// animate OUT before disappearing — a parent that conditionally rendered it
+// would unmount it mid-fade.
+//
+// What's painted is tracked as a "<uci>|<flipped>" token rather than just the
+// move, so a flip repaints the arrow at its mirrored position too.
 function BestMoveArrow({
   uci,
   boardSize,
   flipped,
 }: {
-  uci: string;
+  uci?: string;
   boardSize: number;
   flipped: boolean;
 }) {
-  if (!uci || uci.length < 4 || boardSize <= 0) return null;
-  const from = squareCenter(uci.slice(0, 2), boardSize, flipped);
-  const to = squareCenter(uci.slice(2, 4), boardSize, flipped);
+  const target = uci && uci.length >= 4 ? `${uci}|${flipped ? 1 : 0}` : undefined;
+  const [shown, setShown] = useState<string | undefined>(undefined);
+  const opacity = useRef(new Animated.Value(0)).current;
+  // Whether the next paint should fade in (entering) or just appear (swapping).
+  const fadeInRef = useRef(true);
+
+  useEffect(() => {
+    if (target === shown) return;
+    // Entering: nothing on the board yet, so ease it in.
+    if (!shown) {
+      fadeInRef.current = true;
+      setShown(target);
+      return;
+    }
+    // Swapping: an arrow is already on screen and stays on screen. Scrubbing
+    // through moves repaints instantly (fading there just made it blink), but a
+    // FLIP fades — the board is doing its own flip fade at the same time, and
+    // the two opacities multiply into one combined transition.
+    if (target) {
+      fadeInRef.current = shown.split('|')[1] !== target.split('|')[1];
+      setShown(target);
+      return;
+    }
+    // Leaving: fade out, then clear.
+    Animated.timing(opacity, {
+      toValue: 0,
+      duration: FADE_OUT_MS,
+      useNativeDriver: true,
+    }).start(({ finished }) => {
+      if (finished) setShown(undefined);
+    });
+  }, [target, shown, opacity]);
+
+  // useLayoutEffect, NOT useEffect: a passive effect runs after the frame is
+  // painted, so the arrow would show one frame at its new squares at full
+  // opacity before the fade started — reading as a jump, then a fade. Running
+  // before paint means the first frame at the new position is already at 0.
+  useLayoutEffect(() => {
+    if (!shown) return;
+    // stopAnimation matters on the instant path: a fade-out may be in flight
+    // (arrow was switching off when a new one arrived) and would otherwise keep
+    // driving opacity to 0 right after we set it to 1.
+    opacity.stopAnimation();
+    if (!fadeInRef.current) {
+      opacity.setValue(1);
+      return;
+    }
+    opacity.setValue(0);
+    Animated.timing(opacity, {
+      toValue: 1,
+      duration: FADE_IN_MS,
+      easing: Easing.out(Easing.quad),
+      useNativeDriver: true,
+    }).start();
+  }, [shown, opacity]);
+
+  if (!shown || boardSize <= 0) return null;
+  const [shownUci, shownFlip] = shown.split('|');
+  const shownFlipped = shownFlip === '1';
+  const from = squareCenter(shownUci.slice(0, 2), boardSize, shownFlipped);
+  const to = squareCenter(shownUci.slice(2, 4), boardSize, shownFlipped);
   const s = boardSize / 8;
   const dx = to.x - from.x;
   const dy = to.y - from.y;
@@ -205,36 +295,86 @@ function BestMoveArrow({
   const uy = dy / len;
   const px = -uy; // unit perpendicular
   const py = ux;
-  const headLen = s * 0.42;
-  const headW = s * 0.32;
-  const shaftW = s * 0.16;
-  const endX = to.x - ux * headLen; // shaft stops where the head begins
-  const endY = to.y - uy * headLen;
+  // Never let the head eat the whole arrow on a one-square move.
+  const headLen = Math.min(s * 0.42, len * 0.55);
+  const headW = s * 0.3; // half-width at the barbs
+  const shaftW = s * 0.07; // half-width of the shaft
+  const baseX = to.x - ux * headLen; // where the head meets the shaft
+  const baseY = to.y - uy * headLen;
 
-  const shaft = Skia.Path.Make();
-  shaft.moveTo(from.x, from.y);
-  shaft.lineTo(endX, endY);
-
-  const head = Skia.Path.Make();
-  head.moveTo(to.x, to.y);
-  head.lineTo(endX + px * headW, endY + py * headW);
-  head.lineTo(endX - px * headW, endY - py * headW);
-  head.close();
+  // ONE closed polygon for the whole arrow. Drawing the shaft and head as two
+  // separate shapes left a visible hairline where they met (anti-aliasing along
+  // the shared edge) and the round line cap bulged past the head's base — so the
+  // arrow read as "a line plus a triangle" rather than one object.
+  //
+  //        p2────p3
+  //  p1    │      ＼
+  //  │     │        p4 (tip)
+  //  p0    │      ／
+  //        p6────p5
+  const arrow = Skia.Path.Make();
+  arrow.moveTo(from.x + px * shaftW, from.y + py * shaftW); // p1
+  arrow.lineTo(baseX + px * shaftW, baseY + py * shaftW); // p2
+  arrow.lineTo(baseX + px * headW, baseY + py * headW); // p3
+  arrow.lineTo(to.x, to.y); // p4 — tip
+  arrow.lineTo(baseX - px * headW, baseY - py * headW); // p5
+  arrow.lineTo(baseX - px * shaftW, baseY - py * shaftW); // p6
+  arrow.lineTo(from.x - px * shaftW, from.y - py * shaftW); // p0
+  arrow.close();
 
   return (
-    <View style={StyleSheet.absoluteFill} pointerEvents="none">
+    <Animated.View style={[StyleSheet.absoluteFill, { opacity }]} pointerEvents="none">
       <Canvas style={{ width: boardSize, height: boardSize }}>
-        <Group opacity={ARROW_OPACITY}>
-          <Path
-            path={shaft}
-            color={ARROW_COLOR}
-            style="stroke"
-            strokeWidth={shaftW}
-            strokeCap="round"
-          />
-          <Path path={head} color={ARROW_COLOR} />
-        </Group>
+        <Path path={arrow} color={ARROW_COLOR} opacity={ARROW_OPACITY} />
       </Canvas>
+    </Animated.View>
+  );
+}
+
+// ── MoveGlyphBadge ───────────────────────────────────────────────────────────
+
+// The quality mark for the move just played, pinned to the corner of the square
+// it landed on — the same ?!/?/?? the move list shows, so a blunder is visible
+// on the board itself rather than only in the list.
+//
+// Drawn as a normal view rather than into the Skia canvas: Skia text needs a
+// loaded font object, and this is a two-character label that RN renders sharper
+// anyway. pointerEvents none so it never blocks the board.
+function MoveGlyphBadge({
+  square,
+  glyph,
+  boardSize,
+  flipped,
+}: {
+  square: string;
+  glyph: MoveGlyph;
+  boardSize: number;
+  flipped: boolean;
+}) {
+  const s = boardSize / 8;
+  const size = Math.round(s * 0.44);
+  const { x, y } = squareCenter(square, boardSize, flipped);
+  // Sit over the square's top-right, then clamp to the board so a badge on the
+  // h-file or 8th rank doesn't hang off the edge.
+  const clamp = (v: number) => Math.max(0, Math.min(boardSize - size, v));
+  return (
+    <View
+      pointerEvents="none"
+      style={[
+        styles.glyphBadge,
+        {
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          left: clamp(Math.round(x + s * 0.36 - size / 2)),
+          top: clamp(Math.round(y - s * 0.36 - size / 2)),
+          backgroundColor: GLYPH_COLOR[glyph],
+        },
+      ]}
+    >
+      <Text style={[styles.glyphBadgeText, { fontSize: Math.round(size * 0.5) }]}>
+        {GLYPH_TEXT[glyph]}
+      </Text>
     </View>
   );
 }
@@ -280,6 +420,19 @@ export type StudyBoardProps = {
   // same indexing as moveEvals. Drives the engine-lines panel. Undefined when no
   // engine is wired; null entries = not analyzed yet.
   movePvs?: (string[] | null)[];
+  // True while the host's engine is still working through this game's positions.
+  // Surfaced as a spinner beside the move list title.
+  analyzing?: boolean;
+  // Let the viewer pick up pieces on the board. Selecting a piece shows the
+  // move hints (dot = quiet move, ring = capture) that the patched board library
+  // draws for free — so this is the single switch that lights them up here.
+  //
+  // Defaults to FALSE because the Study board is still a pure replay view:
+  // its move list / eval bar / best-move arrow are all keyed off `index` into a
+  // fixed `positions` array, so a move played on the board would not be recorded
+  // anywhere and the panels would desync. Flip this on as part of the
+  // interactive-variations work, once a played move can branch the move tree.
+  interactive?: boolean;
 };
 
 export default function StudyBoard({
@@ -292,6 +445,8 @@ export default function StudyBoard({
   onGamesLoad,
   moveEvals,
   movePvs,
+  analyzing,
+  interactive = false,
 }: StudyBoardProps) {
   const boardRef = useRef<ChessboardRef>(null);
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
@@ -314,11 +469,20 @@ export default function StudyBoard({
   // boardKey/boardFen are stable during move navigation — they only change on
   // flip (remount at current position) or when the game changes (remount at
   // initial position), so react-native-chessboard doesn't re-init on every step.
+  // False until the board section reports its real size. The board only mounts
+  // once this flips, so it never paints at the pre-measure estimate.
+  const [measured, setMeasured] = useState(false);
+  const measuredRef = useRef(false);
+
   const [boardKey, setBoardKey] = useState(0);
   const [boardFen, setBoardFen] = useState<string | undefined>(initialFen);
 
   const [index, setIndex] = useState(0);
   const [flipped, setFlipped] = useState(false);
+  // Drives the flip transition across the player rows, eval bar and board.
+  const boardOpacity = useRef(new Animated.Value(1)).current;
+  // Set between "faded out for a flip" and "new board painted, fade it back in".
+  const flipPendingRef = useRef(false);
   const [showArrow, setShowArrow] = useState(true); // best-move arrow toggle
 
   // Mirror of index for reads inside async/imperative callbacks (avoids stale closure).
@@ -405,6 +569,10 @@ export default function StudyBoard({
   const moveScrollRef = useRef<ScrollView>(null);
   const chipYs = useRef<number[]>([]);
 
+  // Opening for the position on the board — the deepest book line matching the
+  // moves played so far. Sticks at the last known name once play leaves theory.
+  const opening = useMemo(() => findOpening(sanList.slice(0, index)), [sanList, index]);
+
   // The engine's best line for the position on the board, as a numbered SAN
   // string (empty while unanalyzed or at a terminal position).
   const pvLine = useMemo(() => {
@@ -417,17 +585,27 @@ export default function StudyBoard({
 
   // Whenever a layout pass would actually change boardSize, force a fresh mount
   // at the current position so the library's shared piece positions don't drift.
+  //
+  // The FIRST pass is special: until it runs, sectionSize is only a full-screen
+  // estimate, so mounting the board then would paint it at the wrong size and
+  // immediately remount it at the right one — the visible flash. We hold the
+  // board back until this fires (see `measured`) and skip the remount on that
+  // first pass, since there's nothing mounted yet to remount.
   const onBoardSectionLayout = useCallback(
     (e: { nativeEvent: { layout: { width: number; height: number } } }) => {
       const { width, height } = e.nativeEvent.layout;
       const newSize = Math.floor(
         Math.max(0, Math.min(width - evalBarSpace, height - rowsHeight)),
       );
-      if (newSize > 0 && newSize !== boardSizeRef.current) {
+      if (newSize > 0 && newSize !== boardSizeRef.current && measuredRef.current) {
         setBoardFen(positions[indexRef.current]);
         setBoardKey((k) => k + 1);
       }
       setSectionSize({ width, height });
+      if (newSize > 0 && !measuredRef.current) {
+        measuredRef.current = true;
+        setMeasured(true);
+      }
     },
     [positions, rowsHeight, evalBarSpace],
   );
@@ -489,12 +667,51 @@ export default function StudyBoard({
 
   // ── flip ──────────────────────────────────────────────────────────────────
 
+  // Flipping remounts the board (the library can't flip a live instance), which
+  // otherwise swaps the pieces, the eval bar's orientation and the arrow in one
+  // hard cut. Fade the whole board area out first, do the swap while it's
+  // invisible, then fade back in — same timing as the arrow's cross-fade.
   const handleFlip = useCallback(() => {
-    // The library doesn't support live flipped-prop changes — remount instead.
-    setBoardFen(positions[indexRef.current]);
-    setBoardKey((k) => k + 1);
-    setFlipped((f) => !f);
-  }, [positions]);
+    Animated.timing(boardOpacity, {
+      toValue: 0,
+      duration: FADE_OUT_MS,
+      useNativeDriver: true,
+    }).start(({ finished }) => {
+      if (!finished) return;
+      // Pin the JS-side value at 0. The animation ran on the UI thread, so the
+      // JS value can still read 1 — and the setStates below re-render this
+      // subtree, which re-applies opacity from that JS value. Without this the
+      // swapped board (and the arrow, jumping to its new squares) paints at FULL
+      // opacity for a frame before the fade-in starts.
+      boardOpacity.setValue(0);
+      // Only queue the swap here. The fade back IN is deliberately NOT started
+      // now: these setStates haven't rendered yet, so fading in at this point
+      // reveals the OLD board for a frame before it swaps — the visible flash.
+      // The effect below picks it up once the new board has actually painted.
+      flipPendingRef.current = true;
+      setBoardFen(positions[indexRef.current]);
+      setBoardKey((k) => k + 1);
+      setFlipped((f) => !f);
+    });
+  }, [positions, boardOpacity]);
+
+  // Fade back in only after the remounted board has committed — the flash came
+  // from fading in before React had rendered the flipped board. One frame is
+  // enough: the fade starts at zero opacity, so the Skia board's own re-init
+  // paint lands while it's still essentially invisible.
+  useEffect(() => {
+    if (!flipPendingRef.current) return;
+    flipPendingRef.current = false;
+    const raf = requestAnimationFrame(() => {
+      Animated.timing(boardOpacity, {
+        toValue: 1,
+        duration: FADE_IN_MS,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: true,
+      }).start();
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [boardKey, boardOpacity]);
 
   // Jump straight to any position (tapping a move in the list). Unlike step
   // fwd/back there's no slide to animate across a gap, so remount at that FEN.
@@ -517,6 +734,18 @@ export default function StudyBoard({
   // under the "Games" tab (onGamesLoad).
   function loadFromText(text: string) {
     if (!text.trim()) return;
+
+    // A bare FEN loads as a position to analyze (no moves). Wrapped as a minimal
+    // PGN with a [FEN] header so it flows through the normal load path — the
+    // board, engine and panels already handle a custom starting position.
+    const fen = parseFenText(text);
+    if (fen) {
+      setDraftError(null);
+      setEditorVisible(false);
+      onPgnLoad?.({ moves: [], initialFen: fen, pgn: fenToPgn(fen), finalFen: fen });
+      return;
+    }
+
     const parts = splitPgnGames(text);
     if (parts.length === 0) {
       setDraftError('No games found in that PGN. Check the formatting and try again.');
@@ -533,7 +762,7 @@ export default function StudyBoard({
         setEditorVisible(false);
         onPgnLoad?.(result);
       } catch {
-        setDraftError('That doesn’t look like valid PGN. Check the formatting and try again.');
+        setDraftError('That doesn’t look like valid PGN or FEN. Check the formatting and try again.');
       }
       return;
     }
@@ -657,6 +886,12 @@ export default function StudyBoard({
   // Engine's best move for the current position (drives the board arrow).
   const bestMove = movePvs?.[index]?.[0];
 
+  // The move that produced the position on the board, and its quality mark —
+  // index N means move N-1 was just played. Null at the start, or while that
+  // move's two positions haven't both been analyzed yet.
+  const playedMove = index > 0 ? parsedMoves[index - 1] : undefined;
+  const playedGlyph = index > 0 ? glyphs[index - 1] : null;
+
   // PGN editor — replaces the board entirely (full page) so typing/pasting gets
   // real screen space.
   if (editorVisible) {
@@ -667,7 +902,7 @@ export default function StudyBoard({
             <Ionicons name="chevron-back" size={20} color={C.text} />
             <Text style={styles.editorBackBtnText}>Back</Text>
           </Pressable>
-          <Text style={styles.editorTitle}>{pgnEditable ? 'Set PGN' : 'PGN'}</Text>
+          <Text style={styles.editorTitle}>{pgnEditable ? 'Set PGN or FEN' : 'PGN'}</Text>
           <View style={styles.editorBackBtn} />
         </View>
 
@@ -678,7 +913,10 @@ export default function StudyBoard({
             setDraftText(t);
             if (draftError) setDraftError(null);
           }}
-          placeholder={'[White "Player 1"]\n[Black "Player 2"]\n\n1. e4 e5 2. Nf3 Nc6 ...'}
+          placeholder={
+            'Paste a game:\n[White "Player 1"]\n\n1. e4 e5 2. Nf3 Nc6 ...\n\n' +
+            'or a position (FEN):\nrnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
+          }
           placeholderTextColor={C.placeholder}
           multiline
           editable={pgnEditable}
@@ -720,30 +958,59 @@ export default function StudyBoard({
       {/* Player rows + board (with eval bar), centered in the space above the
           bottom controls toolbar. */}
       <View style={styles.boardSection} onLayout={onBoardSectionLayout}>
-        <PlayerRow label={topLabel} color={topColor} />
+        {measured ? (
+          // One opacity for the whole board area, so a flip fades the pieces,
+          // the eval bar and the player names together instead of the eval bar
+          // snapping while the board cross-fades.
+          <Animated.View style={{ opacity: boardOpacity }}>
+            <PlayerRow label={topLabel} color={topColor} />
 
-        <View style={[styles.boardRow, { height: boardSize }]}>
-          <EvalBar cp={evalCp} flipped={flipped} boardHeight={boardSize} />
-          <View style={{ width: boardSize, height: boardSize }}>
-            <ChessBoard
-              ref={boardRef}
-              boardKey={boardKey}
-              boardSize={boardSize}
-              fen={boardFen}
-              flipped={flipped}
-              gestureEnabled={false}
-            />
-            {showArrow && bestMove ? (
-              <BestMoveArrow uci={bestMove} boardSize={boardSize} flipped={flipped} />
-            ) : null}
+            <View style={[styles.boardRow, { height: boardSize }]}>
+              <EvalBar cp={evalCp} flipped={flipped} boardHeight={boardSize} />
+              <View style={{ width: boardSize, height: boardSize }}>
+                <ChessBoard
+                  ref={boardRef}
+                  boardKey={boardKey}
+                  boardSize={boardSize}
+                  fen={boardFen}
+                  flipped={flipped}
+                  gestureEnabled={interactive}
+                />
+                {/* Always mounted — it owns its own fade in/out, so unmounting
+                    it here would cut the exit animation off. */}
+                <BestMoveArrow
+                  uci={showArrow ? bestMove : undefined}
+                  boardSize={boardSize}
+                  flipped={flipped}
+                />
+                {/* Quality mark for the move that produced this position. */}
+                {playedGlyph && playedMove ? (
+                  <MoveGlyphBadge
+                    square={playedMove.to}
+                    glyph={playedGlyph}
+                    boardSize={boardSize}
+                    flipped={flipped}
+                  />
+                ) : null}
+              </View>
+            </View>
+
+            <PlayerRow label={bottomLabel} color={bottomColor} />
+          </Animated.View>
+        ) : (
+          // Shown for the single layout pass before the section is measured.
+          // The section is flex:1, so it occupies the same space either way and
+          // the swap doesn't shift anything around it.
+          <View style={styles.boardLoading}>
+            <ActivityIndicator size="large" color={C.accent} />
           </View>
-        </View>
-
-        <PlayerRow label={bottomLabel} color={bottomColor} />
+        )}
       </View>
 
-      {/* Engine's best line for the current position (best move + PV). */}
-      {movePvs !== undefined && parsedMoves.length > 0 && (
+      {/* Engine's best line for the current position (best move + PV). Shown
+          whenever a position is loaded — including a bare FEN import, which has
+          no moves but is exactly the case you want analyzed. */}
+      {movePvs !== undefined && (parsedMoves.length > 0 || !!initialFen) && (
         <View style={styles.engineLine}>
           <Text style={styles.engineEval}>{formatEval(evalCp)}</Text>
           <Text style={styles.enginePv} numberOfLines={1}>
@@ -757,6 +1024,8 @@ export default function StudyBoard({
         <MoveList
           tokens={moveTokens}
           activeMove={index - 1}
+          openingLabel={opening ? `${opening.eco} · ${opening.name}` : null}
+          analyzing={!!analyzing}
           scrollRef={moveScrollRef}
           chipYs={chipYs}
           onSelectMove={(moveIndex) => goToIndex(moveIndex + 1)}
@@ -783,12 +1052,18 @@ export default function StudyBoard({
 function MoveList({
   tokens,
   activeMove,
+  openingLabel,
+  analyzing,
   scrollRef,
   chipYs,
   onSelectMove,
 }: {
   tokens: MoveToken[];
   activeMove: number; // moveIndex currently on the board (-1 at start)
+  openingLabel: string | null;
+  // Engine still working through this game's positions — glyphs and eval values
+  // are still filling in, so say so rather than letting gaps look like verdicts.
+  analyzing: boolean;
   scrollRef: { current: ScrollView | null };
   chipYs: { current: number[] };
   onSelectMove: (moveIndex: number) => void;
@@ -796,7 +1071,17 @@ function MoveList({
   return (
     <View style={styles.moveList}>
       <View style={styles.moveListHeader}>
-        <Text style={styles.moveListTitle}>Moves</Text>
+        <View style={styles.moveListTitleRow}>
+          <Text style={styles.moveListTitle}>Moves</Text>
+          {analyzing ? (
+            <ActivityIndicator size="small" color={C.subtext} style={styles.moveSpinner} />
+          ) : null}
+        </View>
+        {openingLabel ? (
+          <Text style={styles.openingName} numberOfLines={1}>
+            {openingLabel}
+          </Text>
+        ) : null}
       </View>
       <ScrollView
         ref={scrollRef}
@@ -896,6 +1181,16 @@ const styles = StyleSheet.create({
     alignItems: 'stretch',
     alignSelf: 'center',
   },
+  boardLoading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  glyphBadge: {
+    position: 'absolute',
+    alignItems: 'center',
+    justifyContent: 'center',
+    // A rim so the badge reads against both light and dark squares.
+    borderWidth: 1,
+    borderColor: 'rgba(0,0,0,0.25)',
+  },
+  glyphBadgeText: { fontFamily: F.bold, color: '#FFFFFF' },
   evalBar: {
     width: EVAL_BAR_WIDTH,
     marginRight: EVAL_BAR_GAP,
@@ -930,9 +1225,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 14,
+    // Even above and below, so the title sits centred in its own strip rather
+    // than crowding the moves underneath it.
     paddingTop: 6,
-    paddingBottom: 4,
+    paddingBottom: 6,
+    borderBottomWidth: 1,
+    borderBottomColor: C.border,
   },
+  moveListTitleRow: { flexDirection: 'row', alignItems: 'center' },
+  // Scaled down — the stock "small" indicator dwarfs a 12px label.
+  moveSpinner: { marginLeft: 8, transform: [{ scale: 0.7 }] },
   moveListTitle: {
     fontFamily: F.semiBold,
     fontSize: 12,
@@ -941,12 +1243,23 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
   },
   moveEval: { fontFamily: F.bold, fontSize: 14, color: C.text },
+  // Opening name sits opposite the "Moves" label; shrinks/ellipsizes rather than
+  // pushing the label around on long names.
+  openingName: {
+    flexShrink: 1,
+    marginLeft: 12,
+    fontFamily: F.semiBold,
+    fontSize: 12,
+    color: C.subtext,
+  },
   moveScroll: { flex: 1 },
   moveScrollContent: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
     paddingHorizontal: 10,
+    // Clears the header's divider so the first row of moves isn't sitting on it.
+    paddingTop: 6,
     paddingBottom: 8,
   },
   moveNum: {
@@ -964,7 +1277,7 @@ const styles = StyleSheet.create({
   // Neutral gray selection pill — deliberately NOT the orange accent, so the
   // "selected move" never reads as a move-quality annotation (those own the
   // orange/yellow/red glyph colors). Text stays its normal light color.
-  moveChipActive: { backgroundColor: '#48484A' },
+  moveChipActive: { backgroundColor: C.handle },
   moveSan: { fontFamily: F.semiBold, fontSize: 15, color: C.text },
   moveSanActive: { color: C.text },
 

@@ -25,6 +25,12 @@ const SCAN_DEPTH = 12;
 // evaluated. Slightly shallower so a full game fills the bar reasonably fast.
 const MOVE_DEPTH = 12;
 
+// Stable empty array for the no-game case. StudyBoard remounts the board when
+// its `moves` prop changes IDENTITY, so passing a fresh `[]` on every render
+// would remount (and visibly flash) the board each time this screen re-renders —
+// which it does repeatedly at startup as engine results arrive.
+const NO_MOVES: string[] = [];
+
 type StudyGame = { id: string; pgn: string; headers: PgnHeaders };
 type StudyTab = 'board' | 'games';
 
@@ -40,6 +46,7 @@ export default function Reader() {
   const [scanIndex, setScanIndex] = useState(-1); // game currently being analyzed
   const [moveEvals, setMoveEvals] = useState<(number | null)[]>([]); // open game, per position
   const [movePvs, setMovePvs] = useState<(string[] | null)[]>([]); // open game best line per position
+  const [analyzingMoves, setAnalyzingMoves] = useState(false); // per-move loop in flight
 
   // One on-device engine, shared by the board (live eval) and the games scan.
   const engine = useStockfish();
@@ -178,11 +185,13 @@ export default function Reader() {
   // the games-list scan. Cancels/restarts when the open game changes.
   useEffect(() => {
     if (!boardVisible || !engine.ready || positions.length === 0) {
+      setAnalyzingMoves(false);
       return;
     }
     let cancelled = false;
     setMoveEvals(new Array(positions.length).fill(null));
     setMovePvs(new Array(positions.length).fill(null));
+    setAnalyzingMoves(true);
     (async () => {
       for (let i = 0; i < positions.length; i++) {
         if (cancelled) return;
@@ -204,9 +213,13 @@ export default function Reader() {
           return next;
         });
       }
+      if (!cancelled) setAnalyzingMoves(false);
     })();
     return () => {
       cancelled = true;
+      // Leaving the board (or switching games) abandons the loop — don't leave
+      // the spinner running for work that's no longer happening.
+      setAnalyzingMoves(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [positions, boardVisible, engine.ready]);
@@ -244,7 +257,7 @@ export default function Reader() {
         {/* Board pane — kept mounted (state preserved) and toggled via display. */}
         <View style={[s.pane, { display: boardVisible ? 'flex' : 'none' }]}>
           <StudyBoard
-            moves={current?.moves ?? []}
+            moves={current?.moves ?? NO_MOVES}
             initialFen={current?.initialFen}
             whiteLabel={current?.whiteLabel}
             blackLabel={current?.blackLabel}
@@ -252,6 +265,7 @@ export default function Reader() {
             onGamesLoad={handleGamesLoad}
             moveEvals={moveEvals}
             movePvs={movePvs}
+            analyzing={analyzingMoves}
           />
         </View>
 
