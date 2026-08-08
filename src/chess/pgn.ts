@@ -1,4 +1,4 @@
-import { Chess } from 'chess.js';
+import { Chess, validateFen } from 'chess.js';
 import * as LegacyFileSystem from 'expo-file-system/legacy';
 
 // Shared, pure PGN / evaluation helpers used by both the saved-game replay
@@ -18,6 +18,29 @@ export const fenPieceCount = (fen: string) =>
 // Did the move between two positions capture a piece?
 export const wasCapture = (before?: string, after?: string) =>
   !!before && !!after && fenPieceCount(after) < fenPieceCount(before);
+
+// ── FEN import ───────────────────────────────────────────────────────────────
+
+// Is this text a single FEN (a position) rather than a PGN (a game)? Returns the
+// normalized FEN, or null if it isn't one. Board editors and diagram tools often
+// emit only the first four fields, so the halfmove/fullmove counters are filled
+// in — chess.js requires all six.
+export function parseFenText(text: string): string | null {
+  const trimmed = text.trim();
+  if (!trimmed || trimmed.includes('\n')) return null; // a FEN is one line
+  const fields = trimmed.split(/\s+/);
+  if (fields.length < 4 || fields.length > 6) return null;
+  while (fields.length < 6) fields.push(fields.length === 4 ? '0' : '1');
+  const fen = fields.join(' ');
+  return validateFen(fen).ok ? fen : null;
+}
+
+// Wrap a position as a minimal, valid PGN. Everything downstream (the board,
+// hashing, the games list, re-parsing) already understands a [FEN] header via
+// parsePgnText, so importing a position needs no special path beyond this.
+export function fenToPgn(fen: string): string {
+  return `[SetUp "1"]\n[FEN "${fen}"]\n\n*`;
+}
 
 export type PgnLoadResult = {
   moves: string[];
