@@ -9,7 +9,7 @@
     "userInterfaceStyle": "automatic",
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#1C1C1E",
+        "backgroundColor": "#1B2026",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
@@ -28,9 +28,9 @@
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 220,
           "resizeMode": "contain",
-          "backgroundColor": "#1C1C1E",
+          "backgroundColor": "#1B2026",
           "dark": {
-            "backgroundColor": "#1C1C1E"
+            "backgroundColor": "#1B2026"
           }
         }
       ],

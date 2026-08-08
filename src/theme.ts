@@ -1,16 +1,21 @@
 export const C = {
-  bg: "#1C1C1E",
-  card: "#2C2C2E",
-  sheet: "#242426",
+  // Sampled from the app icon's tile so the icon, splash and app surface are
+  // literally the same color — a blue-tinted slate, not a neutral gray.
+  // The neutral ramp below is built on that same hue (213°): each surface keeps
+  // the lightness it always had, so contrast is unchanged, but nothing reads as
+  // a warm gray sitting on a cool background.
+  bg: "#1B2026",
+  card: "#252C35",
+  sheet: "#1F242B",
   accent: "#F4A261",
   accentMuted: "#4A3020",
   text: "#F2F2F7",
-  subtext: "#8E8E93",
-  border: "#3A3A3C",
-  handle: "#48484A",
+  subtext: "#858F9C",
+  border: "#313A45",
+  handle: "#3D4855",
   danger: "#FF6B6B",
-  inputBg: "#2C2C2E",
-  placeholder: "#636366",
+  inputBg: "#252C35",
+  placeholder: "#5A646F",
 }
 
 export const F = {

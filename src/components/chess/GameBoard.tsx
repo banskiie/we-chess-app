@@ -271,7 +271,7 @@ const GameBoard = forwardRef<ChessboardRef, GameBoardProps>(
                 label={`${blackPlayerName || 'Black'} resigns`}
                 sublabel="White wins"
                 icon="flag"
-                iconColor="#3A3A3C"
+                iconColor={C.border}
                 onPress={() => {
                   setFinishModalVisible(false);
                   onFinish?.('black-resigns');

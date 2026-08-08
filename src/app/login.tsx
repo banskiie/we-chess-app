@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -21,6 +23,9 @@ export default function Login() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
+  // Lets the username field's "next" key jump straight to the password.
+  const passwordRef = useRef<TextInput>(null);
+
   async function handleLogin() {
     if (!username.trim() || !password) return;
     setError('');
@@ -37,46 +42,74 @@ export default function Login() {
 
   return (
     <SafeAreaView style={styles.safe}>
+      {/* iOS needs KeyboardAvoidingView to lift the content; on Android the
+          window is resized for us (softwareKeyboardLayoutMode defaults to
+          "resize"), which shrinks the ScrollView's viewport instead. */}
       <KeyboardAvoidingView
-        style={styles.container}
+        style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <Text style={styles.title}>♟ We Chess</Text>
+        {/* flexGrow + centered content keeps the form vertically centered when
+            there's room, and lets it scroll once the keyboard eats the space —
+            so the button is always reachable on short screens.
+            keyboardShouldPersistTaps="handled" means tapping Log In while the
+            keyboard is open submits on the FIRST tap instead of just dismissing. */}
+        <ScrollView
+          contentContainerStyle={styles.content}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={styles.brand}>
+            <Image style={styles.logo} source={require('@/assets/images/icon.png')} />
+            <Text style={styles.title}>We Chess</Text>
+          </View>
 
-        <View style={styles.form}>
-          <TextInput
-            style={styles.input}
-            placeholder="Username"
-            placeholderTextColor={C.placeholder}
-            autoCapitalize="none"
-            autoCorrect={false}
-            value={username}
-            onChangeText={setUsername}
-          />
-          <TextInput
-            style={styles.input}
-            placeholder="Password"
-            placeholderTextColor={C.placeholder}
-            secureTextEntry
-            value={password}
-            onChangeText={setPassword}
-            onSubmitEditing={handleLogin}
-          />
+          <View style={styles.form}>
+            <TextInput
+              style={styles.input}
+              placeholder="Username"
+              placeholderTextColor={C.placeholder}
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoComplete="username"
+              textContentType="username"
+              returnKeyType="next"
+              // Keep the keyboard up while moving to the password field.
+              submitBehavior="submit"
+              onSubmitEditing={() => passwordRef.current?.focus()}
+              value={username}
+              onChangeText={setUsername}
+            />
+            <TextInput
+              ref={passwordRef}
+              style={styles.input}
+              placeholder="Password"
+              placeholderTextColor={C.placeholder}
+              secureTextEntry
+              autoComplete="current-password"
+              textContentType="password"
+              returnKeyType="done"
+              onSubmitEditing={handleLogin}
+              value={password}
+              onChangeText={setPassword}
+            />
 
-          {error ? <Text style={styles.error}>{error}</Text> : null}
+            {error ? <Text style={styles.error}>{error}</Text> : null}
 
-          <Pressable style={styles.button} onPress={handleLogin} disabled={loading}>
-            {loading ? (
-              <ActivityIndicator color={C.bg} />
-            ) : (
-              <Text style={styles.buttonText}>Log In</Text>
-            )}
-          </Pressable>
+            <Pressable style={styles.button} onPress={handleLogin} disabled={loading}>
+              {loading ? (
+                <ActivityIndicator color={C.bg} />
+              ) : (
+                <Text style={styles.buttonText}>Log In</Text>
+              )}
+            </Pressable>
 
-          <Pressable onPress={() => router.push('/register')}>
-            <Text style={styles.link}>Don't have an account? Register</Text>
-          </Pressable>
-        </View>
+            <Pressable onPress={() => router.push('/register')}>
+              <Text style={styles.link}>Don&apos;t have an account? Register</Text>
+            </Pressable>
+          </View>
+        </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -84,8 +117,18 @@ export default function Login() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: C.bg },
-  container: { flex: 1, justifyContent: 'center', paddingHorizontal: 32 },
-  title: { fontFamily: F.bold, fontSize: 40, textAlign: 'center', marginBottom: 40, color: C.text },
+  flex: { flex: 1 },
+  content: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    paddingHorizontal: 32,
+    paddingVertical: 32,
+  },
+  // The app icon's own background is C.bg, so the rounded square blends into the
+  // page and reads as just the knight — same as it looks on a home screen.
+  brand: { alignItems: 'center', marginBottom: 40 },
+  logo: { width: 96, height: 96, marginBottom: 8 },
+  title: { fontFamily: F.bold, fontSize: 40, textAlign: 'center', color: C.text },
   form: { gap: 12 },
   input: {
     borderWidth: 1,
