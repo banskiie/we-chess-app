@@ -22,13 +22,26 @@ import wasmAsset from '../../assets/engine/stockfish.wasm';
 // analysis; the app never crashes.
 // ─────────────────────────────────────────────────────────────────────────────
 
-export type EngineAnalysis = {
-  fen: string; // the position this eval is for (caller matches against its own)
+// One candidate line. With MultiPV > 1 the engine reports several per depth,
+// tagged `multipv 1..N` and ordered best-first.
+export type EngineLine = {
   depth: number;
   // White's-point-of-view centipawns (UCI reports side-to-move POV; we flip it).
   whiteCp: number | null; // null when the line is a forced mate
   mate: number | null; // white-POV mate distance (+ = white mates, - = black)
   pv: string[]; // principal variation, UCI moves
+};
+
+export type EngineAnalysis = {
+  fen: string; // the position this eval is for (caller matches against its own)
+  depth: number;
+  // The BEST line, flattened onto the result. Kept so single-line callers read
+  // exactly as they did before MultiPV existed.
+  whiteCp: number | null;
+  mate: number | null;
+  pv: string[];
+  // Every line the engine reported, best first. Length 1 unless MultiPV > 1.
+  lines: EngineLine[];
   bestmove?: string;
 };
 
@@ -128,6 +141,26 @@ true;
 
 const sideToMove = (fen: string): 'w' | 'b' => (fen.split(' ')[1] === 'b' ? 'b' : 'w');
 
+// Collapse the per-multipv buckets into a result, ordered best-first by the
+// engine's own ranking (multipv 1 is always its best). The top line is also
+// flattened onto the result so single-line callers are unaffected by MultiPV.
+function buildAnalysis(
+  fen: string,
+  byIndex: Map<number, EngineLine>,
+): EngineAnalysis | null {
+  if (byIndex.size === 0) return null;
+  const lines = [...byIndex.entries()].sort((a, b) => a[0] - b[0]).map(([, l]) => l);
+  const top = lines[0];
+  return {
+    fen,
+    depth: top.depth,
+    whiteCp: top.whiteCp,
+    mate: top.mate,
+    pv: top.pv,
+    lines,
+  };
+}
+
 export type EngineStatus = 'loading' | 'ready' | 'unavailable' | 'error';
 
 export function useStockfish() {
@@ -149,9 +182,14 @@ export function useStockfish() {
   // clobber each other on the single shared engine.
   const evalPendingRef = useRef<{
     fen: string;
-    last: EngineAnalysis | null;
+    // Keyed by the UCI `multipv` index (1-based). Deeper iterations overwrite
+    // shallower ones for the same index, so this ends up holding the deepest
+    // report per line — NOT merely the last line the engine happened to print.
+    lines: Map<number, EngineLine>;
     resolve: (a: EngineAnalysis | null) => void;
   } | null>(null);
+  // Same, for the live (non-one-shot) `analyze()` path.
+  const liveLinesRef = useRef<Map<number, EngineLine>>(new Map());
   // Serializes evaluate() calls: a new position/go is only sent AFTER the
   // previous search has fully finished (its bestmove arrived), so commands can
   // never overlap and trap the wasm ("memory access out of bounds").
@@ -290,18 +328,24 @@ export function useStockfish() {
         const mateMatch = /score mate (-?\d+)/.exec(s);
         const pv = s.split(' pv ')[1]?.trim().split(/\s+/) ?? [];
         const flip = sideToMove(fen) === 'b' ? -1 : 1;
-        const a: EngineAnalysis = {
-          fen,
+        // With MultiPV > 1 each depth emits one line per candidate, tagged
+        // `multipv K`. Bucketing by K is essential: without it the last line
+        // printed wins, which is the WORST candidate, not the best. MultiPV 1
+        // omits the field entirely, hence the default.
+        const mpv = Number(/ multipv (\d+)/.exec(s)?.[1] ?? 1);
+        const line: EngineLine = {
           depth,
           whiteCp: cpMatch ? Number(cpMatch[1]) * flip : null,
           mate: mateMatch ? Number(mateMatch[1]) * flip : null,
           pv,
         };
+
         // Route to the pending one-shot eval, else update the live board eval.
         if (evalPendingRef.current && evalPendingRef.current.fen === fen) {
-          evalPendingRef.current.last = a;
+          evalPendingRef.current.lines.set(mpv, line);
         } else {
-          setAnalysis(a);
+          liveLinesRef.current.set(mpv, line);
+          setAnalysis(buildAnalysis(fen, liveLinesRef.current));
         }
         return;
       }
@@ -311,7 +355,8 @@ export function useStockfish() {
         if (evalPendingRef.current) {
           const p = evalPendingRef.current;
           evalPendingRef.current = null;
-          p.resolve(p.last ? { ...p.last, bestmove: best } : null);
+          const built = buildAnalysis(p.fen, p.lines);
+          p.resolve(built ? { ...built, bestmove: best } : null);
           return;
         }
         setAnalysis((prev) =>
@@ -328,14 +373,16 @@ export function useStockfish() {
 
   // Analyze a position: time-boxed search (Lichess-style interactive eval).
   const analyze = useCallback(
-    (fen: string, opts?: { movetimeMs?: number }) => {
+    (fen: string, opts?: { movetimeMs?: number; multipv?: number }) => {
       if (!ready) return;
       searchFenRef.current = fen;
+      liveLinesRef.current = new Map(); // stale lines must not survive a new search
       send('stop');
+      applyOption('MultiPV', opts?.multipv ?? 1);
       send(`position fen ${fen}`);
       send(`go movetime ${opts?.movetimeMs ?? 800}`);
     },
-    [ready, send],
+    [ready, send, applyOption],
   );
 
   // One-shot evaluation that RESOLVES when the search finishes (bestmove). Every
@@ -344,12 +391,19 @@ export function useStockfish() {
   // completed. This is what keeps overlapping calls (tab/game switches) from
   // trapping the wasm.
   const evaluate = useCallback(
-    (fen: string, opts?: { depth?: number; movetimeMs?: number }): Promise<EngineAnalysis | null> => {
+    (
+      fen: string,
+      opts?: { depth?: number; movetimeMs?: number; multipv?: number },
+    ): Promise<EngineAnalysis | null> => {
       const run = (): Promise<EngineAnalysis | null> => {
         if (!ready) return Promise.resolve(null);
         return new Promise((resolve) => {
           searchFenRef.current = fen;
-          evalPendingRef.current = { fen, last: null, resolve };
+          evalPendingRef.current = { fen, lines: new Map(), resolve };
+          // Explicit even when 1, so a search after a MultiPV-3 one resets the
+          // engine rather than quietly returning three lines to a caller that
+          // asked for one. applyOption no-ops when the value is unchanged.
+          applyOption('MultiPV', opts?.multipv ?? 1);
           send(`position fen ${fen}`);
           send(opts?.depth ? `go depth ${opts.depth}` : `go movetime ${opts?.movetimeMs ?? 400}`);
         });
@@ -358,7 +412,7 @@ export function useStockfish() {
       evalChainRef.current = p.catch(() => undefined);
       return p;
     },
-    [ready, send],
+    [ready, send, applyOption],
   );
 
   // Hidden WebView that hosts the engine, loaded from the file:// index.html so
