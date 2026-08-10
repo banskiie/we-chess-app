@@ -452,7 +452,7 @@ export type StudyBoardProps = {
   onPgnLoad?: (result: PgnLoadResult) => void;
   // Called when a MULTI-game PGN database is loaded — the host lists the games
   // under the "Games" tab and picks which one to show (see reader.tsx).
-  onGamesLoad?: (games: { pgn: string; headers: PgnHeaders }[]) => void;
+  onGamesLoad?: (games: { pgn: string; headers: PgnHeaders }[], fileName?: string) => void;
   // Whether the PGN editor lets the viewer change the PGN (editable textarea +
   // "Choose File"/"Set") vs. just view/download it. Defaults to true.
   pgnEditable?: boolean;
@@ -980,7 +980,9 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
         const games = parts.map((p) => ({ pgn: p, headers: parsePgnHeaders(p) }));
         setDraftError(null);
         setEditorVisible(false);
-        onGamesLoad?.(games);
+        // Pass the picked file's name so the library lists it by filename
+        // rather than a generic label.
+        onGamesLoad?.(games, result.assets[0].name);
         return;
       }
       // Single game — show it in the editor for review before loading.

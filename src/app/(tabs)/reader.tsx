@@ -17,13 +17,19 @@ import {
 } from '@/chess/pgn';
 import { type StoredEval } from '@/study/analysisCache';
 import {
+  addPgnFile,
   getEval,
   getEvals,
   getSetting,
+  listFiles,
+  listGames,
   positionKey,
   putEval,
   putEvals,
+  removePgnFile,
+  setGameFinalFen,
   setSetting,
+  type LibraryFile,
   type PositionEval,
 } from '@/study/db';
 import { C, F } from '@/theme';
@@ -55,19 +61,31 @@ const ADD_GREEN_PRESSED = '#7AC594';
 // which it does repeatedly at startup as engine results arrive.
 const NO_MOVES: string[] = [];
 
-type StudyGame = { id: string; pgn: string; headers: PgnHeaders };
+// A readable label for a single pasted game, since there's no filename to use.
+function pgnDisplayName(headers: PgnHeaders, fallback: string): string {
+  const w = headers.white;
+  const b = headers.black;
+  return w || b ? `${w ?? 'White'} vs ${b ?? 'Black'}` : fallback;
+}
+
+type StudyGame = { id: string; fileId: string; pgn: string; headers: PgnHeaders };
 type StudyTab = 'board' | 'games';
 
-// The Study tab: a self-contained PGN reader. Loads a single game OR a whole
-// multi-game database. The OPEN game is analyzed per-move by the on-device
-// Stockfish so the eval bar tracks every move; the Games list shows a quick
-// one-eval-per-game overview. In-memory only; a fresh upload analyzes fresh.
+// The Study tab: a persistent PGN library plus a board. Imported files and
+// their games live in SQLite (src/study/db.ts) so a PGN is picked once rather
+// than re-uploaded every session; analysis is cached by POSITION, so re-opening
+// a game costs nothing. The open game is analyzed per-move by the on-device
+// Stockfish to drive the eval bar; the Games tab lists the library with one
+// eval per game.
 export default function Reader() {
+  const [files, setFiles] = useState<LibraryFile[]>([]);
   const [games, setGames] = useState<StudyGame[]>([]);
-  const [selected, setSelected] = useState(0);
+  // The open game is tracked by ID, not by list index: adding or removing a
+  // file shifts every index, which would silently switch the board's game.
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [tab, setTab] = useState<StudyTab>('board');
   const [evals, setEvals] = useState<Record<string, StoredEval>>({});
-  const [scanIndex, setScanIndex] = useState(-1); // game currently being analyzed
+  const [scanId, setScanId] = useState<string | null>(null); // game being analyzed
   const [moveEvals, setMoveEvals] = useState<(number | null)[]>([]); // open game, per position
   const [movePvs, setMovePvs] = useState<(string[] | null)[]>([]); // open game best line per position
   const [analyzingMoves, setAnalyzingMoves] = useState(false); // per-move loop in flight
@@ -120,23 +138,48 @@ export default function Reader() {
   const engine = useStockfish();
 
   // Latest evals, readable inside the async scan loop without re-subscribing.
-  // In-memory only — analysis is NOT persisted, so every uploaded file is
-  // analyzed fresh (no restoring old results from storage on reload).
   const evalsRef = useRef(evals);
   useEffect(() => {
     evalsRef.current = evals;
   }, [evals]);
 
+  // Restore the library. On a client without expo-sqlite these return empty and
+  // the tab simply starts blank, as it did before persistence existed.
+  const reloadLibrary = useCallback(async () => {
+    const [f, g] = await Promise.all([listFiles(), listGames()]);
+    setFiles(f);
+    setGames(
+      g.map((row) => ({
+        id: row.id,
+        fileId: row.fileId,
+        pgn: row.pgn,
+        headers: row.headers as PgnHeaders,
+      })),
+    );
+    return g;
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    reloadLibrary().then((g) => {
+      // Open the first game so the board isn't empty on a restart.
+      if (!cancelled && g.length > 0) setSelectedId((prev) => prev ?? g[0].id);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadLibrary]);
+
   // The currently-open game, fully parsed for the board.
   const current = useMemo<PgnLoadResult | null>(() => {
-    const g = games[selected];
+    const g = games.find((x) => x.id === selectedId);
     if (!g) return null;
     try {
       return parsePgnText(g.pgn);
     } catch {
       return null;
     }
-  }, [games, selected]);
+  }, [games, selectedId]);
 
   // Every position of the open game (0 = initial, i = after move i) — the
   // per-move analysis evaluates each of these to fill the eval bar. With no game
@@ -162,37 +205,83 @@ export default function Reader() {
 
   // ── loading ────────────────────────────────────────────────────────────────
 
-  const handlePgnLoad = useCallback((result: PgnLoadResult) => {
-    const g: StudyGame = {
-      id: hashPgn(result.pgn),
-      pgn: result.pgn,
-      headers: parsePgnHeaders(result.pgn),
-    };
-    setEvals({}); // fresh upload → clear any prior analysis
-    setGames([g]);
-    setSelected(0);
-    setTab('board');
-  }, []);
-
-  const handleGamesLoad = useCallback(
-    (loaded: { pgn: string; headers: PgnHeaders }[]) => {
-      const gs: StudyGame[] = loaded.map((g) => ({
+  // Import into the library. The board is deliberately left alone: adding a file
+  // shouldn't yank you away from the game you were studying. Only an empty
+  // board adopts the new file's first game, so a first import isn't a no-op.
+  const importGames = useCallback(
+    async (name: string, loaded: { pgn: string; headers: PgnHeaders }[]) => {
+      if (loaded.length === 0) return;
+      // File id is derived from its contents, so re-importing the same file
+      // updates it in place rather than duplicating every game.
+      const fileId = hashPgn(loaded.map((g) => g.pgn).join('\n'));
+      const rows = loaded.map((g, i) => ({
         id: hashPgn(g.pgn),
-        pgn: g.pgn,
+        idx: i,
         headers: g.headers,
+        pgn: g.pgn,
       }));
-      setEvals({}); // fresh upload → analyze from scratch (nothing restored)
-      setGames(gs);
-      setSelected(0);
-      setTab(gs.length > 1 ? 'games' : 'board');
+      try {
+        await addPgnFile({ id: fileId, name }, rows);
+      } catch {
+        // No persistence available (old dev client). Fall back to showing the
+        // import for this session only, so the Study tab still works.
+        setFiles((prev) =>
+          prev.some((f) => f.id === fileId)
+            ? prev
+            : [{ id: fileId, name, addedAt: Date.now(), gameCount: rows.length }, ...prev],
+        );
+        setGames((prev) => {
+          const seen = new Set(prev.map((g) => g.id));
+          const added = rows
+            .filter((r) => !seen.has(r.id))
+            .map((r) => ({ id: r.id, fileId, pgn: r.pgn, headers: r.headers as PgnHeaders }));
+          return [...prev, ...added];
+        });
+        setSelectedId((prev) => prev ?? rows[0].id);
+        return;
+      }
+      await reloadLibrary();
+      setSelectedId((prev) => prev ?? rows[0].id);
     },
-    [],
+    [reloadLibrary],
   );
 
-  const handleSelect = useCallback((i: number) => {
-    setSelected(i);
+  const handlePgnLoad = useCallback(
+    (result: PgnLoadResult) => {
+      const headers = parsePgnHeaders(result.pgn);
+      const name = pgnDisplayName(headers, 'Pasted game');
+      void importGames(name, [{ pgn: result.pgn, headers }]);
+      // A single game is what you asked to look at, so this one does open it.
+      setSelectedId(hashPgn(result.pgn));
+      setTab('board');
+    },
+    [importGames],
+  );
+
+  const handleGamesLoad = useCallback(
+    (loaded: { pgn: string; headers: PgnHeaders }[], name?: string) => {
+      void importGames(name ?? 'Imported games', loaded);
+      setTab('games'); // show where it landed, without changing the board
+    },
+    [importGames],
+  );
+
+  const handleSelect = useCallback((id: string) => {
+    setSelectedId(id);
     setTab('board');
   }, []);
+
+  const handleRemoveFile = useCallback(
+    async (fileId: string) => {
+      await removePgnFile(fileId);
+      const remaining = await reloadLibrary();
+      // If the open game lived in that file, fall back to whatever is left.
+      setSelectedId((prev) =>
+        prev && remaining.some((g) => g.id === prev) ? prev : (remaining[0]?.id ?? null),
+      );
+    },
+    [reloadLibrary],
+  );
 
   // ── games-list overview scan ─────────────────────────────────────────────
   // One quick eval per game (final position) for the Games list. Runs only while
@@ -202,7 +291,7 @@ export default function Reader() {
     // Runs for a single game too now that the Games tab is always reachable —
     // otherwise a one-game file would sit there showing a permanent "–".
     if (tab !== 'games' || !engine.ready || games.length === 0) {
-      setScanIndex(-1);
+      setScanId(null);
       return;
     }
     let cancelled = false;
@@ -211,7 +300,7 @@ export default function Reader() {
         if (cancelled) return;
         const g = games[i];
         if (evalsRef.current[g.id]) continue; // already analyzed this session
-        setScanIndex(i);
+        setScanId(g.id);
         let parsed;
         try {
           parsed = parsePgnText(g.pgn);
@@ -229,6 +318,9 @@ export default function Reader() {
         } catch {
           // keep finalFen
         }
+        // We had to parse the game to get here; bank the position so a later
+        // scan can look its eval up without parsing again (task #18).
+        void setGameFinalFen(g.id, fen);
         // Cached from a previous session? Then this game costs nothing.
         const hit = await getEval(fen, SCAN_DEPTH);
         if (cancelled) return;
@@ -258,7 +350,7 @@ export default function Reader() {
           });
         }
       }
-      if (!cancelled) setScanIndex(-1);
+      if (!cancelled) setScanId(null);
     })();
     return () => {
       cancelled = true;
@@ -384,7 +476,13 @@ export default function Reader() {
   }, [positions, boardIndex, bestLines, boardVisible, engine.ready]);
 
   const gameRows = useMemo<GameRow[]>(
-    () => games.map((g) => ({ id: g.id, headers: g.headers, eval: evals[g.id] ?? null })),
+    () =>
+      games.map((g) => ({
+        id: g.id,
+        fileId: g.fileId,
+        headers: g.headers,
+        eval: evals[g.id] ?? null,
+      })),
     [games, evals],
   );
   const scannedCount = useMemo(
@@ -446,10 +544,12 @@ export default function Reader() {
 
         <View style={[s.pane, { display: tab === 'games' ? 'flex' : 'none' }]}>
           <GamesList
+            files={files}
             games={gameRows}
-            selectedIndex={selected}
-            scanIndex={scanIndex}
-            scanning={scanIndex >= 0}
+            onRemoveFile={handleRemoveFile}
+            selectedId={selectedId}
+            scanId={scanId}
+            scanning={scanId !== null}
             scannedCount={scannedCount}
             engineStatus={engine.status}
             engineError={engine.errorMsg}

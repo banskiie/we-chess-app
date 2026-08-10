@@ -269,6 +269,142 @@ function parsePv(raw: string | null): string[][] {
   }
 }
 
+// ── library ──────────────────────────────────────────────────────────────────
+
+export type LibraryFile = {
+  id: string;
+  name: string;
+  addedAt: number;
+  gameCount: number;
+};
+
+export type LibraryGame = {
+  id: string;
+  fileId: string;
+  idx: number; // position within its file, so display order is stable
+  headers: Record<string, string | undefined>;
+  pgn: string;
+  finalFen: string | null;
+};
+
+/**
+ * Import a PGN file and its games in one transaction.
+ *
+ * Games carry the caller's own id (a hash of the game text), so re-importing
+ * the same file is idempotent rather than duplicating every game. `final_fen`
+ * is deliberately left null: filling it would mean parsing every game's MOVES
+ * at import, which is exactly what keeps a 3000-game file fast to add. The
+ * scan backfills it as it goes (see setGameFinalFen).
+ */
+export async function addPgnFile(
+  file: { id: string; name: string },
+  games: { id: string; idx: number; headers: unknown; pgn: string }[],
+): Promise<void> {
+  const db = await getDb(); // let the caller see a hard failure here
+  const now = Date.now();
+  await db.withTransactionAsync(async () => {
+    await db.runAsync(
+      `INSERT INTO pgn_file (id, name, added_at, game_count) VALUES (?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET name = excluded.name, game_count = excluded.game_count;`,
+      file.id,
+      file.name,
+      now,
+      games.length,
+    );
+    for (const g of games) {
+      await db.runAsync(
+        `INSERT INTO game (id, file_id, idx, headers, pgn, final_fen, updated_at)
+         VALUES (?, ?, ?, ?, ?, NULL, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           file_id = excluded.file_id, idx = excluded.idx, headers = excluded.headers;`,
+        g.id,
+        file.id,
+        g.idx,
+        JSON.stringify(g.headers ?? {}),
+        g.pgn,
+        now,
+      );
+    }
+  });
+}
+
+export async function listFiles(): Promise<LibraryFile[]> {
+  try {
+    const db = await getDb();
+    const rows = await db.getAllAsync<{
+      id: string;
+      name: string;
+      added_at: number;
+      game_count: number;
+    }>('SELECT id, name, added_at, game_count FROM pgn_file ORDER BY added_at DESC;');
+    return rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      addedAt: r.added_at,
+      gameCount: r.game_count,
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export async function listGames(): Promise<LibraryGame[]> {
+  try {
+    const db = await getDb();
+    const rows = await db.getAllAsync<{
+      id: string;
+      file_id: string;
+      idx: number;
+      headers: string | null;
+      pgn: string;
+      final_fen: string | null;
+    }>('SELECT id, file_id, idx, headers, pgn, final_fen FROM game ORDER BY file_id, idx;');
+    return rows.map((r) => ({
+      id: r.id,
+      fileId: r.file_id,
+      idx: r.idx,
+      headers: safeJson(r.headers),
+      pgn: r.pgn,
+      finalFen: r.final_fen,
+    }));
+  } catch {
+    return [];
+  }
+}
+
+/** Backfills the final position once something has had to parse the game. */
+export async function setGameFinalFen(gameId: string, fen: string): Promise<void> {
+  try {
+    const db = await getDb();
+    await db.runAsync('UPDATE game SET final_fen = ? WHERE id = ?;', fen, gameId);
+  } catch {
+    // ignore — it's an optimisation, not correctness
+  }
+}
+
+/** Removes a file and, via ON DELETE CASCADE, its games. Evals are kept: they
+ *  are keyed by position, so they stay useful to every other game. */
+export async function removePgnFile(fileId: string): Promise<void> {
+  try {
+    const db = await getDb();
+    await db.execAsync('PRAGMA foreign_keys = ON;');
+    await db.runAsync('DELETE FROM game WHERE file_id = ?;', fileId);
+    await db.runAsync('DELETE FROM pgn_file WHERE id = ?;', fileId);
+  } catch {
+    // ignore
+  }
+}
+
+function safeJson(raw: string | null): Record<string, string | undefined> {
+  if (!raw) return {};
+  try {
+    const v = JSON.parse(raw);
+    return v && typeof v === 'object' ? v : {};
+  } catch {
+    return {};
+  }
+}
+
 // ── settings ─────────────────────────────────────────────────────────────────
 
 export async function getSetting(key: string): Promise<string | null> {

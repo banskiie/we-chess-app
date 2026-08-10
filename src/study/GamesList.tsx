@@ -1,11 +1,12 @@
-import { memo, useCallback } from 'react';
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { memo, useCallback, useMemo, useState } from 'react';
+import { ActivityIndicator, Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import type { PgnHeaders } from '@/chess/pgn';
 import type { StoredEval } from '@/study/analysisCache';
 import { C, F } from '@/theme';
 
 export type GameRow = {
+  fileId: string;
   id: string;
   headers: PgnHeaders;
   eval?: StoredEval | null;
@@ -34,6 +35,49 @@ const RESULT_TINT: Record<string, string> = {
   '1/2-1/2': C.subtext,
 };
 
+const FileRow = memo(function FileRow({
+  file,
+  analyzed,
+  expanded,
+  onToggle,
+  onRemove,
+}: {
+  file: LibraryFileRow;
+  analyzed: number;
+  expanded: boolean;
+  onToggle: (fileId: string) => void;
+  onRemove: (fileId: string) => void;
+}) {
+  const confirmRemove = () =>
+    Alert.alert('Remove file?', `"${file.name}" and its games will be removed.`, [
+      { text: 'Cancel', style: 'cancel' },
+      // Saved analysis is keyed by position, not by game, so it survives and
+      // stays useful to every other game — worth saying so here.
+      { text: 'Remove', style: 'destructive', onPress: () => onRemove(file.id) },
+    ]);
+
+  return (
+    <Pressable style={s.fileRow} onPress={() => onToggle(file.id)}>
+      <Ionicons
+        name={expanded ? 'chevron-down' : 'chevron-forward'}
+        size={16}
+        color={C.subtext}
+      />
+      <View style={s.fileNameWrap}>
+        <Text style={s.fileName} numberOfLines={1}>
+          {file.name}
+        </Text>
+        <Text style={s.fileMeta} numberOfLines={1}>
+          {file.gameCount} {file.gameCount === 1 ? 'game' : 'games'} · {analyzed} analyzed
+        </Text>
+      </View>
+      <Pressable hitSlop={10} onPress={confirmRemove}>
+        <Ionicons name="trash-outline" size={18} color={C.subtext} />
+      </Pressable>
+    </Pressable>
+  );
+});
+
 const Row = memo(function Row({
   game,
   index,
@@ -45,14 +89,14 @@ const Row = memo(function Row({
   index: number;
   selected: boolean;
   scanning: boolean; // this row is the one currently being analyzed
-  onSelect: (i: number) => void;
+  onSelect: (id: string) => void;
 }) {
   const h = game.headers;
   const sub = [h.event, h.date].filter(Boolean).join(' · ');
   return (
     <Pressable
       style={[s.row, selected && s.rowSelected]}
-      onPress={() => onSelect(index)}
+      onPress={() => onSelect(game.id)}
     >
       <Text style={s.num}>{index + 1}</Text>
       <View style={s.namesWrap}>
@@ -83,36 +127,88 @@ const Row = memo(function Row({
   );
 });
 
+export type LibraryFileRow = { id: string; name: string; gameCount: number };
+
+// The list is a flat FlatList of two row kinds rather than nested lists: a
+// section header per file and, when that file is expanded, its games. Nesting a
+// FlatList per file would give up virtualisation, which matters at 1000+ games.
+type ListItem =
+  | { kind: 'file'; file: LibraryFileRow; analyzed: number; expanded: boolean }
+  | { kind: 'game'; game: GameRow; index: number };
+
 export function GamesList({
+  files,
   games,
-  selectedIndex,
-  scanIndex,
+  selectedId,
+  scanId,
   scanning,
   scannedCount,
   engineStatus,
   engineError,
   onSelect,
+  onRemoveFile,
 }: {
+  files: LibraryFileRow[];
   games: GameRow[];
-  selectedIndex: number;
-  scanIndex: number; // index currently being analyzed (-1 when idle)
+  selectedId: string | null;
+  scanId: string | null; // game currently being analyzed (null when idle)
   scanning: boolean;
   scannedCount: number;
   engineStatus: 'loading' | 'ready' | 'unavailable' | 'error';
   engineError?: string | null;
-  onSelect: (index: number) => void;
+  onSelect: (id: string) => void;
+  onRemoveFile: (fileId: string) => void;
 }) {
+  // Expanded by default when there's only one file — collapsing a library of
+  // one just hides everything behind an extra tap.
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const isExpanded = useCallback(
+    (fileId: string) => (files.length === 1 ? !collapsed[fileId] : collapsed[fileId] === false),
+    [files.length, collapsed],
+  );
+
+  const toggle = useCallback((fileId: string) => {
+    setCollapsed((prev) => ({ ...prev, [fileId]: prev[fileId] === false }));
+  }, []);
+
+  const items = useMemo<ListItem[]>(() => {
+    const byFile = new Map<string, GameRow[]>();
+    for (const g of games) {
+      const arr = byFile.get(g.fileId);
+      if (arr) arr.push(g);
+      else byFile.set(g.fileId, [g]);
+    }
+    const out: ListItem[] = [];
+    for (const f of files) {
+      const rows = byFile.get(f.id) ?? [];
+      const analyzed = rows.reduce((n, g) => (g.eval ? n + 1 : n), 0);
+      const expanded = isExpanded(f.id);
+      out.push({ kind: 'file', file: f, analyzed, expanded });
+      if (expanded) rows.forEach((g, i) => out.push({ kind: 'game', game: g, index: i }));
+    }
+    return out;
+  }, [files, games, isExpanded]);
+
   const renderItem = useCallback(
-    ({ item, index }: { item: GameRow; index: number }) => (
-      <Row
-        game={item}
-        index={index}
-        selected={index === selectedIndex}
-        scanning={scanning && index === scanIndex}
-        onSelect={onSelect}
-      />
-    ),
-    [selectedIndex, scanIndex, scanning, onSelect],
+    ({ item }: { item: ListItem }) =>
+      item.kind === 'file' ? (
+        <FileRow
+          file={item.file}
+          analyzed={item.analyzed}
+          expanded={item.expanded}
+          onToggle={toggle}
+          onRemove={onRemoveFile}
+        />
+      ) : (
+        <Row
+          game={item.game}
+          index={item.index}
+          selected={item.game.id === selectedId}
+          scanning={scanning && item.game.id === scanId}
+          onSelect={onSelect}
+        />
+      ),
+    [selectedId, scanId, scanning, onSelect, toggle, onRemoveFile],
   );
 
   return (
@@ -154,21 +250,24 @@ export function GamesList({
         </View>
       </View>
       <FlatList
-        data={games}
+        data={items}
         renderItem={renderItem}
-        keyExtractor={(g, i) => `${g.id}:${i}`}
+        keyExtractor={(it) => (it.kind === 'file' ? `f:${it.file.id}` : `g:${it.game.id}`)}
         // The tab is reachable before anything is loaded, so say what to do
         // rather than showing an empty pane.
         ListEmptyComponent={
           <View style={s.empty}>
-            <Ionicons name="document-outline" size={28} color={C.placeholder} />
-            <Text style={s.emptyText}>No games loaded</Text>
+            <Ionicons name="folder-open-outline" size={28} color={C.placeholder} />
+            <Text style={s.emptyText}>Your library is empty</Text>
             <Text style={s.emptyHint}>
-              Open a PGN from the Board tab to list its games here.
+              Use the + button to add a PGN. Imported games stay here, so you
+              only add a file once.
             </Text>
           </View>
         }
-        getItemLayout={(_, index) => ({ length: ROW_H, offset: ROW_H * index, index })}
+        // No getItemLayout: rows are now two different heights, and a wrong
+        // layout estimate scrolls to the wrong place. Virtualisation still
+        // applies — this only costs measured (rather than assumed) offsets.
         initialNumToRender={16}
         windowSize={11}
         removeClippedSubviews
@@ -200,6 +299,20 @@ const s = StyleSheet.create({
   },
   scanStatus: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   scanText: { fontFamily: F.semiBold, fontSize: 12, color: C.subtext },
+
+  fileRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    backgroundColor: C.sheet,
+    borderBottomWidth: 1,
+    borderBottomColor: C.border,
+  },
+  fileNameWrap: { flex: 1 },
+  fileName: { fontFamily: F.bold, fontSize: 14, color: C.text },
+  fileMeta: { fontFamily: F.regular, fontSize: 11.5, color: C.subtext, marginTop: 2 },
 
   row: {
     height: ROW_H,
