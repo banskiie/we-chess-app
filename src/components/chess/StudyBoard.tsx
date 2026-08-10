@@ -76,16 +76,14 @@ const PLAYER_ROW_HEIGHT = 56;
 // eating into the scrollable move rows.
 const MOVE_LIST_HEIGHT = 101;
 
-// Best-move arrow (engine's top move for the current position), drawn as a
-// single translucent green polygon — green reads as "play this", distinct from
-// the orange/red mistake glyphs. One shape means one uniform wash of colour, so
-// the pieces underneath stay readable through it.
-const ARROW_COLOR = '#15803D';
+// Engine move arrows, drawn as single translucent polygons — one shape means
+// one uniform wash of colour, so the pieces underneath stay readable through it.
 const ARROW_OPACITY = 0.55;
-// Alternative lines share the best move's colour but step down in weight, so
-// three arrows read as a ranking rather than three equal suggestions.
-const ARROW_RANK_ALPHA = [1, 0.62, 0.45];
-const ARROW_RANK_SCALE = [1, 0.82, 0.68];
+// Candidates are distinguished by COLOUR rather than by weight — all three
+// arrows keep the same thickness and opacity. Best is green, second white,
+// third grey. The grey is the same mid-tone the eval bar's ticks use, chosen
+// because it reads against both the light and dark squares.
+const ARROW_RANK_COLOR = ['#15803D', '#FFFFFF', '#808080'];
 // Quick cross-fade, shared by the best-move arrow and the board flip so both
 // transitions feel like the same gesture. Out is shorter than in: the old state
 // clears fast, the new one settles in. Kept well under the ~150ms where a
@@ -262,8 +260,8 @@ function BestMoveArrow({
   uci?: string;
   boardSize: number;
   flipped: boolean;
-  // 0 = the engine's best move. Lower-ranked alternatives are drawn fainter and
-  // thinner so the recommendation still reads as the recommendation.
+  // 0 = the engine's best move. Rank selects the arrow's colour (green / white
+  // / grey); thickness and opacity are identical across all three.
   rank?: number;
 }) {
   const target = uci && uci.length >= 4 ? `${uci}|${flipped ? 1 : 0}` : undefined;
@@ -337,9 +335,8 @@ function BestMoveArrow({
   const py = ux;
   // Never let the head eat the whole arrow on a one-square move.
   const headLen = Math.min(s * 0.42, len * 0.55);
-  const scale = ARROW_RANK_SCALE[Math.min(rank, ARROW_RANK_SCALE.length - 1)];
-  const headW = s * 0.3 * scale; // half-width at the barbs
-  const shaftW = s * 0.07 * scale; // half-width of the shaft
+  const headW = s * 0.3; // half-width at the barbs
+  const shaftW = s * 0.07; // half-width of the shaft
   const baseX = to.x - ux * headLen; // where the head meets the shaft
   const baseY = to.y - uy * headLen;
 
@@ -368,8 +365,8 @@ function BestMoveArrow({
       <Canvas style={{ width: boardSize, height: boardSize }}>
         <Path
           path={arrow}
-          color={ARROW_COLOR}
-          opacity={ARROW_OPACITY * ARROW_RANK_ALPHA[Math.min(rank, ARROW_RANK_ALPHA.length - 1)]}
+          color={ARROW_RANK_COLOR[Math.min(rank, ARROW_RANK_COLOR.length - 1)]}
+          opacity={ARROW_OPACITY}
         />
       </Canvas>
     </Animated.View>
