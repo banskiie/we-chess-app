@@ -68,15 +68,11 @@ const EVAL_TICKS = [12.5, 25, 37.5, 50, 62.5, 75, 87.5];
 // to centre it on its mark — the styles alone aren't enough to compute that.
 const EVAL_TICK_H = 2;
 const EVAL_TICK_MID_H = 3;
-// PlayerRow rendered height (26px avatar + 10px vertical padding each side) —
-// subtracted from the measured section height so the board fits between the
-// rows. Must track the avatar size below, or the board is sized against a row
-// height that no longer exists.
-const PLAYER_ROW_HEIGHT = 46;
-// Panels stacked below the board. Kept compact so the board still dominates.
-// Includes the header strip, so it grows with that header's padding rather than
-// eating into the scrollable move rows.
-const MOVE_LIST_HEIGHT = 101;
+// Panels stacked below the board. The board is width-driven now, so every pixel
+// these take is a pixel of vertical room the board needs — keep them tight.
+// Includes the move-list header strip, so it grows with that header's padding
+// rather than eating into the scrollable move rows.
+const MOVE_LIST_HEIGHT = 78;
 
 // Engine move arrows, drawn as single translucent polygons — one shape means
 // one uniform wash of colour, so the pieces underneath stay readable through it.
@@ -534,10 +530,11 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
   // Initial values are a screen estimate that onLayout corrects on mount.
   const evalBarSpace = EVAL_BAR_WIDTH + EVAL_BAR_GAP;
   const [sectionSize, setSectionSize] = useState({ width: screenWidth, height: screenHeight });
-  const rowsHeight = PLAYER_ROW_HEIGHT * 2;
-  const boardSize = Math.floor(
-    Math.max(0, Math.min(sectionSize.width - evalBarSpace, sectionSize.height - rowsHeight)),
-  );
+  // WIDTH-DRIVEN: the board always spans the screen (less the eval bar), rather
+  // than shrinking to whatever height the panels leave over — which is what used
+  // to make it narrower than the phone. The panels below are sized to leave room
+  // for that on a phone in portrait; tablets/landscape are not handled yet.
+  const boardSize = Math.floor(Math.max(0, sectionSize.width - evalBarSpace));
   const boardSizeRef = useRef(boardSize);
   useEffect(() => {
     boardSizeRef.current = boardSize;
@@ -689,9 +686,7 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
   const onBoardSectionLayout = useCallback(
     (e: { nativeEvent: { layout: { width: number; height: number } } }) => {
       const { width, height } = e.nativeEvent.layout;
-      const newSize = Math.floor(
-        Math.max(0, Math.min(width - evalBarSpace, height - rowsHeight)),
-      );
+      const newSize = Math.floor(Math.max(0, width - evalBarSpace));
       if (newSize > 0 && newSize !== boardSizeRef.current && measuredRef.current) {
         setBoardFen(positions[indexRef.current]);
         setBoardKey((k) => k + 1);
@@ -705,7 +700,7 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
         setMeasured(true);
       }
     },
-    [positions, rowsHeight, evalBarSpace],
+    [positions, evalBarSpace],
   );
 
   // ── sync ─────────────────────────────────────────────────────────────────
