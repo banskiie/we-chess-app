@@ -132,11 +132,21 @@ async function migrate(db: SQLiteTypes.SQLiteDatabase): Promise<void> {
 
 // ── position evals ───────────────────────────────────────────────────────────
 
-export type PositionEval = {
+// One stored candidate line. Scores are per LINE — a MultiPV result's second
+// and third lines have their own evaluations, and storing only the top score
+// would mean a cached multi-line result couldn't be displayed without
+// re-searching it.
+export type StoredLine = {
+  pv: string[]; // UCI
   cp: number | null; // white-POV centipawns (null when the line is a forced mate)
   mate: number | null; // white-POV mate distance
+};
+
+export type PositionEval = {
+  cp: number | null; // the BEST line's score, flattened for quick reads
+  mate: number | null;
   depth: number;
-  pv: string[][]; // best line(s), UCI. One entry per MultiPV line.
+  lines: StoredLine[]; // best first; length > 1 only for MultiPV searches
 };
 
 /**
@@ -168,7 +178,7 @@ export async function getEval(fen: string, minDepth = 0): Promise<PositionEval |
       minDepth,
     );
     if (!row) return null;
-    return { cp: row.cp, mate: row.mate, depth: row.depth, pv: parsePv(row.pv) };
+    return { cp: row.cp, mate: row.mate, depth: row.depth, lines: parseLines(row.pv) };
   } catch {
     return null; // a cache miss is always a safe fallback — we just re-analyse
   }
@@ -195,7 +205,7 @@ export async function getEvals(
         ...chunk,
       );
       for (const r of rows) {
-        out.set(r.fen, { cp: r.cp, mate: r.mate, depth: r.depth, pv: parsePv(r.pv) });
+        out.set(r.fen, { cp: r.cp, mate: r.mate, depth: r.depth, lines: parseLines(r.pv) });
       }
     }
   } catch {
@@ -230,7 +240,7 @@ export async function putEval(fen: string, e: PositionEval): Promise<void> {
       e.depth,
       e.cp,
       e.mate,
-      JSON.stringify(e.pv ?? []),
+      JSON.stringify(e.lines ?? []),
       Date.now(),
     );
   } catch {
@@ -257,13 +267,22 @@ export async function putEvals(
   }
 }
 
-function parsePv(raw: string | null): string[][] {
+// Tolerates every shape this column has held: the current
+// [{pv,cp,mate}, …], the earlier string[][] (lines without their own scores)
+// and a bare string[] (a single line). Older rows come back with null scores
+// rather than being discarded — the moves are still worth showing.
+function parseLines(raw: string | null): StoredLine[] {
   if (!raw) return [];
   try {
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    // Tolerate the single-line shape (string[]) as well as string[][].
-    return typeof parsed[0] === 'string' ? [parsed as string[]] : (parsed as string[][]);
+    if (!Array.isArray(parsed) || parsed.length === 0) return [];
+    if (typeof parsed[0] === 'string') {
+      return [{ pv: parsed as string[], cp: null, mate: null }];
+    }
+    if (Array.isArray(parsed[0])) {
+      return (parsed as string[][]).map((pv) => ({ pv, cp: null, mate: null }));
+    }
+    return (parsed as StoredLine[]).filter((l) => Array.isArray(l?.pv));
   } catch {
     return [];
   }

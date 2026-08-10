@@ -362,7 +362,7 @@ export default function Reader() {
             cp: res.whiteCp,
             mate: res.mate,
             depth: res.depth,
-            pv: res.pv?.length ? [res.pv] : [],
+            lines: res.lines.map((l) => ({ pv: l.pv, cp: l.whiteCp, mate: l.mate })),
           });
         }
       }
@@ -400,7 +400,7 @@ export default function Reader() {
         const hit = cached.get(positionKey(positions[i]));
         if (hit) {
           evalsArr[i] = hit.cp ?? (hit.mate != null ? (hit.mate > 0 ? 1e5 : -1e5) : null);
-          pvsArr[i] = hit.pv[0] ?? null;
+          pvsArr[i] = hit.lines[0]?.pv ?? null;
         }
       }
       setMoveEvals(evalsArr);
@@ -455,7 +455,7 @@ export default function Reader() {
               cp: res.whiteCp,
               mate: res.mate,
               depth: res.depth,
-              pv: res.pv?.length ? [res.pv] : [],
+              lines: res.lines.map((l) => ({ pv: l.pv, cp: l.whiteCp, mate: l.mate })),
             },
           });
           // Batch the writes: one transaction per position would mean a disk
@@ -493,26 +493,59 @@ export default function Reader() {
       return;
     }
     let cancelled = false;
-    const timer = setTimeout(() => {
-      engine
-        .evaluate(fen, { depth: MOVE_DEPTH, multipv: bestLines })
-        .then((res) => {
-          if (cancelled || !res) return;
-          // Keep each line's score, not just its moves — the panel shows one
-          // eval per line, colour-matched to that line's arrow.
-          setBoardLines(
-            res.lines
-              .filter((l) => l.pv.length > 0)
-              .map((l) => ({ pv: l.pv, whiteCp: l.whiteCp, mate: l.mate })),
-          );
-        })
-        .catch(() => {
-          /* a failed search just leaves the previous arrows up */
-        });
-    }, LIVE_SEARCH_DEBOUNCE_MS);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    (async () => {
+      // Cached with enough lines? Show them immediately — this is what makes
+      // revisiting a position as instant at 3 lines as it is at 1.
+      const hit = await getEval(fen, MOVE_DEPTH);
+      if (cancelled) return;
+      if (hit && hit.lines.length >= bestLines) {
+        setBoardLines(
+          hit.lines.slice(0, bestLines).map((l) => ({
+            pv: l.pv,
+            whiteCp: l.cp,
+            mate: l.mate,
+          })),
+        );
+        return;
+      }
+
+      // Not cached at this line count. Drop the previous position's lines so
+      // the board falls back to the sweep's single arrow — showing stale arrows
+      // for another position is worse than showing one correct one.
+      setBoardLines([]);
+
+      timer = setTimeout(() => {
+        engine
+          .evaluate(fen, { depth: MOVE_DEPTH, multipv: bestLines })
+          .then((res) => {
+            if (cancelled || !res) return;
+            const lines = res.lines.filter((l) => l.pv.length > 0);
+            // Keep each line's score, not just its moves — the panel shows one
+            // eval per line, colour-matched to that line's arrow.
+            setBoardLines(lines.map((l) => ({ pv: l.pv, whiteCp: l.whiteCp, mate: l.mate })));
+            // Bank the whole multi-line result, so stepping back here later
+            // costs nothing. The sweep's single-line entry is upgraded rather
+            // than duplicated: same position key, same depth, more lines.
+            if (lines.length > 0) {
+              void putEval(fen, {
+                cp: res.whiteCp,
+                mate: res.mate,
+                depth: res.depth,
+                lines: lines.map((l) => ({ pv: l.pv, cp: l.whiteCp, mate: l.mate })),
+              });
+            }
+          })
+          .catch(() => {
+            /* a failed search just leaves the single-line fallback up */
+          });
+      }, LIVE_SEARCH_DEBOUNCE_MS);
+    })();
+
     return () => {
       cancelled = true;
-      clearTimeout(timer);
+      if (timer) clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [positions, boardIndex, bestLines, boardVisible, engine.ready]);
