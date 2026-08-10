@@ -48,12 +48,11 @@ const MOVE_DEPTH = 12;
 // Persisted settings keys.
 const SETTING_BEST_LINES = 'study.bestLines';
 
-// The live search ALWAYS asks for this many lines and stores all of them,
-// whatever the display setting says. Changing "best lines" then just shows or
-// hides what is already there, instead of invalidating the cache and
-// re-searching. Applies to the viewed position only — the whole-game sweep
-// stays single-line, since MultiPV costs roughly 1.5-2x per position and the
-// sweep only needs a score for the eval bar and the blunder glyphs.
+// Every search asks for this many lines and stores all of them, whatever the
+// display setting says. The PRE-ANALYSIS sweep included: paying for three lines
+// up front is what makes stepping instant later, since the alternatives are
+// already in hand rather than costing a search on arrival. Changing "best
+// lines" then only shows or hides what is already stored.
 const MAX_BEST_LINES = 3;
 
 // Stepping through moves shouldn't queue a live search per ply — wait until the
@@ -98,7 +97,10 @@ export default function Reader() {
   const [evals, setEvals] = useState<Record<string, StoredEval>>({});
   const [scanId, setScanId] = useState<string | null>(null); // game being analyzed
   const [moveEvals, setMoveEvals] = useState<(number | null)[]>([]); // open game, per position
-  const [movePvs, setMovePvs] = useState<(string[] | null)[]>([]); // open game best line per position
+  // All candidate lines per position, filled by the pre-analysis sweep. This is
+  // what makes stepping instant: by the time you reach a position its arrows and
+  // panel lines are already here.
+  const [moveLines, setMoveLines] = useState<(BoardLine[] | null)[]>([]);
   const [analyzingMoves, setAnalyzingMoves] = useState(false); // per-move loop in flight
   // Which positions array the cache read has finished for — gates the fill loop.
   const [cacheLoadedFor, setCacheLoadedFor] = useState<string[] | null>(null);
@@ -111,7 +113,6 @@ export default function Reader() {
 
   // The ply StudyBoard is displaying, and the MultiPV lines for it.
   const [boardIndex, setBoardIndex] = useState(0);
-  const [boardLines, setBoardLines] = useState<BoardLine[]>([]);
 
   // Restore the saved line count. Degrades silently on a client without
   // expo-sqlite — getSetting returns null and the default stands.
@@ -161,13 +162,13 @@ export default function Reader() {
   // Same idea for the per-move arrays: the fill loop reads what's already known
   // so returning to the board resumes rather than restarting.
   const moveEvalsRef = useRef(moveEvals);
-  const movePvsRef = useRef(movePvs);
+  const moveLinesRef = useRef(moveLines);
   useEffect(() => {
     moveEvalsRef.current = moveEvals;
   }, [moveEvals]);
   useEffect(() => {
-    movePvsRef.current = movePvs;
-  }, [movePvs]);
+    moveLinesRef.current = moveLines;
+  }, [moveLines]);
 
   // Restore the library. On a client without expo-sqlite these return empty and
   // the tab simply starts blank, as it did before persistence existed.
@@ -393,7 +394,7 @@ export default function Reader() {
     let cancelled = false;
     setCacheLoadedFor(null);
     setMoveEvals(new Array(positions.length).fill(null));
-    setMovePvs(new Array(positions.length).fill(null));
+    setMoveLines(new Array(positions.length).fill(null));
     (async () => {
       // Read the whole game's cached positions in one go. A game analyzed in an
       // earlier session fills its eval bar immediately instead of crawling
@@ -405,16 +406,16 @@ export default function Reader() {
         return;
       }
       const evalsArr: (number | null)[] = new Array(positions.length).fill(null);
-      const pvsArr: (string[] | null)[] = new Array(positions.length).fill(null);
+      const linesArr: (BoardLine[] | null)[] = new Array(positions.length).fill(null);
       for (let i = 0; i < positions.length; i++) {
         const hit = cached.get(positionKey(positions[i]));
         if (hit) {
           evalsArr[i] = hit.cp ?? (hit.mate != null ? (hit.mate > 0 ? 1e5 : -1e5) : null);
-          pvsArr[i] = hit.lines[0]?.pv ?? null;
+          linesArr[i] = hit.lines.map((l) => ({ pv: l.pv, whiteCp: l.cp, mate: l.mate }));
         }
       }
       setMoveEvals(evalsArr);
-      setMovePvs(pvsArr);
+      setMoveLines(linesArr);
       setCacheLoadedFor(positions);
     })();
     return () => {
@@ -438,25 +439,36 @@ export default function Reader() {
     setAnalyzingMoves(true);
     (async () => {
       const evalsArr = [...moveEvalsRef.current];
-      const pvsArr = [...movePvsRef.current];
+      const linesArr = [...moveLinesRef.current];
       const toCp = (cp: number | null, mate: number | null) =>
         cp ?? (mate != null ? (mate > 0 ? 100000 : -100000) : null);
 
       const pending: { fen: string; eval: PositionEval }[] = [];
       for (let i = 0; i < positions.length; i++) {
         if (cancelled) break;
-        if (evalsArr[i] != null) continue; // already known (cache or earlier pass)
+        // Skip only positions whose FULL line set is known. A single-line entry
+        // (from an older sweep or the games scan) still needs upgrading, or
+        // stepping onto it would come up short of arrows.
+        if ((linesArr[i]?.length ?? 0) >= MAX_BEST_LINES) continue;
 
-        const res = await engine.evaluate(positions[i], { depth: MOVE_DEPTH });
+        // Pre-analyse ALL lines, not just the best one. This is what makes
+        // stepping instant: the alternatives are already in hand by the time
+        // you arrive, instead of costing a live search per position.
+        const res = await engine.evaluate(positions[i], {
+          depth: MOVE_DEPTH,
+          multipv: MAX_BEST_LINES,
+        });
         if (cancelled) break;
         const cp = res ? toCp(res.whiteCp, res.mate) : null;
 
         evalsArr[i] = cp;
-        pvsArr[i] = res?.pv ?? null;
+        linesArr[i] = res
+          ? res.lines
+              .filter((l) => l.pv.length > 0)
+              .map((l) => ({ pv: l.pv, whiteCp: l.whiteCp, mate: l.mate }))
+          : null;
         setMoveEvals([...evalsArr]);
-        // Keep the engine's best line for this position too (drives the engine
-        // lines panel). Same analysis pass — no extra searches.
-        setMovePvs([...pvsArr]);
+        setMoveLines([...linesArr]);
 
         if (res) {
           pending.push({
@@ -487,79 +499,62 @@ export default function Reader() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [positions, boardVisible, engine.ready, cacheLoadedFor]);
 
-  // ── live search for the position on the board ────────────────────────────
-  // Runs at EVERY line count, including 1. The per-move sweep does cover every
-  // position eventually, but it works front-to-back from move 1 — so sitting on
-  // move 20 of an unanalysed game meant no arrow until the sweep crawled there,
-  // while 2-3 lines looked instant purely because this search targets the
-  // position you are actually looking at.
-  //
-  // MultiPV is still NOT applied to the sweep or the games scan: three lines
-  // per position would make whole-game analysis substantially slower.
+  // ── jump-ahead search ────────────────────────────────────────────────────
+  // The sweep pre-analyses every position, so normally the board already has
+  // its lines and stepping is instant. This only covers the gap when you get
+  // AHEAD of the sweep — tapping a move deep in the list, or skipping to the
+  // end — by filling that one position out of order rather than leaving you to
+  // wait for the sweep to crawl there. It writes into the same moveLines array,
+  // so the board reads from one source either way.
   useEffect(() => {
-    if (!boardVisible || !engine.ready) {
-      setBoardLines([]);
-      return;
-    }
+    if (!boardVisible || !engine.ready) return;
     const fen = positions[boardIndex];
-    if (!fen) {
-      setBoardLines([]);
-      return;
-    }
+    if (!fen) return;
+    // Already covered (by the sweep or the cache) — nothing to do.
+    if ((moveLinesRef.current[boardIndex]?.length ?? 0) >= MAX_BEST_LINES) return;
+
     let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-
-    (async () => {
-      // Already stored at full width? Show it — this is what makes revisiting
-      // a position instant. Requiring the FULL line count (not just the
-      // currently displayed one) is what lets the setting change without a
-      // re-search; a single-line entry left by the sweep gets upgraded once,
-      // the first time you actually look at that position.
-      const hit = await getEval(fen, MOVE_DEPTH);
-      if (cancelled) return;
-      if (hit && hit.lines.length >= MAX_BEST_LINES) {
-        setBoardLines(hit.lines.map((l) => ({ pv: l.pv, whiteCp: l.cp, mate: l.mate })));
-        return;
-      }
-
-      // Nothing usable cached. Drop the previous position's lines so the board
-      // falls back to the sweep's single arrow — showing stale arrows for
-      // another position is worse than showing one correct one.
-      setBoardLines([]);
-
-      timer = setTimeout(() => {
-        engine
-          .evaluate(fen, { depth: MOVE_DEPTH, multipv: MAX_BEST_LINES })
-          .then((res) => {
-            if (cancelled || !res) return;
-            const lines = res.lines.filter((l) => l.pv.length > 0);
-            // Keep each line's score, not just its moves — the panel shows one
-            // eval per line, colour-matched to that line's arrow.
-            setBoardLines(lines.map((l) => ({ pv: l.pv, whiteCp: l.whiteCp, mate: l.mate })));
-            // Bank the whole multi-line result, so stepping back here later
-            // costs nothing. The sweep's single-line entry is upgraded rather
-            // than duplicated: same position key, same depth, more lines.
-            if (lines.length > 0) {
-              void putEval(fen, {
-                cp: res.whiteCp,
-                mate: res.mate,
-                depth: res.depth,
-                lines: lines.map((l) => ({ pv: l.pv, cp: l.whiteCp, mate: l.mate })),
-              });
-            }
-          })
-          .catch(() => {
-            /* a failed search just leaves the single-line fallback up */
+    const timer = setTimeout(() => {
+      engine
+        .evaluate(fen, { depth: MOVE_DEPTH, multipv: MAX_BEST_LINES })
+        .then((res) => {
+          if (cancelled || !res) return;
+          const lines = res.lines.filter((l) => l.pv.length > 0);
+          if (lines.length === 0) return;
+          setMoveLines((prev) => {
+            const next = [...prev];
+            next[boardIndex] = lines.map((l) => ({
+              pv: l.pv,
+              whiteCp: l.whiteCp,
+              mate: l.mate,
+            }));
+            return next;
           });
-      }, LIVE_SEARCH_DEBOUNCE_MS);
-    })();
+          setMoveEvals((prev) => {
+            const next = [...prev];
+            next[boardIndex] =
+              res.whiteCp ?? (res.mate != null ? (res.mate > 0 ? 100000 : -100000) : null);
+            return next;
+          });
+          void putEval(fen, {
+            cp: res.whiteCp,
+            mate: res.mate,
+            depth: res.depth,
+            lines: lines.map((l) => ({ pv: l.pv, cp: l.whiteCp, mate: l.mate })),
+          });
+        })
+        .catch(() => {
+          /* the sweep will reach this position anyway */
+        });
+    }, LIVE_SEARCH_DEBOUNCE_MS);
 
     return () => {
       cancelled = true;
-      if (timer) clearTimeout(timer);
+      clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [positions, boardIndex, boardVisible, engine.ready]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [positions, boardIndex, boardVisible, engine.ready, moveLines]);
 
   const gameRows = useMemo<GameRow[]>(
     () =>
@@ -621,9 +616,8 @@ export default function Reader() {
             onPgnLoad={handlePgnLoad}
             onGamesLoad={handleGamesLoad}
             moveEvals={moveEvals}
-            movePvs={movePvs}
+            moveLines={moveLines}
             analyzing={analyzingMoves}
-            boardLines={boardLines}
             visibleLines={bestLines}
             onIndexChange={setBoardIndex}
           />

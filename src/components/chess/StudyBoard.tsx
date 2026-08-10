@@ -468,22 +468,16 @@ export type StudyBoardProps = {
   // eval bar just reads moveEvals[index] as you step — the board makes no engine
   // calls itself. null entries = that position isn't analyzed yet.
   moveEvals?: (number | null)[];
-  // The engine's best line (principal variation, UCI moves) for each POSITION,
-  // same indexing as moveEvals. Drives the engine-lines panel. Undefined when no
-  // engine is wired; null entries = not analyzed yet.
-  movePvs?: (string[] | null)[];
+  // Candidate lines for each POSITION, same indexing as moveEvals — the host's
+  // pre-analysis. Drives both the board arrows and the engine-lines panel.
+  // Undefined when no engine is wired; null entries = not analyzed yet.
+  moveLines?: (BoardLine[] | null)[];
   // True while the host's engine is still working through this game's positions.
   // Surfaced as a spinner beside the move list title.
   analyzing?: boolean;
   // Whether to draw the engine's best-move arrow(s). Controlled by the host so
   // the toggle can live in its settings menu rather than the board's toolbar.
   showArrows?: boolean;
-  // Candidate lines for the position CURRENTLY on the board, best first — the
-  // host's live MultiPV search. One arrow is drawn per line, and each carries
-  // its own score so the panel can show them. When empty the board falls back
-  // to the single best move from movePvs, so arrows still appear while that
-  // search is in flight.
-  boardLines?: BoardLine[];
   // How many of those lines to actually show. The host always searches and
   // stores the full set, so this hides rather than discards — changing it needs
   // no re-search.
@@ -517,10 +511,9 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
     onPgnLoad,
     onGamesLoad,
     moveEvals,
-    movePvs,
+    moveLines,
     analyzing,
     showArrows = true,
-    boardLines,
     visibleLines = 1,
     onIndexChange,
     interactive = false,
@@ -660,26 +653,20 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
 
   // The engine's best line for the position on the board, as a numbered SAN
   // string (empty while unanalyzed or at a terminal position).
-  // One SAN string per candidate line. Prefers the host's live MultiPV result,
-  // falling back to the sweep's single line so something is shown while that
-  // search runs. Kept in step with the arrows, which resolve the same way.
+  // One SAN string per candidate line, from the same pre-analysed source as the
+  // arrows so the two can never disagree.
   const pvLines = useMemo<{ san: string; cp: number | null }[]>(() => {
     const fen = positions[index];
     if (!fen) return [];
-    const live = (boardLines ?? []).slice(0, visibleLines).filter((l) => l.pv.length > 0);
-    if (live.length > 0) {
-      // formatEval encodes a forced mate as a saturated ±100000.
-      return live.map((l) => ({
+    return (moveLines?.[index] ?? [])
+      .slice(0, visibleLines)
+      .filter((l) => l.pv.length > 0)
+      .map((l) => ({
         san: pvToSanLine(fen, l.pv),
+        // formatEval encodes a forced mate as a saturated ±100000.
         cp: l.whiteCp ?? (l.mate != null ? (l.mate > 0 ? 100000 : -100000) : null),
       }));
-    }
-    const single = movePvs?.[index];
-    if (single?.length) {
-      return [{ san: pvToSanLine(fen, single), cp: moveEvals?.[index] ?? null }];
-    }
-    return [];
-  }, [boardLines, movePvs, moveEvals, index, positions]);
+  }, [moveLines, visibleLines, index, positions]);
 
   // Whenever a layout pass would actually change boardSize, force a fresh mount
   // at the current position so the library's shared piece positions don't drift.
@@ -1093,14 +1080,11 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
   // still running (or when only one line is requested).
   const arrowMoves = useMemo(() => {
     if (!showArrows) return [];
-    const live = (boardLines ?? [])
+    return (moveLines?.[index] ?? [])
       .slice(0, visibleLines)
       .map((l) => l.pv[0])
       .filter(Boolean);
-    if (live.length > 0) return live;
-    const single = movePvs?.[index]?.[0];
-    return single ? [single] : [];
-  }, [showArrows, boardLines, visibleLines, movePvs, index]);
+  }, [showArrows, moveLines, visibleLines, index]);
 
   // The move that produced the position on the board, and its quality mark —
   // index N means move N-1 was just played. Null at the start, or while that
@@ -1236,7 +1220,7 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
       {/* Engine's best line for the current position (best move + PV). Shown
           whenever a position is loaded — including a bare FEN import, which has
           no moves but is exactly the case you want analyzed. */}
-      {movePvs !== undefined && (parsedMoves.length > 0 || !!initialFen) && (
+      {moveLines !== undefined && (parsedMoves.length > 0 || !!initialFen) && (
         <View style={styles.engineLines}>
           {(pvLines.length > 0 ? pvLines : [{ san: '', cp: evalCp }]).map((line, i) => (
             <View key={i} style={styles.engineLine}>
