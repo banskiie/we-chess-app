@@ -484,6 +484,10 @@ export type StudyBoardProps = {
   // to the single best move from movePvs, so arrows still appear while that
   // search is in flight.
   boardLines?: BoardLine[];
+  // How many of those lines to actually show. The host always searches and
+  // stores the full set, so this hides rather than discards — changing it needs
+  // no re-search.
+  visibleLines?: number;
   // Fires whenever the displayed ply changes, so the host knows which position
   // to run that live search against.
   onIndexChange?: (index: number) => void;
@@ -517,6 +521,7 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
     analyzing,
     showArrows = true,
     boardLines,
+    visibleLines = 1,
     onIndexChange,
     interactive = false,
   },
@@ -661,7 +666,7 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
   const pvLines = useMemo<{ san: string; cp: number | null }[]>(() => {
     const fen = positions[index];
     if (!fen) return [];
-    const live = (boardLines ?? []).filter((l) => l.pv.length > 0);
+    const live = (boardLines ?? []).slice(0, visibleLines).filter((l) => l.pv.length > 0);
     if (live.length > 0) {
       // formatEval encodes a forced mate as a saturated ±100000.
       return live.map((l) => ({
@@ -1088,11 +1093,14 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
   // still running (or when only one line is requested).
   const arrowMoves = useMemo(() => {
     if (!showArrows) return [];
-    const live = (boardLines ?? []).map((l) => l.pv[0]).filter(Boolean);
+    const live = (boardLines ?? [])
+      .slice(0, visibleLines)
+      .map((l) => l.pv[0])
+      .filter(Boolean);
     if (live.length > 0) return live;
     const single = movePvs?.[index]?.[0];
     return single ? [single] : [];
-  }, [showArrows, boardLines, movePvs, index]);
+  }, [showArrows, boardLines, visibleLines, movePvs, index]);
 
   // The move that produced the position on the board, and its quality mark —
   // index N means move N-1 was just played. Null at the start, or while that

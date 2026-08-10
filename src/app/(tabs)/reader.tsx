@@ -48,6 +48,14 @@ const MOVE_DEPTH = 12;
 // Persisted settings keys.
 const SETTING_BEST_LINES = 'study.bestLines';
 
+// The live search ALWAYS asks for this many lines and stores all of them,
+// whatever the display setting says. Changing "best lines" then just shows or
+// hides what is already there, instead of invalidating the cache and
+// re-searching. Applies to the viewed position only — the whole-game sweep
+// stays single-line, since MultiPV costs roughly 1.5-2x per position and the
+// sweep only needs a score for the eval bar and the blunder glyphs.
+const MAX_BEST_LINES = 3;
+
 // Stepping through moves shouldn't queue a live search per ply — wait until the
 // board settles before spending the engine on the position you landed on.
 const LIVE_SEARCH_DEBOUNCE_MS = 350;
@@ -118,9 +126,11 @@ export default function Reader() {
     };
   }, []);
 
+  // Purely presentational: the search always fetches and stores MAX_BEST_LINES,
+  // so changing this shows or hides lines already in hand rather than
+  // invalidating anything or triggering a re-search.
   const changeBestLines = useCallback((n: number) => {
     setBestLines(n);
-    setBoardLines([]); // drop stale extra arrows immediately
     void setSetting(SETTING_BEST_LINES, String(n));
   }, []);
 
@@ -500,29 +510,26 @@ export default function Reader() {
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     (async () => {
-      // Cached with enough lines? Show them immediately — this is what makes
-      // revisiting a position as instant at 3 lines as it is at 1.
+      // Already stored at full width? Show it — this is what makes revisiting
+      // a position instant. Requiring the FULL line count (not just the
+      // currently displayed one) is what lets the setting change without a
+      // re-search; a single-line entry left by the sweep gets upgraded once,
+      // the first time you actually look at that position.
       const hit = await getEval(fen, MOVE_DEPTH);
       if (cancelled) return;
-      if (hit && hit.lines.length >= bestLines) {
-        setBoardLines(
-          hit.lines.slice(0, bestLines).map((l) => ({
-            pv: l.pv,
-            whiteCp: l.cp,
-            mate: l.mate,
-          })),
-        );
+      if (hit && hit.lines.length >= MAX_BEST_LINES) {
+        setBoardLines(hit.lines.map((l) => ({ pv: l.pv, whiteCp: l.cp, mate: l.mate })));
         return;
       }
 
-      // Not cached at this line count. Drop the previous position's lines so
-      // the board falls back to the sweep's single arrow — showing stale arrows
-      // for another position is worse than showing one correct one.
+      // Nothing usable cached. Drop the previous position's lines so the board
+      // falls back to the sweep's single arrow — showing stale arrows for
+      // another position is worse than showing one correct one.
       setBoardLines([]);
 
       timer = setTimeout(() => {
         engine
-          .evaluate(fen, { depth: MOVE_DEPTH, multipv: bestLines })
+          .evaluate(fen, { depth: MOVE_DEPTH, multipv: MAX_BEST_LINES })
           .then((res) => {
             if (cancelled || !res) return;
             const lines = res.lines.filter((l) => l.pv.length > 0);
@@ -552,7 +559,7 @@ export default function Reader() {
       if (timer) clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [positions, boardIndex, bestLines, boardVisible, engine.ready]);
+  }, [positions, boardIndex, boardVisible, engine.ready]);
 
   const gameRows = useMemo<GameRow[]>(
     () =>
@@ -617,6 +624,7 @@ export default function Reader() {
             movePvs={movePvs}
             analyzing={analyzingMoves}
             boardLines={boardLines}
+            visibleLines={bestLines}
             onIndexChange={setBoardIndex}
           />
         </View>
