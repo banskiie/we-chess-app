@@ -16,6 +16,14 @@ import {
   type PgnLoadResult,
 } from '@/chess/pgn';
 import { type StoredEval } from '@/study/analysisCache';
+import {
+  getEval,
+  getEvals,
+  positionKey,
+  putEval,
+  putEvals,
+  type PositionEval,
+} from '@/study/db';
 import { C, F } from '@/theme';
 
 // Background scan: analyze each WHOLE game once — one eval per game (the final
@@ -188,6 +196,17 @@ export default function Reader() {
         } catch {
           // keep finalFen
         }
+        // Cached from a previous session? Then this game costs nothing.
+        const hit = await getEval(fen, SCAN_DEPTH);
+        if (cancelled) return;
+        if (hit) {
+          setEvals((prev) => ({
+            ...prev,
+            [g.id]: { cp: hit.cp, mate: hit.mate, depth: hit.depth, ply: parsed.moves.length },
+          }));
+          continue;
+        }
+
         const res = await engine.evaluate(fen, { depth: SCAN_DEPTH });
         if (cancelled) return;
         if (res) {
@@ -198,6 +217,12 @@ export default function Reader() {
             ply: parsed.moves.length,
           };
           setEvals((prev) => ({ ...prev, [g.id]: stored }));
+          void putEval(fen, {
+            cp: res.whiteCp,
+            mate: res.mate,
+            depth: res.depth,
+            pv: res.pv?.length ? [res.pv] : [],
+          });
         }
       }
       if (!cancelled) setScanIndex(-1);
@@ -223,26 +248,63 @@ export default function Reader() {
     setMovePvs(new Array(positions.length).fill(null));
     setAnalyzingMoves(true);
     (async () => {
+      // Read the whole game's cached positions in one go first. A game analyzed
+      // in an earlier session then fills its eval bar immediately instead of
+      // crawling left-to-right while the engine redoes work it already did.
+      const cached = await getEvals(positions, MOVE_DEPTH);
+      if (cancelled) return;
+
+      const evalsArr: (number | null)[] = new Array(positions.length).fill(null);
+      const pvsArr: (string[] | null)[] = new Array(positions.length).fill(null);
+      const toCp = (cp: number | null, mate: number | null) =>
+        cp ?? (mate != null ? (mate > 0 ? 100000 : -100000) : null);
+
       for (let i = 0; i < positions.length; i++) {
-        if (cancelled) return;
+        const hit = cached.get(positionKey(positions[i]));
+        if (hit) {
+          evalsArr[i] = toCp(hit.cp, hit.mate);
+          pvsArr[i] = hit.pv[0] ?? null;
+        }
+      }
+      setMoveEvals([...evalsArr]);
+      setMovePvs([...pvsArr]);
+
+      // Anything the cache didn't cover, search — writing each result back as it
+      // lands so an interrupted sweep still banks the work it completed.
+      const pending: { fen: string; eval: PositionEval }[] = [];
+      for (let i = 0; i < positions.length; i++) {
+        if (cancelled) break;
+        if (evalsArr[i] !== null) continue; // already served from cache
+
         const res = await engine.evaluate(positions[i], { depth: MOVE_DEPTH });
-        if (cancelled) return;
-        const cp = res
-          ? res.whiteCp ?? (res.mate != null ? (res.mate > 0 ? 100000 : -100000) : null)
-          : null;
-        setMoveEvals((prev) => {
-          const next = prev.length === positions.length ? [...prev] : new Array(positions.length).fill(null);
-          next[i] = cp;
-          return next;
-        });
+        if (cancelled) break;
+        const cp = res ? toCp(res.whiteCp, res.mate) : null;
+
+        evalsArr[i] = cp;
+        pvsArr[i] = res?.pv ?? null;
+        setMoveEvals([...evalsArr]);
         // Keep the engine's best line for this position too (drives the engine
         // lines panel). Same analysis pass — no extra searches.
-        setMovePvs((prev) => {
-          const next = prev.length === positions.length ? [...prev] : new Array(positions.length).fill(null);
-          next[i] = res?.pv ?? null;
-          return next;
-        });
+        setMovePvs([...pvsArr]);
+
+        if (res) {
+          pending.push({
+            fen: positions[i],
+            eval: {
+              cp: res.whiteCp,
+              mate: res.mate,
+              depth: res.depth,
+              pv: res.pv?.length ? [res.pv] : [],
+            },
+          });
+          // Batch the writes: one transaction per position would mean a disk
+          // write every few hundred ms for the whole sweep.
+          if (pending.length >= 20) {
+            void putEvals(pending.splice(0, pending.length));
+          }
+        }
       }
+      if (pending.length) void putEvals(pending);
       if (!cancelled) setAnalyzingMoves(false);
     })();
     return () => {
