@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { ActivityIndicator, Animated, Easing, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, ToastAndroid, useWindowDimensions, View } from 'react-native';
 import { Chess } from 'chess.js';
 import { ChessboardRef } from 'react-native-chessboard';
@@ -75,6 +84,19 @@ const ARROW_OPACITY = 0.55;
 // transition stops reading as instant — a flip is out + one frame + in.
 const FADE_IN_MS = 90;
 const FADE_OUT_MS = 60;
+// How long a backward step's slide takes. resetBoard() returns void rather than
+// a promise, so the pump times this out instead of awaiting it; it matches the
+// board's MOVE_SPRING settle time with a little headroom.
+const BOARD_SLIDE_MS = 170;
+// Press-and-hold auto-advance. The repeat has to clear more than the spring's
+// ~150ms settle: every step also re-renders the move list, re-runs the eval
+// bar's (JS-driven) animation and scrolls the list, and that work competes with
+// the animation on the JS thread. 250ms and 350ms both still ran into that;
+// 450ms leaves each move room to finish cleanly and makes it easy to release on
+// the position you want. The delay is keyboard-repeat behaviour: it keeps a
+// slightly long tap from firing twice.
+const HOLD_DELAY_MS = 350;
+const HOLD_REPEAT_MS = 450;
 
 // Move quality glyphs, Lichess-style. Derived from how much the mover's winning
 // chances dropped across the move — the same win-% model Lichess uses. Using
@@ -423,6 +445,9 @@ export type StudyBoardProps = {
   // True while the host's engine is still working through this game's positions.
   // Surfaced as a spinner beside the move list title.
   analyzing?: boolean;
+  // Whether to draw the engine's best-move arrow. Controlled by the host so the
+  // toggle can live in its settings menu rather than the board's toolbar.
+  showArrows?: boolean;
   // Let the viewer pick up pieces on the board. Selecting a piece shows the
   // move hints (dot = quiet move, ring = capture) that the patched board library
   // draws for free — so this is the single switch that lights them up here.
@@ -435,19 +460,27 @@ export type StudyBoardProps = {
   interactive?: boolean;
 };
 
-export default function StudyBoard({
-  moves,
-  initialFen,
-  whiteLabel = 'White',
-  blackLabel = 'Black',
-  pgnEditable = true,
-  onPgnLoad,
-  onGamesLoad,
-  moveEvals,
-  movePvs,
-  analyzing,
-  interactive = false,
-}: StudyBoardProps) {
+// Imperative actions the host's settings menu drives. Flip has to stay in here:
+// it isn't just a boolean, it sequences a fade-out, a remount and a fade-in.
+export type StudyBoardHandle = { flip: () => void; openEditor: () => void };
+
+const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyBoard(
+  {
+    moves,
+    initialFen,
+    whiteLabel = 'White',
+    blackLabel = 'Black',
+    pgnEditable = true,
+    onPgnLoad,
+    onGamesLoad,
+    moveEvals,
+    movePvs,
+    analyzing,
+    showArrows = true,
+    interactive = false,
+  },
+  ref,
+) {
   const boardRef = useRef<ChessboardRef>(null);
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
 
@@ -483,10 +516,15 @@ export default function StudyBoard({
   const boardOpacity = useRef(new Animated.Value(1)).current;
   // Set between "faded out for a flip" and "new board painted, fade it back in".
   const flipPendingRef = useRef(false);
-  const [showArrow, setShowArrow] = useState(true); // best-move arrow toggle
 
   // Mirror of index for reads inside async/imperative callbacks (avoids stale closure).
   const indexRef = useRef(0);
+  // Board pump state (see pumpBoard): which ply the BOARD is actually showing,
+  // whether an animation is in flight, and a stable handle to the latest pump so
+  // a finishing animation can drain taps that arrived while it ran.
+  const boardShownRef = useRef(0);
+  const boardBusyRef = useRef(false);
+  const pumpRef = useRef<() => void>(() => {});
 
   // ── PGN editor ───────────────────────────────────────────────────────────
   const [editorVisible, setEditorVisible] = useState(false);
@@ -600,6 +638,9 @@ export default function StudyBoard({
       if (newSize > 0 && newSize !== boardSizeRef.current && measuredRef.current) {
         setBoardFen(positions[indexRef.current]);
         setBoardKey((k) => k + 1);
+        // Remounting paints the current ply directly, so the pump is already
+        // up to date — telling it otherwise would make it re-animate.
+        boardShownRef.current = indexRef.current;
       }
       setSectionSize({ width, height });
       if (newSize > 0 && !measuredRef.current) {
@@ -633,37 +674,139 @@ export default function StudyBoard({
     setBoardFen(initialFen);
     setBoardKey((k) => k + 1);
     indexRef.current = 0;
+    boardShownRef.current = 0;
+    boardBusyRef.current = false; // abandon any in-flight step from the old game
     setIndex(0);
     setFlipped(false);
   }, [moves, initialFen]);
 
   // ── navigation ────────────────────────────────────────────────────────────
 
-  const doStepForward = useCallback(() => {
-    const cur = indexRef.current;
-    if (cur >= parsedMoves.length) return;
-    boardRef.current?.move(parsedMoves[cur]);
-    playMoveSound(wasCapture(positions[cur], positions[cur + 1]));
-    const next = cur + 1;
-    indexRef.current = next;
-    setIndex(next);
+  // The board is driven by a PUMP rather than directly by the buttons.
+  //
+  // `ref.move()` is async — the piece spring takes ~150ms — and `resetBoard()`
+  // mutates board state synchronously. Firing either while the previous one was
+  // still animating (which is exactly what spamming the step buttons did) left
+  // the library's internal state inconsistent: stuck check highlights, pieces
+  // that never arrived. So only ONE board operation is ever in flight.
+  //
+  // Taps still update `index` immediately, so the move list, eval bar and arrow
+  // stay responsive; the board catches up. If taps outrun the animation, the
+  // pump coalesces — it jumps straight to wherever you ended up instead of
+  // replaying every intervening ply.
+  const pumpBoard = useCallback(() => {
+    if (boardBusyRef.current) return;
+    const target = indexRef.current;
+    const shown = boardShownRef.current;
+    if (target === shown) return;
+    if (!boardRef.current) return;
+
+    boardBusyRef.current = true;
+    const done = () => {
+      boardBusyRef.current = false;
+      pumpRef.current(); // drain taps that landed during the animation
+    };
+
+    // Single step forward — animate the piece to its square.
+    if (target === shown + 1) {
+      boardShownRef.current = target;
+      playMoveSound(wasCapture(positions[shown], positions[target]));
+      Promise.resolve(boardRef.current.move(parsedMoves[shown])).then(done, done);
+      return;
+    }
+
+    // Single step back — snap to the previous FEN, sliding the undone piece home.
+    if (target === shown - 1) {
+      const undone = parsedMoves[shown - 1];
+      const prevMove = shown - 2 >= 0 ? parsedMoves[shown - 2] : null;
+      boardShownRef.current = target;
+      playMoveSound(wasCapture(positions[target], positions[shown]));
+      boardRef.current.resetBoard(positions[target], {
+        slide: { from: undone.to, to: undone.from },
+        lastMove: prevMove ? { from: prevMove.from, to: prevMove.to } : null,
+      });
+      // resetBoard returns void, so time the slide out rather than awaiting it.
+      setTimeout(done, BOARD_SLIDE_MS);
+      return;
+    }
+
+    // More than a ply away — a skip button, a move-list tap, or taps that
+    // outran the animation. Snap straight there; replaying each ply would take
+    // seconds and is not what "go to the end" should look like.
+    const last = target > 0 ? parsedMoves[target - 1] : null;
+    boardShownRef.current = target;
+    boardRef.current.resetBoard(positions[target], {
+      lastMove: last ? { from: last.from, to: last.to } : null,
+    });
+    setTimeout(done, 0);
   }, [parsedMoves, positions]);
 
-  const doStepBack = useCallback(() => {
-    const cur = indexRef.current;
-    if (cur <= 0) return;
-    // Snap to the previous FEN but animate the undone piece sliding back.
-    const undone = parsedMoves[cur - 1];
-    const prevMove = cur - 2 >= 0 ? parsedMoves[cur - 2] : null;
-    boardRef.current?.resetBoard(positions[cur - 1], {
-      slide: { from: undone.to, to: undone.from },
-      lastMove: prevMove ? { from: prevMove.from, to: prevMove.to } : null,
-    });
-    playMoveSound(wasCapture(positions[cur - 1], positions[cur]));
-    const next = cur - 1;
-    indexRef.current = next;
-    setIndex(next);
-  }, [parsedMoves, positions]);
+  useEffect(() => {
+    pumpRef.current = pumpBoard;
+  }, [pumpBoard]);
+
+  // The controls exist before the board is measured, so an early tap would move
+  // `index` while there was no board to drive. Once it mounts, let the pump
+  // catch up to wherever navigation already got to.
+  useEffect(() => {
+    if (measured) pumpRef.current();
+  }, [measured]);
+
+  // Any navigation just moves the target and kicks the pump.
+  const navigateTo = useCallback(
+    (target: number) => {
+      const clamped = Math.max(0, Math.min(parsedMoves.length, target));
+      if (clamped === indexRef.current) return;
+      indexRef.current = clamped;
+      setIndex(clamped);
+      pumpBoard();
+    },
+    [parsedMoves.length, pumpBoard],
+  );
+
+  // ── press-and-hold ────────────────────────────────────────────────────────
+  // Stepping runs on press-IN (not press-out) so the first move lands the
+  // instant you touch down, and holding simply keeps that going. Doing the
+  // single step on onPress instead would fire an extra move when you released
+  // after a hold.
+  const holdDelayRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const holdRepeatRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const stopHold = useCallback(() => {
+    if (holdDelayRef.current) {
+      clearTimeout(holdDelayRef.current);
+      holdDelayRef.current = null;
+    }
+    if (holdRepeatRef.current) {
+      clearInterval(holdRepeatRef.current);
+      holdRepeatRef.current = null;
+    }
+  }, []);
+
+  const startHold = useCallback(
+    (dir: 1 | -1) => {
+      stopHold();
+      navigateTo(indexRef.current + dir); // immediate first step
+      holdDelayRef.current = setTimeout(() => {
+        holdRepeatRef.current = setInterval(() => {
+          const next = indexRef.current + dir;
+          // Stop at the ends rather than ticking uselessly against the clamp.
+          if (next < 0 || next > parsedMoves.length) {
+            stopHold();
+            return;
+          }
+          navigateTo(next);
+        }, HOLD_REPEAT_MS);
+      }, HOLD_DELAY_MS);
+    },
+    [navigateTo, parsedMoves.length, stopHold],
+  );
+
+  // A hold survives unmount / game change otherwise.
+  useEffect(() => stopHold, [stopHold]);
+  useEffect(() => {
+    stopHold();
+  }, [moves, initialFen, stopHold]);
 
   // ── flip ──────────────────────────────────────────────────────────────────
 
@@ -691,9 +834,11 @@ export default function StudyBoard({
       flipPendingRef.current = true;
       setBoardFen(positions[indexRef.current]);
       setBoardKey((k) => k + 1);
+      boardShownRef.current = indexRef.current; // remount paints the current ply
       setFlipped((f) => !f);
     });
   }, [positions, boardOpacity]);
+
 
   // Fade back in only after the remounted board has committed — the flash came
   // from fading in before React had rendered the flipped board. One frame is
@@ -712,20 +857,6 @@ export default function StudyBoard({
     });
     return () => cancelAnimationFrame(raf);
   }, [boardKey, boardOpacity]);
-
-  // Jump straight to any position (tapping a move in the list). Unlike step
-  // fwd/back there's no slide to animate across a gap, so remount at that FEN.
-  const goToIndex = useCallback(
-    (target: number) => {
-      const clamped = Math.max(0, Math.min(parsedMoves.length, target));
-      if (clamped === indexRef.current) return;
-      setBoardFen(positions[clamped]);
-      setBoardKey((k) => k + 1);
-      indexRef.current = clamped;
-      setIndex(clamped);
-    },
-    [parsedMoves.length, positions],
-  );
 
   // ── PGN editor actions ───────────────────────────────────────────────────
 
@@ -780,11 +911,17 @@ export default function StudyBoard({
   // Prefill the editor with whatever game is on the board (view-only contexts)
   // or a blank textarea (Reader/Study, so opening it doesn't imply "here's
   // what's set").
-  function openEditor() {
+  // useCallback so the imperative handle below keeps a stable identity.
+  const openEditor = useCallback(() => {
     setDraftText(pgnEditable ? '' : movesToPgn(parsedMoves, initialFen, whiteLabel, blackLabel));
     setDraftError(null);
     setEditorVisible(true);
-  }
+  }, [pgnEditable, parsedMoves, initialFen, whiteLabel, blackLabel]);
+
+  // Actions the host drives from the header. Declared here, below openEditor,
+  // because the dependency array is evaluated at this call site — referencing a
+  // `const` declared further down would hit the temporal dead zone.
+  useImperativeHandle(ref, () => ({ flip: handleFlip, openEditor }), [handleFlip, openEditor]);
 
   async function handlePickFile() {
     try {
@@ -979,7 +1116,7 @@ export default function StudyBoard({
                 {/* Always mounted — it owns its own fade in/out, so unmounting
                     it here would cut the exit animation off. */}
                 <BestMoveArrow
-                  uci={showArrow ? bestMove : undefined}
+                  uci={showArrows ? bestMove : undefined}
                   boardSize={boardSize}
                   flipped={flipped}
                 />
@@ -1028,21 +1165,51 @@ export default function StudyBoard({
           analyzing={!!analyzing}
           scrollRef={moveScrollRef}
           chipYs={chipYs}
-          onSelectMove={(moveIndex) => goToIndex(moveIndex + 1)}
+          onSelectMove={(moveIndex) => navigateTo(moveIndex + 1)}
         />
       )}
 
-      {/* Playback + Flip + PGN editor entry — a toolbar at the BOTTOM. */}
+      {/* The "playback board" — the step controls at the BOTTOM. Flip and the
+          arrow toggle live in the host's settings menu; loading a PGN is in its
+          header. */}
       <View style={styles.controls}>
-        <CtrlBtn icon="chevron-back" disabled={atStart} onPress={doStepBack} />
-        <CtrlBtn icon="chevron-forward" disabled={atEnd} onPress={doStepForward} />
-        <CtrlBtn icon="swap-vertical-outline" onPress={handleFlip} />
-        <CtrlBtn icon="bulb-outline" active={showArrow} onPress={() => setShowArrow((v) => !v)} />
-        <CtrlBtn icon="search" onPress={openEditor} />
+        {/* One media-transport family: |◀ ◀ ▶ ▶| — the outlined chevrons sat
+            oddly next to the solid skip glyphs. Single solid triangle = one
+            move; the barred ones jump to the ends. */}
+        <CtrlBtn
+          icon="play-skip-back"
+          size={22}
+          disabled={atStart}
+          onPress={() => navigateTo(0)}
+        />
+        {/* Hold to keep stepping. The step itself fires on press-in, so there's
+            no extra move when you let go after a hold. */}
+        <CtrlBtn
+          icon="caret-back"
+          size={26}
+          disabled={atStart}
+          onPressIn={() => startHold(-1)}
+          onPressOut={stopHold}
+        />
+        <CtrlBtn
+          icon="caret-forward"
+          size={26}
+          disabled={atEnd}
+          onPressIn={() => startHold(1)}
+          onPressOut={stopHold}
+        />
+        <CtrlBtn
+          icon="play-skip-forward"
+          size={22}
+          disabled={atEnd}
+          onPress={() => navigateTo(parsedMoves.length)}
+        />
       </View>
     </View>
   );
-}
+});
+
+export default StudyBoard;
 
 // ── MoveList ───────────────────────────────────────────────────────────────
 // A wrapping, scrollable run of numbered SAN moves. The current move is
@@ -1124,14 +1291,20 @@ function MoveList({
 function CtrlBtn({
   icon,
   disabled,
-  active,
+  // Sizes are set per-glyph: the barred skip icons carry more ink than a bare
+  // triangle, so they're drawn smaller to look the same weight.
+  size = 26,
   onPress,
+  onPressIn,
+  onPressOut,
 }: {
   icon: React.ComponentProps<typeof Ionicons>['name'];
   disabled?: boolean;
-  // Toggle buttons (e.g. the best-move arrow) tint accent when on.
-  active?: boolean;
+  size?: number;
   onPress?: () => void;
+  // The step buttons act on press-in and repeat while held (see startHold).
+  onPressIn?: () => void;
+  onPressOut?: () => void;
 }) {
   return (
     <Pressable
@@ -1142,8 +1315,10 @@ function CtrlBtn({
       ]}
       disabled={disabled}
       onPress={onPress}
+      onPressIn={onPressIn}
+      onPressOut={onPressOut}
     >
-      <Ionicons name={icon} size={30} color={disabled ? C.border : active ? C.accent : C.text} />
+      <Ionicons name={icon} size={size} color={disabled ? C.border : C.text} />
     </Pressable>
   );
 }
@@ -1308,18 +1483,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-around',
-    paddingVertical: 12,
+    paddingVertical: 5,
     paddingHorizontal: 8,
     backgroundColor: C.card,
     borderTopWidth: 1,
     borderTopColor: C.border,
   },
+  // 44 is the smallest comfortable touch target, so the bar shrinks by cutting
+  // the surrounding padding rather than going below it.
   ctrlBtn: {
-    width: 56,
-    height: 56,
+    width: 44,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 28,
+    borderRadius: 22,
   },
   ctrlBtnPressed: { backgroundColor: C.border },
   ctrlBtnDisabled: { opacity: 0.3 },
