@@ -2,7 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import StudyBoard, { type StudyBoardHandle } from '@/components/chess/StudyBoard';
+import StudyBoard, {
+  type BoardLine,
+  type StudyBoardHandle,
+} from '@/components/chess/StudyBoard';
 import { GamesList, type GameRow } from '@/study/GamesList';
 import { useStockfish } from '@/engine/useStockfish';
 import { Chess } from 'chess.js';
@@ -98,7 +101,7 @@ export default function Reader() {
 
   // The ply StudyBoard is displaying, and the MultiPV lines for it.
   const [boardIndex, setBoardIndex] = useState(0);
-  const [boardLines, setBoardLines] = useState<string[][]>([]);
+  const [boardLines, setBoardLines] = useState<BoardLine[]>([]);
 
   // Restore the saved line count. Degrades silently on a client without
   // expo-sqlite — getSetting returns null and the default stands.
@@ -462,7 +465,13 @@ export default function Reader() {
         .evaluate(fen, { depth: MOVE_DEPTH, multipv: bestLines })
         .then((res) => {
           if (cancelled || !res) return;
-          setBoardLines(res.lines.map((l) => l.pv).filter((pv) => pv.length > 0));
+          // Keep each line's score, not just its moves — the panel shows one
+          // eval per line, colour-matched to that line's arrow.
+          setBoardLines(
+            res.lines
+              .filter((l) => l.pv.length > 0)
+              .map((l) => ({ pv: l.pv, whiteCp: l.whiteCp, mate: l.mate })),
+          );
         })
         .catch(() => {
           /* a failed search just leaves the previous arrows up */
