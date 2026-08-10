@@ -163,6 +163,38 @@ export function useStockfish() {
     );
   }, []);
 
+  // UCI options currently applied on the engine, so an unchanged value costs
+  // nothing to "re-apply".
+  const optionsRef = useRef<Record<string, string | number>>({});
+
+  // Send a setoption immediately. ONLY safe when the engine is idle, i.e. from
+  // inside the eval chain — a setoption arriving mid-search is undefined
+  // behaviour in UCI and, on this wasm build, has previously been the shape of
+  // bug that traps with "memory access out of bounds".
+  const applyOption = useCallback(
+    (name: string, value: string | number) => {
+      if (optionsRef.current[name] === value) return;
+      optionsRef.current[name] = value;
+      send(`setoption name ${name} value ${value}`);
+    },
+    [send],
+  );
+
+  // Public setoption: queued on the same chain as searches, so it can never
+  // land between a `position` and its `go`.
+  const setOption = useCallback(
+    (name: string, value: string | number): Promise<void> => {
+      const run = () => {
+        applyOption(name, value);
+        return Promise.resolve();
+      };
+      const p = evalChainRef.current.then(run, run);
+      evalChainRef.current = p.catch(() => undefined);
+      return p;
+    },
+    [applyOption],
+  );
+
   // Set the engine up ONCE: copy the loader JS + its wasm out of the bundled
   // assets into a single cache folder — under the exact names the loader derives
   // for its sibling wasm — then write an index.html that loads the engine from a
@@ -354,5 +386,16 @@ export function useStockfish() {
       />
     ) : null;
 
-  return { EngineView, available, ready, status, errorMsg, analysis, analyze, evaluate, stop };
+  return {
+    EngineView,
+    available,
+    ready,
+    status,
+    errorMsg,
+    analysis,
+    analyze,
+    evaluate,
+    setOption,
+    stop,
+  };
 }
