@@ -68,9 +68,11 @@ const EVAL_TICKS = [12.5, 25, 37.5, 50, 62.5, 75, 87.5];
 // to centre it on its mark — the styles alone aren't enough to compute that.
 const EVAL_TICK_H = 2;
 const EVAL_TICK_MID_H = 3;
-// PlayerRow rendered height (36px avatar + 10px vertical padding each side) —
-// subtracted from the measured section height so the board fits between the rows.
-const PLAYER_ROW_HEIGHT = 56;
+// PlayerRow rendered height (26px avatar + 10px vertical padding each side) —
+// subtracted from the measured section height so the board fits between the
+// rows. Must track the avatar size below, or the board is sized against a row
+// height that no longer exists.
+const PLAYER_ROW_HEIGHT = 46;
 // Panels stacked below the board. Kept compact so the board still dominates.
 // Includes the header strip, so it grows with that header's padding rather than
 // eating into the scrollable move rows.
@@ -439,7 +441,7 @@ function PlayerRow({ label, color }: { label: string; color: Color }) {
   return (
     <View style={styles.playerRow}>
       <View style={[styles.playerAvatar, isWhite ? styles.avatarWhite : styles.avatarBlack]}>
-        <Ionicons name="person" size={20} color={isWhite ? '#1C1C1E' : '#F2F2F7'} />
+        <Ionicons name="person" size={15} color={isWhite ? '#1C1C1E' : '#F2F2F7'} />
       </View>
       <Text style={styles.playerName} numberOfLines={1}>{label}</Text>
     </View>
@@ -1427,16 +1429,16 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   playerAvatar: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
   avatarWhite: { backgroundColor: '#F2F2F7', borderColor: '#8E8E93' },
   avatarBlack: { backgroundColor: '#1C1C1E', borderColor: '#8E8E93' },
-  playerName: { fontFamily: F.bold, fontSize: 16, color: C.text, flexShrink: 1 },
+  playerName: { fontFamily: F.bold, fontSize: 15, color: C.text, flexShrink: 1 },
 
   boardSection: {
     flex: 1,
