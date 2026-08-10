@@ -477,13 +477,17 @@ export default function Reader() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [positions, boardVisible, engine.ready, cacheLoadedFor]);
 
-  // ── live multi-line search for the position on the board ─────────────────
-  // Only runs when more than one line is asked for: at 1 line the per-move
-  // sweep already supplies the best move, so this would be duplicate work.
-  // MultiPV is deliberately NOT applied to the sweep or the games scan — three
-  // lines per position would make whole-game analysis substantially slower.
+  // ── live search for the position on the board ────────────────────────────
+  // Runs at EVERY line count, including 1. The per-move sweep does cover every
+  // position eventually, but it works front-to-back from move 1 — so sitting on
+  // move 20 of an unanalysed game meant no arrow until the sweep crawled there,
+  // while 2-3 lines looked instant purely because this search targets the
+  // position you are actually looking at.
+  //
+  // MultiPV is still NOT applied to the sweep or the games scan: three lines
+  // per position would make whole-game analysis substantially slower.
   useEffect(() => {
-    if (!boardVisible || !engine.ready || bestLines <= 1) {
+    if (!boardVisible || !engine.ready) {
       setBoardLines([]);
       return;
     }
