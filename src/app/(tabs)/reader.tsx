@@ -19,9 +19,11 @@ import { type StoredEval } from '@/study/analysisCache';
 import {
   getEval,
   getEvals,
+  getSetting,
   positionKey,
   putEval,
   putEvals,
+  setSetting,
   type PositionEval,
 } from '@/study/db';
 import { C, F } from '@/theme';
@@ -33,6 +35,13 @@ const SCAN_DEPTH = 12;
 // Per-move analysis of the OPEN game (drives the eval bar): every position is
 // evaluated. Slightly shallower so a full game fills the bar reasonably fast.
 const MOVE_DEPTH = 12;
+
+// Persisted settings keys.
+const SETTING_BEST_LINES = 'study.bestLines';
+
+// Stepping through moves shouldn't queue a live search per ply — wait until the
+// board settles before spending the engine on the position you landed on.
+const LIVE_SEARCH_DEBOUNCE_MS = 350;
 
 // Pastel green for the "load a game" button — the one action that adds content,
 // so it gets its own colour rather than the muted grey the gear uses. Distinct
@@ -66,7 +75,31 @@ export default function Reader() {
   // Board settings, reachable from the gear in the header.
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [showArrows, setShowArrows] = useState(true);
+  const [bestLines, setBestLines] = useState(1); // MultiPV for the live search
   const boardRef = useRef<StudyBoardHandle>(null);
+
+  // The ply StudyBoard is displaying, and the MultiPV lines for it.
+  const [boardIndex, setBoardIndex] = useState(0);
+  const [boardLines, setBoardLines] = useState<string[][]>([]);
+
+  // Restore the saved line count. Degrades silently on a client without
+  // expo-sqlite — getSetting returns null and the default stands.
+  useEffect(() => {
+    let cancelled = false;
+    getSetting(SETTING_BEST_LINES).then((v) => {
+      const n = Number(v);
+      if (!cancelled && n >= 1 && n <= 3) setBestLines(n);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const changeBestLines = useCallback((n: number) => {
+    setBestLines(n);
+    setBoardLines([]); // drop stale extra arrows immediately
+    void setSetting(SETTING_BEST_LINES, String(n));
+  }, []);
 
   // The sheet stays open so orientation can be toggled repeatedly (and other
   // settings changed) without reopening it — the board sits above the sheet, so
@@ -316,6 +349,40 @@ export default function Reader() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [positions, boardVisible, engine.ready]);
 
+  // ── live multi-line search for the position on the board ─────────────────
+  // Only runs when more than one line is asked for: at 1 line the per-move
+  // sweep already supplies the best move, so this would be duplicate work.
+  // MultiPV is deliberately NOT applied to the sweep or the games scan — three
+  // lines per position would make whole-game analysis substantially slower.
+  useEffect(() => {
+    if (!boardVisible || !engine.ready || bestLines <= 1) {
+      setBoardLines([]);
+      return;
+    }
+    const fen = positions[boardIndex];
+    if (!fen) {
+      setBoardLines([]);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      engine
+        .evaluate(fen, { depth: MOVE_DEPTH, multipv: bestLines })
+        .then((res) => {
+          if (cancelled || !res) return;
+          setBoardLines(res.lines.map((l) => l.pv).filter((pv) => pv.length > 0));
+        })
+        .catch(() => {
+          /* a failed search just leaves the previous arrows up */
+        });
+    }, LIVE_SEARCH_DEBOUNCE_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [positions, boardIndex, bestLines, boardVisible, engine.ready]);
+
   const gameRows = useMemo<GameRow[]>(
     () => games.map((g) => ({ id: g.id, headers: g.headers, eval: evals[g.id] ?? null })),
     [games, evals],
@@ -372,6 +439,8 @@ export default function Reader() {
             moveEvals={moveEvals}
             movePvs={movePvs}
             analyzing={analyzingMoves}
+            boardLines={boardLines}
+            onIndexChange={setBoardIndex}
           />
         </View>
 
@@ -410,7 +479,7 @@ export default function Reader() {
                 <Text style={s.settingLabel}>Flip board</Text>
               </Pressable>
 
-              <View style={[s.settingRow, s.settingRowLast]}>
+              <View style={s.settingRow}>
                 <Ionicons name="arrow-forward-outline" size={20} color={C.text} />
                 <Text style={s.settingLabel}>Show move arrows</Text>
                 <Switch
@@ -420,6 +489,28 @@ export default function Reader() {
                   thumbColor="#F2F2F7"
                   ios_backgroundColor={C.border}
                 />
+              </View>
+
+              {/* Segmented rather than a slider: a slider would mean pulling in
+                  @react-native-community/slider, a native module and therefore
+                  another rebuild, to pick between three discrete values. */}
+              <View style={[s.settingRow, s.settingRowLast, !showArrows && s.settingRowOff]}>
+                <Ionicons name="git-branch-outline" size={20} color={C.text} />
+                <Text style={s.settingLabel}>Best lines</Text>
+                <View style={s.segmented}>
+                  {[1, 2, 3].map((n) => (
+                    <Pressable
+                      key={n}
+                      disabled={!showArrows}
+                      onPress={() => changeBestLines(n)}
+                      style={[s.segment, bestLines === n && s.segmentActive]}
+                    >
+                      <Text style={[s.segmentText, bestLines === n && s.segmentTextActive]}>
+                        {n}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
               </View>
             </View>
           </View>
@@ -527,6 +618,17 @@ const s = StyleSheet.create({
   },
   settingRowPressed: { backgroundColor: C.card },
   settingRowLast: { borderBottomWidth: 0 },
+  settingRowOff: { opacity: 0.4 }, // arrows switched off — line count is moot
+  segmented: {
+    flexDirection: 'row',
+    borderRadius: 8,
+    backgroundColor: C.card,
+    overflow: 'hidden',
+  },
+  segment: { paddingHorizontal: 14, paddingVertical: 6 },
+  segmentActive: { backgroundColor: C.accent },
+  segmentText: { fontFamily: F.bold, fontSize: 14, color: C.subtext },
+  segmentTextActive: { color: '#1C1C1E' },
   // flex:1 pushes the Switch to the far edge and lets long labels wrap.
   settingLabel: { flex: 1, fontFamily: F.semiBold, fontSize: 15, color: C.text },
 });

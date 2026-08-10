@@ -82,6 +82,10 @@ const MOVE_LIST_HEIGHT = 101;
 // the pieces underneath stay readable through it.
 const ARROW_COLOR = '#15803D';
 const ARROW_OPACITY = 0.55;
+// Alternative lines share the best move's colour but step down in weight, so
+// three arrows read as a ranking rather than three equal suggestions.
+const ARROW_RANK_ALPHA = [1, 0.62, 0.45];
+const ARROW_RANK_SCALE = [1, 0.82, 0.68];
 // Quick cross-fade, shared by the best-move arrow and the board flip so both
 // transitions feel like the same gesture. Out is shorter than in: the old state
 // clears fast, the new one settles in. Kept well under the ~150ms where a
@@ -253,10 +257,14 @@ function BestMoveArrow({
   uci,
   boardSize,
   flipped,
+  rank = 0,
 }: {
   uci?: string;
   boardSize: number;
   flipped: boolean;
+  // 0 = the engine's best move. Lower-ranked alternatives are drawn fainter and
+  // thinner so the recommendation still reads as the recommendation.
+  rank?: number;
 }) {
   const target = uci && uci.length >= 4 ? `${uci}|${flipped ? 1 : 0}` : undefined;
   const [shown, setShown] = useState<string | undefined>(undefined);
@@ -329,8 +337,9 @@ function BestMoveArrow({
   const py = ux;
   // Never let the head eat the whole arrow on a one-square move.
   const headLen = Math.min(s * 0.42, len * 0.55);
-  const headW = s * 0.3; // half-width at the barbs
-  const shaftW = s * 0.07; // half-width of the shaft
+  const scale = ARROW_RANK_SCALE[Math.min(rank, ARROW_RANK_SCALE.length - 1)];
+  const headW = s * 0.3 * scale; // half-width at the barbs
+  const shaftW = s * 0.07 * scale; // half-width of the shaft
   const baseX = to.x - ux * headLen; // where the head meets the shaft
   const baseY = to.y - uy * headLen;
 
@@ -357,7 +366,11 @@ function BestMoveArrow({
   return (
     <Animated.View style={[StyleSheet.absoluteFill, { opacity }]} pointerEvents="none">
       <Canvas style={{ width: boardSize, height: boardSize }}>
-        <Path path={arrow} color={ARROW_COLOR} opacity={ARROW_OPACITY} />
+        <Path
+          path={arrow}
+          color={ARROW_COLOR}
+          opacity={ARROW_OPACITY * ARROW_RANK_ALPHA[Math.min(rank, ARROW_RANK_ALPHA.length - 1)]}
+        />
       </Canvas>
     </Animated.View>
   );
@@ -455,9 +468,17 @@ export type StudyBoardProps = {
   // True while the host's engine is still working through this game's positions.
   // Surfaced as a spinner beside the move list title.
   analyzing?: boolean;
-  // Whether to draw the engine's best-move arrow. Controlled by the host so the
-  // toggle can live in its settings menu rather than the board's toolbar.
+  // Whether to draw the engine's best-move arrow(s). Controlled by the host so
+  // the toggle can live in its settings menu rather than the board's toolbar.
   showArrows?: boolean;
+  // Candidate lines (UCI) for the position CURRENTLY on the board, best first —
+  // the host's live MultiPV search. One arrow is drawn per line. When empty the
+  // board falls back to the single best move from movePvs, so arrows still
+  // appear while that search is in flight.
+  boardLines?: string[][];
+  // Fires whenever the displayed ply changes, so the host knows which position
+  // to run that live search against.
+  onIndexChange?: (index: number) => void;
   // Let the viewer pick up pieces on the board. Selecting a piece shows the
   // move hints (dot = quiet move, ring = capture) that the patched board library
   // draws for free — so this is the single switch that lights them up here.
@@ -487,6 +508,8 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
     movePvs,
     analyzing,
     showArrows = true,
+    boardLines,
+    onIndexChange,
     interactive = false,
   },
   ref,
@@ -623,13 +646,16 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
 
   // The engine's best line for the position on the board, as a numbered SAN
   // string (empty while unanalyzed or at a terminal position).
-  const pvLine = useMemo(() => {
-    const pv = movePvs?.[index];
-    if (!pv || pv.length === 0) return '';
+  // One SAN string per candidate line. Prefers the host's live MultiPV result,
+  // falling back to the sweep's single line so something is shown while that
+  // search runs. Kept in step with the arrows, which resolve the same way.
+  const pvLines = useMemo(() => {
     const fen = positions[index];
-    if (!fen) return '';
-    return pvToSanLine(fen, pv);
-  }, [movePvs, index, positions]);
+    if (!fen) return [];
+    const live = (boardLines ?? []).filter((pv) => pv.length > 0);
+    const source = live.length > 0 ? live : movePvs?.[index]?.length ? [movePvs[index]!] : [];
+    return source.map((pv) => pvToSanLine(fen, pv));
+  }, [boardLines, movePvs, index, positions]);
 
   // Whenever a layout pass would actually change boardSize, force a fresh mount
   // at the current position so the library's shared piece positions don't drift.
@@ -664,6 +690,11 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
   // ── sync ─────────────────────────────────────────────────────────────────
 
   useEffect(() => { indexRef.current = index; }, [index]);
+
+  // Let the host follow the displayed ply (it runs the live MultiPV search).
+  useEffect(() => {
+    onIndexChange?.(index);
+  }, [index, onIndexChange]);
 
   // Keep the active move visible as you navigate. index N highlights move N-1
   // (the move just played); index 0 (start) scrolls to the top.
@@ -1030,8 +1061,16 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
   // the precomputed per-move array. null → neutral 50/50 (not analyzed yet).
   const evalCp = moveEvals?.[index] ?? null;
 
-  // Engine's best move for the current position (drives the board arrow).
-  const bestMove = movePvs?.[index]?.[0];
+  // Arrows for the current position. Prefer the host's live MultiPV lines; fall
+  // back to the sweep's single best move so an arrow shows while that search is
+  // still running (or when only one line is requested).
+  const arrowMoves = useMemo(() => {
+    if (!showArrows) return [];
+    const live = (boardLines ?? []).map((l) => l[0]).filter(Boolean);
+    if (live.length > 0) return live;
+    const single = movePvs?.[index]?.[0];
+    return single ? [single] : [];
+  }, [showArrows, boardLines, movePvs, index]);
 
   // The move that produced the position on the board, and its quality mark —
   // index N means move N-1 was just played. Null at the start, or while that
@@ -1123,13 +1162,20 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
                   flipped={flipped}
                   gestureEnabled={interactive}
                 />
-                {/* Always mounted — it owns its own fade in/out, so unmounting
-                    it here would cut the exit animation off. */}
-                <BestMoveArrow
-                  uci={showArrows ? bestMove : undefined}
-                  boardSize={boardSize}
-                  flipped={flipped}
-                />
+                {/* One arrow per candidate line, each kept mounted so it owns
+                    its own fade in/out — unmounting would cut the exit
+                    animation off. Fixed slots (not arrowMoves.map) for the same
+                    reason: a shrinking list must fade its extra arrows out
+                    rather than have them vanish. */}
+                {[0, 1, 2].map((rank) => (
+                  <BestMoveArrow
+                    key={rank}
+                    rank={rank}
+                    uci={arrowMoves[rank]}
+                    boardSize={boardSize}
+                    flipped={flipped}
+                  />
+                ))}
                 {/* Quality mark for the move that produced this position. */}
                 {playedGlyph && playedMove ? (
                   <MoveGlyphBadge
@@ -1158,11 +1204,24 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
           whenever a position is loaded — including a bare FEN import, which has
           no moves but is exactly the case you want analyzed. */}
       {movePvs !== undefined && (parsedMoves.length > 0 || !!initialFen) && (
-        <View style={styles.engineLine}>
-          <Text style={styles.engineEval}>{formatEval(evalCp)}</Text>
-          <Text style={styles.enginePv} numberOfLines={1}>
-            {pvLine || (evalCp == null && !atEnd ? 'Analyzing…' : '')}
-          </Text>
+        <View style={styles.engineLines}>
+          {(pvLines.length > 0 ? pvLines : ['']).map((line, i) => (
+            <View key={i} style={styles.engineLine}>
+              {/* The eval belongs to the best line; alternatives are indented
+                  under it rather than repeating a score they don't have. */}
+              {i === 0 ? (
+                <Text style={styles.engineEval}>{formatEval(evalCp)}</Text>
+              ) : (
+                <View style={styles.engineEvalSpacer} />
+              )}
+              <Text
+                style={[styles.enginePv, i > 0 && styles.enginePvAlt]}
+                numberOfLines={1}
+              >
+                {line || (i === 0 && evalCp == null && !atEnd ? 'Analyzing…' : '')}
+              </Text>
+            </View>
+          ))}
         </View>
       )}
 
@@ -1469,15 +1528,20 @@ const styles = StyleSheet.create({
   moveSanActive: { color: C.text },
 
   // ── engine lines panel ──────────────────────────────────────────────────────
+  // The border/background sit on the container so extra lines don't each draw
+  // their own divider.
+  engineLines: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    backgroundColor: C.bg,
+    borderTopWidth: 1,
+    borderTopColor: C.border,
+  },
   engineLine: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    backgroundColor: C.bg,
-    borderTopWidth: 1,
-    borderTopColor: C.border,
+    paddingVertical: 2,
   },
   engineEval: {
     fontFamily: F.bold,
@@ -1490,6 +1554,10 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   enginePv: { flex: 1, fontFamily: F.semiBold, fontSize: 13, color: C.subtext },
+  // Alternatives are dimmer, mirroring the arrows' ranking on the board.
+  enginePvAlt: { color: C.placeholder, fontSize: 12 },
+  // Keeps alternative lines aligned under the best line's text, not its score.
+  engineEvalSpacer: { width: 34 },
 
   controls: {
     flexDirection: 'row',
