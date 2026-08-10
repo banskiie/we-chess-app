@@ -118,7 +118,9 @@ export function GamesList({
   return (
     <View style={s.container}>
       <View style={s.header}>
-        <Text style={s.headerCount}>{games.length} games</Text>
+        <Text style={s.headerCount}>
+          {games.length} {games.length === 1 ? 'game' : 'games'}
+        </Text>
         <View style={s.scanStatus}>
           {engineStatus !== 'ready' ? (
             <>
@@ -155,6 +157,17 @@ export function GamesList({
         data={games}
         renderItem={renderItem}
         keyExtractor={(g, i) => `${g.id}:${i}`}
+        // The tab is reachable before anything is loaded, so say what to do
+        // rather than showing an empty pane.
+        ListEmptyComponent={
+          <View style={s.empty}>
+            <Ionicons name="document-outline" size={28} color={C.placeholder} />
+            <Text style={s.emptyText}>No games loaded</Text>
+            <Text style={s.emptyHint}>
+              Open a PGN from the Board tab to list its games here.
+            </Text>
+          </View>
+        }
         getItemLayout={(_, index) => ({ length: ROW_H, offset: ROW_H * index, index })}
         initialNumToRender={16}
         windowSize={11}
@@ -177,6 +190,14 @@ const s = StyleSheet.create({
     backgroundColor: C.card,
   },
   headerCount: { fontFamily: F.bold, fontSize: 14, color: C.text },
+  empty: { alignItems: 'center', paddingTop: 56, paddingHorizontal: 32, gap: 8 },
+  emptyText: { fontFamily: F.semiBold, fontSize: 15, color: C.subtext },
+  emptyHint: {
+    fontFamily: F.regular,
+    fontSize: 13,
+    color: C.placeholder,
+    textAlign: 'center',
+  },
   scanStatus: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   scanText: { fontFamily: F.semiBold, fontSize: 12, color: C.subtext },
 

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import StudyBoard from '@/components/chess/StudyBoard';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import StudyBoard, { type StudyBoardHandle } from '@/components/chess/StudyBoard';
 import { GamesList, type GameRow } from '@/study/GamesList';
 import { useStockfish } from '@/engine/useStockfish';
 import { Chess } from 'chess.js';
@@ -25,6 +26,12 @@ const SCAN_DEPTH = 12;
 // evaluated. Slightly shallower so a full game fills the bar reasonably fast.
 const MOVE_DEPTH = 12;
 
+// Pastel green for the "load a game" button — the one action that adds content,
+// so it gets its own colour rather than the muted grey the gear uses. Distinct
+// from the orange accent (selection) and the red/orange/yellow move glyphs.
+const ADD_GREEN = '#8FD9A8';
+const ADD_GREEN_PRESSED = '#7AC594';
+
 // Stable empty array for the no-game case. StudyBoard remounts the board when
 // its `moves` prop changes IDENTITY, so passing a fresh `[]` on every render
 // would remount (and visibly flash) the board each time this screen re-renders —
@@ -47,6 +54,26 @@ export default function Reader() {
   const [moveEvals, setMoveEvals] = useState<(number | null)[]>([]); // open game, per position
   const [movePvs, setMovePvs] = useState<(string[] | null)[]>([]); // open game best line per position
   const [analyzingMoves, setAnalyzingMoves] = useState(false); // per-move loop in flight
+
+  // Board settings, reachable from the gear in the header.
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [showArrows, setShowArrows] = useState(true);
+  const boardRef = useRef<StudyBoardHandle>(null);
+
+  // The sheet stays open so orientation can be toggled repeatedly (and other
+  // settings changed) without reopening it — the board sits above the sheet, so
+  // the flip is still visible behind the backdrop.
+  const handleFlipBoard = useCallback(() => {
+    boardRef.current?.flip();
+  }, []);
+
+  // The editor lives INSIDE StudyBoard, which is display:none on the Games tab —
+  // opening it from there would set the state but show nothing. Switch to the
+  // board first so the editor is actually on screen.
+  const handleOpenEditor = useCallback(() => {
+    setTab('board');
+    boardRef.current?.openEditor();
+  }, []);
 
   // One on-device engine, shared by the board (live eval) and the games scan.
   const engine = useStockfish();
@@ -88,8 +115,9 @@ export default function Reader() {
     return fens;
   }, [current]);
 
-  const showTabs = games.length > 1;
-  const boardVisible = tab === 'board' || !showTabs;
+  // The Board/Games tabs are always shown, even for a single game or none at
+  // all, so the reader's shape doesn't change under you as files are loaded.
+  const boardVisible = tab === 'board';
 
   // ── loading ────────────────────────────────────────────────────────────────
 
@@ -130,7 +158,9 @@ export default function Reader() {
   // the Games tab is open, so it never competes with the open game's per-move
   // analysis (below) for the single shared engine. One search at a time.
   useEffect(() => {
-    if (tab !== 'games' || !engine.ready || games.length <= 1) {
+    // Runs for a single game too now that the Games tab is always reachable —
+    // otherwise a one-game file would sit there showing a permanent "–".
+    if (tab !== 'games' || !engine.ready || games.length === 0) {
       setScanIndex(-1);
       return;
     }
@@ -243,20 +273,34 @@ export default function Reader() {
           {engine.EngineView}
         </View>
 
-        {showTabs && (
-          <View style={s.tabbar}>
-            <TabBtn label="Board" active={tab === 'board'} onPress={() => setTab('board')} />
-            <TabBtn
-              label={`Games (${games.length})`}
-              active={tab === 'games'}
-              onPress={() => setTab('games')}
-            />
-          </View>
-        )}
+        <View style={s.tabbar}>
+          <Pressable
+            style={({ pressed }) => [s.iconBtn, s.addBtn, pressed && s.addBtnPressed]}
+            onPress={handleOpenEditor}
+            accessibilityLabel="Load a PGN or FEN"
+          >
+            <Ionicons name="add-circle-outline" size={19} color="#1C1C1E" />
+          </Pressable>
+          <TabBtn label="Board" active={tab === 'board'} onPress={() => setTab('board')} />
+          <TabBtn
+            label={`Games (${games.length})`}
+            active={tab === 'games'}
+            onPress={() => setTab('games')}
+          />
+          <Pressable
+            style={({ pressed }) => [s.iconBtn, pressed && s.iconBtnPressed]}
+            onPress={() => setSettingsOpen(true)}
+            accessibilityLabel="Board settings"
+          >
+            <Ionicons name="settings-outline" size={18} color={C.subtext} />
+          </Pressable>
+        </View>
 
         {/* Board pane — kept mounted (state preserved) and toggled via display. */}
         <View style={[s.pane, { display: boardVisible ? 'flex' : 'none' }]}>
           <StudyBoard
+            ref={boardRef}
+            showArrows={showArrows}
             moves={current?.moves ?? NO_MOVES}
             initialFen={current?.initialFen}
             whiteLabel={current?.whiteLabel}
@@ -269,20 +313,55 @@ export default function Reader() {
           />
         </View>
 
-        {showTabs && (
-          <View style={[s.pane, { display: tab === 'games' ? 'flex' : 'none' }]}>
-            <GamesList
-              games={gameRows}
-              selectedIndex={selected}
-              scanIndex={scanIndex}
-              scanning={scanIndex >= 0}
-              scannedCount={scannedCount}
-              engineStatus={engine.status}
-              engineError={engine.errorMsg}
-              onSelect={handleSelect}
-            />
+        <View style={[s.pane, { display: tab === 'games' ? 'flex' : 'none' }]}>
+          <GamesList
+            games={gameRows}
+            selectedIndex={selected}
+            scanIndex={scanIndex}
+            scanning={scanIndex >= 0}
+            scannedCount={scannedCount}
+            engineStatus={engine.status}
+            engineError={engine.errorMsg}
+            onSelect={handleSelect}
+          />
+        </View>
+
+        <Modal
+          visible={settingsOpen}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setSettingsOpen(false)}
+        >
+          {/* Backdrop is a SIBLING of the sheet, not its parent, so a tap on a
+              row inside the sheet can't fall through and dismiss it. */}
+          <View style={s.modalRoot}>
+            <Pressable style={s.backdrop} onPress={() => setSettingsOpen(false)} />
+            <View style={s.sheet}>
+              <View style={s.sheetHandle} />
+              <Text style={s.sheetTitle}>Board settings</Text>
+
+              <Pressable
+                style={({ pressed }) => [s.settingRow, pressed && s.settingRowPressed]}
+                onPress={handleFlipBoard}
+              >
+                <Ionicons name="swap-vertical-outline" size={20} color={C.text} />
+                <Text style={s.settingLabel}>Flip board</Text>
+              </Pressable>
+
+              <View style={[s.settingRow, s.settingRowLast]}>
+                <Ionicons name="arrow-forward-outline" size={20} color={C.text} />
+                <Text style={s.settingLabel}>Show move arrows</Text>
+                <Switch
+                  value={showArrows}
+                  onValueChange={setShowArrows}
+                  trackColor={{ false: C.border, true: C.accent }}
+                  thumbColor="#F2F2F7"
+                  ios_backgroundColor={C.border}
+                />
+              </View>
+            </View>
           </View>
-        )}
+        </Modal>
       </View>
     </SafeAreaView>
   );
@@ -305,9 +384,9 @@ const s = StyleSheet.create({
 
   tabbar: {
     flexDirection: 'row',
-    gap: 8,
+    gap: 6,
     paddingHorizontal: 12,
-    paddingTop: 10,
+    paddingTop: 8,
     paddingBottom: 8,
     borderBottomWidth: 1,
     borderBottomColor: C.border,
@@ -315,11 +394,77 @@ const s = StyleSheet.create({
   tabBtn: {
     flex: 1,
     alignItems: 'center',
-    paddingVertical: 9,
-    borderRadius: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
     backgroundColor: C.card,
   },
   tabBtnActive: { backgroundColor: C.accent },
-  tabBtnText: { fontFamily: F.bold, fontSize: 14, color: C.subtext },
+  tabBtnText: { fontFamily: F.bold, fontSize: 13, color: C.subtext },
   tabBtnTextActive: { color: '#1C1C1E' },
+
+  // The load and settings buttons bracket the two flexed tabs, so they keep a
+  // fixed width rather than competing for space with them.
+  iconBtn: {
+    width: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 8,
+    backgroundColor: C.card,
+  },
+  iconBtnPressed: { backgroundColor: C.border },
+  // Solid pastel green with dark ink — the same treatment as the active tab
+  // beside it, so the header reads as one set of filled controls rather than
+  // mixing an outlined button in among them.
+  addBtn: { backgroundColor: ADD_GREEN },
+  addBtnPressed: { backgroundColor: ADD_GREEN_PRESSED },
+
+  // ── settings sheet ─────────────────────────────────────────────────────────
+  modalRoot: { flex: 1, justifyContent: 'flex-end' },
+  backdrop: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+  },
+  sheet: {
+    backgroundColor: C.sheet,
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    paddingHorizontal: 16,
+    paddingTop: 8,
+    paddingBottom: 28,
+  },
+  sheetHandle: {
+    alignSelf: 'center',
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: C.handle,
+    marginBottom: 12,
+  },
+  sheetTitle: {
+    fontFamily: F.bold,
+    fontSize: 13,
+    color: C.subtext,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+    marginBottom: 4,
+  },
+  // Fixed height rather than vertical padding: the Switch has a taller
+  // intrinsic height than a text row, so equal padding still produced unequal
+  // rows. Pinning the height makes every row identical whatever it contains.
+  settingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    height: 52,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: C.border,
+  },
+  settingRowPressed: { backgroundColor: C.card },
+  settingRowLast: { borderBottomWidth: 0 },
+  // flex:1 pushes the Switch to the far edge and lets long labels wrap.
+  settingLabel: { flex: 1, fontFamily: F.semiBold, fontSize: 15, color: C.text },
 });
