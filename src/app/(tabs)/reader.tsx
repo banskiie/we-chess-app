@@ -37,16 +37,22 @@ import {
 } from '@/study/db';
 import { C, F } from '@/theme';
 
-// Background scan: analyze each WHOLE game once — one eval per game (the final
-// position, i.e. the game played out). Depth 12 balances accuracy against
-// churning through a large database in succession.
-const SCAN_DEPTH = 12;
-// Per-move analysis of the OPEN game (drives the eval bar): every position is
-// evaluated. Slightly shallower so a full game fills the bar reasonably fast.
-const MOVE_DEPTH = 12;
+// Analysis depth defaults. Both are user-configurable (see the settings sheet);
+// 12 balances accuracy against churning through a large database.
+//   • move depth — the per-move sweep of the OPEN game, drives the eval bar
+//   • scan depth — one eval per game for the Games list (its final position)
+const DEFAULT_MOVE_DEPTH = 12;
+const DEFAULT_SCAN_DEPTH = 12;
+// Below ~6 the engine's verdicts are close to noise; above ~22 a whole-game
+// sweep on a phone takes long enough to be impractical.
+const MIN_DEPTH = 6;
+const MAX_DEPTH = 22;
+const DEPTH_STEP = 2;
 
 // Persisted settings keys.
 const SETTING_BEST_LINES = 'study.bestLines';
+const SETTING_MOVE_DEPTH = 'study.moveDepth';
+const SETTING_SCAN_DEPTH = 'study.scanDepth';
 
 // Every search asks for this many lines and stores all of them, whatever the
 // display setting says. The PRE-ANALYSIS sweep included: paying for three lines
@@ -78,7 +84,15 @@ function pgnDisplayName(headers: PgnHeaders, fallback: string): string {
   return w || b ? `${w ?? 'White'} vs ${b ?? 'Black'}` : fallback;
 }
 
-type StudyGame = { id: string; fileId: string; pgn: string; headers: PgnHeaders };
+type StudyGame = {
+  id: string;
+  fileId: string;
+  pgn: string;
+  headers: PgnHeaders;
+  // Stored final position, so the games scan can look up an eval without
+  // parsing the game's moves (by far its most expensive step).
+  finalFen: string | null;
+};
 type StudyTab = 'board' | 'games';
 
 // The Study tab: a persistent PGN library plus a board. Imported files and
@@ -109,22 +123,48 @@ export default function Reader() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [showArrows, setShowArrows] = useState(true);
   const [bestLines, setBestLines] = useState(1); // MultiPV for the live search
+  const [moveDepth, setMoveDepth] = useState(DEFAULT_MOVE_DEPTH);
+  const [scanDepth, setScanDepth] = useState(DEFAULT_SCAN_DEPTH);
   const boardRef = useRef<StudyBoardHandle>(null);
 
   // The ply StudyBoard is displaying, and the MultiPV lines for it.
   const [boardIndex, setBoardIndex] = useState(0);
 
-  // Restore the saved line count. Degrades silently on a client without
-  // expo-sqlite — getSetting returns null and the default stands.
+  // Restore saved settings. Degrades silently on a client without expo-sqlite —
+  // getSetting returns null and the defaults stand.
   useEffect(() => {
     let cancelled = false;
-    getSetting(SETTING_BEST_LINES).then((v) => {
-      const n = Number(v);
-      if (!cancelled && n >= 1 && n <= 3) setBestLines(n);
+    const readDepth = (raw: string | null, fallback: number) => {
+      const n = Number(raw);
+      return Number.isFinite(n) && n >= MIN_DEPTH && n <= MAX_DEPTH ? n : fallback;
+    };
+    Promise.all([
+      getSetting(SETTING_BEST_LINES),
+      getSetting(SETTING_MOVE_DEPTH),
+      getSetting(SETTING_SCAN_DEPTH),
+    ]).then(([lines, move, scan]) => {
+      if (cancelled) return;
+      const n = Number(lines);
+      if (n >= 1 && n <= MAX_BEST_LINES) setBestLines(n);
+      setMoveDepth(readDepth(move, DEFAULT_MOVE_DEPTH));
+      setScanDepth(readDepth(scan, DEFAULT_SCAN_DEPTH));
     });
     return () => {
       cancelled = true;
     };
+  }, []);
+
+  // Changing depth doesn't clear anything: the cache stores the depth each row
+  // was searched at, so a deeper request simply misses and re-analyses, while a
+  // shallower one keeps serving the deeper work it already has.
+  const changeMoveDepth = useCallback((n: number) => {
+    setMoveDepth(n);
+    void setSetting(SETTING_MOVE_DEPTH, String(n));
+  }, []);
+
+  const changeScanDepth = useCallback((n: number) => {
+    setScanDepth(n);
+    void setSetting(SETTING_SCAN_DEPTH, String(n));
   }, []);
 
   // Purely presentational: the search always fetches and stores MAX_BEST_LINES,
@@ -181,6 +221,7 @@ export default function Reader() {
         fileId: row.fileId,
         pgn: row.pgn,
         headers: row.headers as PgnHeaders,
+        finalFen: row.finalFen,
       })),
     );
     return g;
@@ -261,7 +302,14 @@ export default function Reader() {
           const seen = new Set(prev.map((g) => g.id));
           const added = rows
             .filter((r) => !seen.has(r.id))
-            .map((r) => ({ id: r.id, fileId, pgn: r.pgn, headers: r.headers as PgnHeaders }));
+            .map((r) => ({
+              id: r.id,
+              fileId,
+              pgn: r.pgn,
+              headers: r.headers as PgnHeaders,
+              // Not yet derived — the scan fills it the first time it runs.
+              finalFen: null,
+            }));
           return [...prev, ...added];
         });
         setSelectedId((prev) => prev ?? rows[0].id);
@@ -326,47 +374,62 @@ export default function Reader() {
       for (let i = 0; i < games.length; i++) {
         if (cancelled) return;
         const g = games[i];
-        if (evalsRef.current[g.id]) continue; // already analyzed this session
+        // Depth-aware: an eval from earlier this session is only good enough if
+        // it was searched at least as deep as the current setting, otherwise
+        // raising the depth would leave the list showing shallow numbers.
+        const known = evalsRef.current[g.id];
+        if (known && known.depth >= scanDepth) continue;
         setScanId(g.id);
-        let parsed;
-        try {
-          parsed = parsePgnText(g.pgn);
-        } catch {
-          continue;
-        }
-        // Evaluate the final position — but if the game ended in checkmate/
-        // stalemate (no legal moves), the engine has nothing to search there, so
-        // back up one ply to the last real position instead.
-        let fen = parsed.finalFen;
-        try {
-          if (new Chess(fen).moves().length === 0 && parsed.moves.length > 0) {
-            fen = fenAfterMoves(parsed.initialFen, parsed.moves, parsed.moves.length - 1);
+
+        // The scored position: normally the game's last one, but if it ended in
+        // checkmate/stalemate the engine has nothing to search there, so back up
+        // one ply to the last real position.
+        //
+        // Prefer the stored final position. Deriving it means parsing the game's
+        // MOVES, which is by far the most expensive part of the scan — with it
+        // stored, a library that has been scanned once costs nothing to revisit,
+        // even when the evals themselves are cached.
+        let fen = g.finalFen ?? null;
+        let ply = 0;
+        if (!fen) {
+          let parsed;
+          try {
+            parsed = parsePgnText(g.pgn);
+          } catch {
+            continue;
           }
-        } catch {
-          // keep finalFen
+          fen = parsed.finalFen;
+          ply = parsed.moves.length;
+          try {
+            if (new Chess(fen).moves().length === 0 && parsed.moves.length > 0) {
+              fen = fenAfterMoves(parsed.initialFen, parsed.moves, parsed.moves.length - 1);
+            }
+          } catch {
+            // keep finalFen
+          }
+          // Bank it so the next scan can skip the parse entirely.
+          void setGameFinalFen(g.id, fen);
         }
-        // We had to parse the game to get here; bank the position so a later
-        // scan can look its eval up without parsing again (task #18).
-        void setGameFinalFen(g.id, fen);
+
         // Cached from a previous session? Then this game costs nothing.
-        const hit = await getEval(fen, SCAN_DEPTH);
+        const hit = await getEval(fen, scanDepth);
         if (cancelled) return;
         if (hit) {
           setEvals((prev) => ({
             ...prev,
-            [g.id]: { cp: hit.cp, mate: hit.mate, depth: hit.depth, ply: parsed.moves.length },
+            [g.id]: { cp: hit.cp, mate: hit.mate, depth: hit.depth, ply },
           }));
           continue;
         }
 
-        const res = await engine.evaluate(fen, { depth: SCAN_DEPTH });
+        const res = await engine.evaluate(fen, { depth: scanDepth });
         if (cancelled) return;
         if (res) {
           const stored: StoredEval = {
             cp: res.whiteCp,
             mate: res.mate,
             depth: res.depth,
-            ply: parsed.moves.length,
+            ply,
           };
           setEvals((prev) => ({ ...prev, [g.id]: stored }));
           void putEval(fen, {
@@ -383,7 +446,7 @@ export default function Reader() {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, engine.ready, games]);
+  }, [tab, engine.ready, games, scanDepth]);
 
   // ── open-game per-move analysis ──────────────────────────────────────────
   // Split deliberately in two. Resetting the arrays belongs to the GAME
@@ -399,7 +462,7 @@ export default function Reader() {
       // Read the whole game's cached positions in one go. A game analyzed in an
       // earlier session fills its eval bar immediately instead of crawling
       // left-to-right while the engine redoes work it already did.
-      const cached = await getEvals(positions, MOVE_DEPTH);
+      const cached = await getEvals(positions, moveDepth);
       if (cancelled) return;
       if (cached.size === 0) {
         setCacheLoadedFor(positions);
@@ -421,7 +484,7 @@ export default function Reader() {
     return () => {
       cancelled = true;
     };
-  }, [positions]);
+  }, [positions, moveDepth]);
 
   // Fill whatever the cache didn't cover. Reads the CURRENT arrays through a ref
   // rather than resetting them, so leaving and returning to the board resumes
@@ -455,7 +518,7 @@ export default function Reader() {
         // stepping instant: the alternatives are already in hand by the time
         // you arrive, instead of costing a live search per position.
         const res = await engine.evaluate(positions[i], {
-          depth: MOVE_DEPTH,
+          depth: moveDepth,
           multipv: MAX_BEST_LINES,
         });
         if (cancelled) break;
@@ -497,7 +560,7 @@ export default function Reader() {
       setAnalyzingMoves(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [positions, boardVisible, engine.ready, cacheLoadedFor]);
+  }, [positions, boardVisible, engine.ready, cacheLoadedFor, moveDepth]);
 
   // ── jump-ahead search ────────────────────────────────────────────────────
   // The sweep pre-analyses every position, so normally the board already has
@@ -516,7 +579,7 @@ export default function Reader() {
     let cancelled = false;
     const timer = setTimeout(() => {
       engine
-        .evaluate(fen, { depth: MOVE_DEPTH, multipv: MAX_BEST_LINES })
+        .evaluate(fen, { depth: moveDepth, multipv: MAX_BEST_LINES })
         .then((res) => {
           if (cancelled || !res) return;
           const lines = res.lines.filter((l) => l.pv.length > 0);
@@ -554,7 +617,7 @@ export default function Reader() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [positions, boardIndex, boardVisible, engine.ready, moveLines]);
+  }, [positions, boardIndex, boardVisible, engine.ready, moveLines, moveDepth]);
 
   const gameRows = useMemo<GameRow[]>(
     () =>
@@ -675,7 +738,7 @@ export default function Reader() {
               {/* Segmented rather than a slider: a slider would mean pulling in
                   @react-native-community/slider, a native module and therefore
                   another rebuild, to pick between three discrete values. */}
-              <View style={[s.settingRow, s.settingRowLast, !showArrows && s.settingRowOff]}>
+              <View style={[s.settingRow, !showArrows && s.settingRowOff]}>
                 <Ionicons name="git-branch-outline" size={20} color={C.text} />
                 <Text style={s.settingLabel}>Best lines</Text>
                 <View style={s.segmented}>
@@ -693,11 +756,57 @@ export default function Reader() {
                   ))}
                 </View>
               </View>
+
+              {/* Raising either depth doesn't discard anything: rows store the
+                  depth they were searched at, so deeper work is kept and only
+                  the shallower positions are re-analysed. */}
+              <View style={s.settingRow}>
+                <Ionicons name="pulse-outline" size={20} color={C.text} />
+                <Text style={s.settingLabel}>Move analysis depth</Text>
+                <DepthStepper value={moveDepth} onChange={changeMoveDepth} />
+              </View>
+
+              <View style={[s.settingRow, s.settingRowLast]}>
+                <Ionicons name="list-outline" size={20} color={C.text} />
+                <Text style={s.settingLabel}>Games list depth</Text>
+                <DepthStepper value={scanDepth} onChange={changeScanDepth} />
+              </View>
             </View>
           </View>
         </Modal>
       </View>
     </SafeAreaView>
+  );
+}
+
+// A compact -/+ stepper. Depth is a range rather than a handful of choices, so
+// a segmented control (as used for the line count) would be unwieldy here.
+function DepthStepper({
+  value,
+  onChange,
+}: {
+  value: number;
+  onChange: (n: number) => void;
+}) {
+  const clamp = (n: number) => Math.max(MIN_DEPTH, Math.min(MAX_DEPTH, n));
+  return (
+    <View style={s.stepper}>
+      <Pressable
+        style={[s.stepBtn, value <= MIN_DEPTH && s.stepBtnDisabled]}
+        disabled={value <= MIN_DEPTH}
+        onPress={() => onChange(clamp(value - DEPTH_STEP))}
+      >
+        <Ionicons name="remove" size={16} color={C.text} />
+      </Pressable>
+      <Text style={s.stepValue}>{value}</Text>
+      <Pressable
+        style={[s.stepBtn, value >= MAX_DEPTH && s.stepBtnDisabled]}
+        disabled={value >= MAX_DEPTH}
+        onPress={() => onChange(clamp(value + DEPTH_STEP))}
+      >
+        <Ionicons name="add" size={16} color={C.text} />
+      </Pressable>
+    </View>
   );
 }
 
@@ -810,6 +919,25 @@ const s = StyleSheet.create({
   segmentActive: { backgroundColor: C.accent },
   segmentText: { fontFamily: F.bold, fontSize: 14, color: C.subtext },
   segmentTextActive: { color: '#1C1C1E' },
+
+  stepper: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  stepBtn: {
+    width: 30,
+    height: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 7,
+    backgroundColor: C.card,
+  },
+  stepBtnDisabled: { opacity: 0.35 },
+  // Fixed width so the row doesn't shift as the number goes 8 -> 10 -> 12.
+  stepValue: {
+    minWidth: 26,
+    textAlign: 'center',
+    fontFamily: F.bold,
+    fontSize: 15,
+    color: C.text,
+  },
   // flex:1 pushes the Switch to the far edge and lets long labels wrap.
   settingLabel: { flex: 1, fontFamily: F.semiBold, fontSize: 15, color: C.text },
 });
