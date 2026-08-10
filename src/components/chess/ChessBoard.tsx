@@ -5,7 +5,9 @@ import { SourceSansPro_600SemiBold } from '@expo-google-fonts/source-sans-pro';
 
 // Lichess "brown" board theme. Merged over the library defaults (partial colors
 // are supported), so only the squares + last-move tint need to be specified.
-const LICHESS_BROWN = {
+// Exported so overlays drawn against the board (e.g. the eval bar's centre tick)
+// can key off the same values instead of duplicating the hex.
+export const LICHESS_BROWN = {
   white: '#f0d9b5', // light squares
   black: '#b58863', // dark squares
   lastMoveHighlight: 'rgba(155, 199, 0, 0.41)',

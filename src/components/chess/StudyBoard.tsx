@@ -21,7 +21,7 @@ import * as LegacyFileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import * as SecureStore from 'expo-secure-store';
 import { Canvas, Path, Skia } from '@shopify/react-native-skia';
-import ChessBoard from './ChessBoard';
+import ChessBoard, { LICHESS_BROWN } from './ChessBoard';
 import { playMoveSound } from '@/audio/sounds';
 import { C, F } from '@/theme';
 import type { Color } from '@/types/api';
@@ -64,6 +64,10 @@ const EVAL_ANIM_MS = 180;
 // Lichess-style eval gauge tick lines — evenly spaced every 12.5% (center at
 // 50% is the "equal" line, drawn a bit stronger).
 const EVAL_TICKS = [12.5, 25, 37.5, 50, 62.5, 75, 87.5];
+// Kept as constants because the render offsets each tick by half its thickness
+// to centre it on its mark — the styles alone aren't enough to compute that.
+const EVAL_TICK_H = 2;
+const EVAL_TICK_MID_H = 3;
 // PlayerRow rendered height (36px avatar + 10px vertical padding each side) —
 // subtracted from the measured section height so the board fits between the rows.
 const PLAYER_ROW_HEIGHT = 56;
@@ -195,17 +199,23 @@ function EvalBar({ cp, flipped, boardHeight }: { cp: number | null; flipped: boo
           <Animated.View style={[styles.evalBarWhite, { height: whiteH }]} />
         </>
       )}
-      {/* Lichess-style tick dividers overlaid across the fill. */}
-      {EVAL_TICKS.map((pct) => (
-        <View
-          key={pct}
-          style={[
-            styles.evalTick,
-            pct === 50 && styles.evalTickMid,
-            { top: Math.round((pct / 100) * boardHeight) },
-          ]}
-        />
-      ))}
+      {/* Lichess-style tick dividers overlaid across the fill. `top` places an
+          element's TOP edge, so each tick is pulled up by half its thickness to
+          straddle its mark instead of hanging below it — most visible on the
+          centre line, which otherwise sits entirely below true centre. */}
+      {EVAL_TICKS.map((pct) => {
+        const thickness = pct === 50 ? EVAL_TICK_MID_H : EVAL_TICK_H;
+        return (
+          <View
+            key={pct}
+            style={[
+              styles.evalTick,
+              pct === 50 && styles.evalTickMid,
+              { top: Math.round((pct / 100) * boardHeight - thickness / 2) },
+            ]}
+          />
+        );
+      })}
     </View>
   );
 }
@@ -1380,12 +1390,14 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 0,
     right: 0,
-    height: 2,
+    height: EVAL_TICK_H,
     backgroundColor: '#808080',
   },
+  // The "equal" line at 50%. Uses the board's dark-square brown so the centre
+  // mark reads as part of the board rather than another grey gauge line.
   evalTickMid: {
-    height: 3,
-    backgroundColor: '#B0B0B0',
+    height: EVAL_TICK_MID_H,
+    backgroundColor: LICHESS_BROWN.black,
   },
 
   // ── move list ──────────────────────────────────────────────────────────────
