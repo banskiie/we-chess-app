@@ -68,11 +68,12 @@ const EVAL_TICKS = [12.5, 25, 37.5, 50, 62.5, 75, 87.5];
 // to centre it on its mark — the styles alone aren't enough to compute that.
 const EVAL_TICK_H = 2;
 const EVAL_TICK_MID_H = 3;
-// Panels stacked below the board. The board is width-driven now, so every pixel
-// these take is a pixel of vertical room the board needs — keep them tight.
-// Includes the move-list header strip, so it grows with that header's padding
-// rather than eating into the scrollable move rows.
-const MOVE_LIST_HEIGHT = 72;
+// The move list is the FLEXIBLE element in the column: the board is a fixed
+// square (width-driven), the engine panel and playback board size to content,
+// and the move list takes whatever vertical space is left. That way a taller
+// phone shows more moves instead of more empty space, with no per-device
+// tuning. This floor just stops it collapsing to nothing on a short screen.
+const MOVE_LIST_MIN_HEIGHT = 68;
 
 // Engine move arrows, drawn as single translucent polygons — one shape means
 // one uniform wash of colour, so the pieces underneath stay readable through it.
@@ -1068,6 +1069,9 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
 
   const atStart = index === 0;
   const atEnd = index === parsedMoves.length;
+  // Whether the flexible move list is on screen — decides who absorbs the
+  // leftover column space (see boardSectionGrow).
+  const hasMoveList = parsedMoves.length > 0;
 
   // Whoever's at the bottom sees their own back rank — matches Flip.
   const topLabel = flipped ? whiteLabel : blackLabel;
@@ -1161,7 +1165,10 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
     <View style={styles.container}>
       {/* Player rows + board (with eval bar), centered in the space above the
           bottom controls toolbar. */}
-      <View style={styles.boardSection} onLayout={onBoardSectionLayout}>
+      <View
+        style={[styles.boardSection, !hasMoveList && styles.boardSectionGrow]}
+        onLayout={onBoardSectionLayout}
+      >
         {measured ? (
           // One opacity for the whole board area, so a flip fades the pieces,
           // the eval bar and the player names together instead of the eval bar
@@ -1210,9 +1217,9 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
           </Animated.View>
         ) : (
           // Shown for the single layout pass before the section is measured.
-          // The section is flex:1, so it occupies the same space either way and
-          // the swap doesn't shift anything around it.
-          <View style={styles.boardLoading}>
+          // Reserves the height the board is about to take, so swapping it in
+          // doesn't shove the move list down a frame later.
+          <View style={[styles.boardLoading, { height: boardSize }]}>
             <ActivityIndicator size="large" color={C.accent} />
           </View>
         )}
@@ -1244,8 +1251,11 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
         </View>
       )}
 
-      {/* Numbered, tappable move list with per-move eval glyphs — Lichess-style. */}
-      {parsedMoves.length > 0 && (
+      {/* Numbered, tappable move list with per-move eval glyphs — Lichess-style.
+          This is the column's flexible element: it absorbs whatever height the
+          board and the fixed panels don't use, so a taller phone shows more
+          moves rather than more empty space. */}
+      {hasMoveList && (
         <MoveList
           tokens={moveTokens}
           activeMove={index - 1}
@@ -1435,16 +1445,22 @@ const styles = StyleSheet.create({
   avatarBlack: { backgroundColor: '#1C1C1E', borderColor: '#8E8E93' },
   playerName: { fontFamily: F.bold, fontSize: 15, color: C.text, flexShrink: 1 },
 
+  // Sized to its contents (two player rows + the square board) rather than
+  // flex:1 — claiming the leftover space here is what left the move list with
+  // only whatever fixed height it was given.
   boardSection: {
-    flex: 1,
     justifyContent: 'center',
   },
+  // ...except when there's no move list to absorb the slack, in which case the
+  // board should still sit centred rather than clinging to the top.
+  boardSectionGrow: { flex: 1 },
   boardRow: {
     flexDirection: 'row',
     alignItems: 'stretch',
     alignSelf: 'center',
   },
-  boardLoading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  // Height is set inline to the incoming board size — see the render site.
+  boardLoading: { alignItems: 'center', justifyContent: 'center' },
   glyphBadge: {
     position: 'absolute',
     alignItems: 'center',
@@ -1480,7 +1496,9 @@ const styles = StyleSheet.create({
 
   // ── move list ──────────────────────────────────────────────────────────────
   moveList: {
-    height: MOVE_LIST_HEIGHT,
+    // Grows into the leftover column space; see MOVE_LIST_MIN_HEIGHT.
+    flex: 1,
+    minHeight: MOVE_LIST_MIN_HEIGHT,
     backgroundColor: C.card,
     borderTopWidth: 1,
     borderTopColor: C.border,
