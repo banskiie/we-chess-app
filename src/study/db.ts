@@ -1,4 +1,37 @@
-import * as SQLite from 'expo-sqlite';
+import type * as SQLiteTypes from 'expo-sqlite';
+
+// `import type` only — the runtime module is loaded lazily below.
+//
+// expo-sqlite resolves its native module at MODULE SCOPE
+// (`export default requireNativeModule('ExpoSQLite')`), which throws outright
+// when the native side isn't linked. A static import here would therefore take
+// down the whole Study route on any client built before expo-sqlite was added,
+// rather than merely losing persistence. Requiring it lazily means an old build
+// keeps working exactly as it did — every call below degrades to a cache miss.
+let SQLiteMod: typeof SQLiteTypes | null = null;
+let sqliteUnavailable = false;
+
+function loadSQLite(): typeof SQLiteTypes | null {
+  if (SQLiteMod) return SQLiteMod;
+  if (sqliteUnavailable) return null;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    SQLiteMod = require('expo-sqlite') as typeof SQLiteTypes;
+    return SQLiteMod;
+  } catch {
+    sqliteUnavailable = true;
+    console.warn(
+      '[study/db] expo-sqlite unavailable — analysis will not persist. ' +
+        'Rebuild the dev client to enable it.',
+    );
+    return null;
+  }
+}
+
+/** False on a client built before expo-sqlite was added. */
+export function isPersistenceAvailable(): boolean {
+  return loadSQLite() != null;
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Study persistence — the ONLY module that talks SQL. Callers deal in plain
@@ -25,11 +58,16 @@ const DB_NAME = 'study.db';
 // Bump when the schema changes and add a matching step in `migrate`.
 const SCHEMA_VERSION = 1;
 
-let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
+let dbPromise: Promise<SQLiteTypes.SQLiteDatabase> | null = null;
 
-/** Opens (and migrates) the database once, reusing the connection thereafter. */
-export function getDb(): Promise<SQLite.SQLiteDatabase> {
+/**
+ * Opens (and migrates) the database once, reusing the connection thereafter.
+ * Rejects when expo-sqlite isn't available; every caller treats that as a miss.
+ */
+export function getDb(): Promise<SQLiteTypes.SQLiteDatabase> {
   if (!dbPromise) {
+    const SQLite = loadSQLite();
+    if (!SQLite) return Promise.reject(new Error('expo-sqlite unavailable'));
     dbPromise = SQLite.openDatabaseAsync(DB_NAME)
       .then(async (db) => {
         await migrate(db);
@@ -44,7 +82,7 @@ export function getDb(): Promise<SQLite.SQLiteDatabase> {
   return dbPromise;
 }
 
-async function migrate(db: SQLite.SQLiteDatabase): Promise<void> {
+async function migrate(db: SQLiteTypes.SQLiteDatabase): Promise<void> {
   // WAL keeps reads from blocking the analysis loop's writes.
   await db.execAsync('PRAGMA journal_mode = WAL;');
 
