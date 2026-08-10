@@ -72,7 +72,7 @@ const EVAL_TICK_MID_H = 3;
 // these take is a pixel of vertical room the board needs — keep them tight.
 // Includes the move-list header strip, so it grows with that header's padding
 // rather than eating into the scrollable move rows.
-const MOVE_LIST_HEIGHT = 78;
+const MOVE_LIST_HEIGHT = 72;
 
 // Engine move arrows, drawn as single translucent polygons — one shape means
 // one uniform wash of colour, so the pieces underneath stay readable through it.
@@ -1489,11 +1489,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 14,
+    paddingHorizontal: 10,
     // Even above and below, so the title sits centred in its own strip rather
     // than crowding the moves underneath it.
-    paddingTop: 6,
-    paddingBottom: 6,
+    paddingTop: 4,
+    paddingBottom: 4,
     borderBottomWidth: 1,
     borderBottomColor: C.border,
   },
@@ -1522,10 +1522,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
-    paddingHorizontal: 10,
+    paddingHorizontal: 8,
     // Clears the header's divider so the first row of moves isn't sitting on it.
-    paddingTop: 6,
-    paddingBottom: 8,
+    paddingTop: 4,
+    paddingBottom: 6,
   },
   moveNum: {
     fontFamily: F.semiBold,
@@ -1550,8 +1550,8 @@ const styles = StyleSheet.create({
   // The border/background sit on the container so extra lines don't each draw
   // their own divider.
   engineLines: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
     backgroundColor: C.bg,
     borderTopWidth: 1,
     borderTopColor: C.border,
@@ -1560,7 +1560,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingVertical: 2,
+    paddingVertical: 1,
   },
   engineEval: {
     fontFamily: F.bold,
@@ -1585,8 +1585,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-around',
-    paddingVertical: 5,
-    paddingHorizontal: 8,
+    paddingVertical: 2,
+    paddingHorizontal: 6,
     backgroundColor: C.card,
     borderTopWidth: 1,
     borderTopColor: C.border,
