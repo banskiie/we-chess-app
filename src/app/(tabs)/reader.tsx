@@ -92,6 +92,8 @@ export default function Reader() {
   const [moveEvals, setMoveEvals] = useState<(number | null)[]>([]); // open game, per position
   const [movePvs, setMovePvs] = useState<(string[] | null)[]>([]); // open game best line per position
   const [analyzingMoves, setAnalyzingMoves] = useState(false); // per-move loop in flight
+  // Which positions array the cache read has finished for — gates the fill loop.
+  const [cacheLoadedFor, setCacheLoadedFor] = useState<string[] | null>(null);
 
   // Board settings, reachable from the gear in the header.
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -145,6 +147,17 @@ export default function Reader() {
   useEffect(() => {
     evalsRef.current = evals;
   }, [evals]);
+
+  // Same idea for the per-move arrays: the fill loop reads what's already known
+  // so returning to the board resumes rather than restarting.
+  const moveEvalsRef = useRef(moveEvals);
+  const movePvsRef = useRef(movePvs);
+  useEffect(() => {
+    moveEvalsRef.current = moveEvals;
+  }, [moveEvals]);
+  useEffect(() => {
+    movePvsRef.current = movePvs;
+  }, [movePvs]);
 
   // Restore the library. On a client without expo-sqlite these return empty and
   // the tab simply starts blank, as it did before persistence existed.
@@ -362,47 +375,67 @@ export default function Reader() {
   }, [tab, engine.ready, games]);
 
   // ── open-game per-move analysis ──────────────────────────────────────────
-  // Evaluate EVERY position of the game currently on the board, one at a time,
-  // filling the eval bar per move (like ReplayBoard's per-move analysis, but with
-  // the local engine). Runs only while the board is visible, so it never fights
-  // the games-list scan. Cancels/restarts when the open game changes.
+  // Split deliberately in two. Resetting the arrays belongs to the GAME
+  // changing; running the engine belongs to the board being visible. Doing both
+  // in one effect meant every Board/Games switch wiped the results and started
+  // over, which is exactly the "why is it re-analyzing?" behaviour.
   useEffect(() => {
-    if (!boardVisible || !engine.ready || positions.length === 0) {
+    let cancelled = false;
+    setCacheLoadedFor(null);
+    setMoveEvals(new Array(positions.length).fill(null));
+    setMovePvs(new Array(positions.length).fill(null));
+    (async () => {
+      // Read the whole game's cached positions in one go. A game analyzed in an
+      // earlier session fills its eval bar immediately instead of crawling
+      // left-to-right while the engine redoes work it already did.
+      const cached = await getEvals(positions, MOVE_DEPTH);
+      if (cancelled) return;
+      if (cached.size === 0) {
+        setCacheLoadedFor(positions);
+        return;
+      }
+      const evalsArr: (number | null)[] = new Array(positions.length).fill(null);
+      const pvsArr: (string[] | null)[] = new Array(positions.length).fill(null);
+      for (let i = 0; i < positions.length; i++) {
+        const hit = cached.get(positionKey(positions[i]));
+        if (hit) {
+          evalsArr[i] = hit.cp ?? (hit.mate != null ? (hit.mate > 0 ? 1e5 : -1e5) : null);
+          pvsArr[i] = hit.pv[0] ?? null;
+        }
+      }
+      setMoveEvals(evalsArr);
+      setMovePvs(pvsArr);
+      setCacheLoadedFor(positions);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [positions]);
+
+  // Fill whatever the cache didn't cover. Reads the CURRENT arrays through a ref
+  // rather than resetting them, so leaving and returning to the board resumes
+  // where it left off instead of restarting.
+  useEffect(() => {
+    // Wait for the cache read above to land. Both effects fire in the same
+    // commit when the game changes, so starting here immediately would read the
+    // PREVIOUS game's arrays out of the refs — and re-search positions the
+    // cache was about to supply.
+    if (!boardVisible || !engine.ready || positions.length === 0 || cacheLoadedFor !== positions) {
       setAnalyzingMoves(false);
       return;
     }
     let cancelled = false;
-    setMoveEvals(new Array(positions.length).fill(null));
-    setMovePvs(new Array(positions.length).fill(null));
     setAnalyzingMoves(true);
     (async () => {
-      // Read the whole game's cached positions in one go first. A game analyzed
-      // in an earlier session then fills its eval bar immediately instead of
-      // crawling left-to-right while the engine redoes work it already did.
-      const cached = await getEvals(positions, MOVE_DEPTH);
-      if (cancelled) return;
-
-      const evalsArr: (number | null)[] = new Array(positions.length).fill(null);
-      const pvsArr: (string[] | null)[] = new Array(positions.length).fill(null);
+      const evalsArr = [...moveEvalsRef.current];
+      const pvsArr = [...movePvsRef.current];
       const toCp = (cp: number | null, mate: number | null) =>
         cp ?? (mate != null ? (mate > 0 ? 100000 : -100000) : null);
 
-      for (let i = 0; i < positions.length; i++) {
-        const hit = cached.get(positionKey(positions[i]));
-        if (hit) {
-          evalsArr[i] = toCp(hit.cp, hit.mate);
-          pvsArr[i] = hit.pv[0] ?? null;
-        }
-      }
-      setMoveEvals([...evalsArr]);
-      setMovePvs([...pvsArr]);
-
-      // Anything the cache didn't cover, search — writing each result back as it
-      // lands so an interrupted sweep still banks the work it completed.
       const pending: { fen: string; eval: PositionEval }[] = [];
       for (let i = 0; i < positions.length; i++) {
         if (cancelled) break;
-        if (evalsArr[i] !== null) continue; // already served from cache
+        if (evalsArr[i] != null) continue; // already known (cache or earlier pass)
 
         const res = await engine.evaluate(positions[i], { depth: MOVE_DEPTH });
         if (cancelled) break;
@@ -442,7 +475,7 @@ export default function Reader() {
       setAnalyzingMoves(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [positions, boardVisible, engine.ready]);
+  }, [positions, boardVisible, engine.ready, cacheLoadedFor]);
 
   // ── live multi-line search for the position on the board ─────────────────
   // Only runs when more than one line is asked for: at 1 line the per-move
