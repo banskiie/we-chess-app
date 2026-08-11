@@ -3,11 +3,13 @@ import { getSetting, setSetting } from '@/study/db';
 
 // Analysis depth defaults, both user-configurable (see StudySettingsSheet).
 //   • move depth — the per-move sweep of the OPEN game, drives the eval bar.
-//     18: you're studying one game, so it's worth the wait, and the result is
-//     cached by position and never re-searched.
+//     14 rather than 18: a whole-game sweep is per-ply work, and each step up
+//     roughly doubles it, so 18 left the spinner running for minutes on a phone.
+//     Results are cached by position, so raising it later only re-searches what
+//     hasn't already been done deeper.
 //   • scan depth — one eval per game for the Games list (its final position).
 //     Stays at 12: this runs across a whole library, where cost multiplies.
-export const DEFAULT_MOVE_DEPTH = 18;
+export const DEFAULT_MOVE_DEPTH = 14;
 export const DEFAULT_SCAN_DEPTH = 12;
 // Below ~6 the engine's verdicts are close to noise; above ~22 a whole-game
 // sweep on a phone takes long enough to be impractical.

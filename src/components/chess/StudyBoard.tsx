@@ -1493,7 +1493,9 @@ const styles = StyleSheet.create({
   },
   moveListTitleRow: { flexDirection: 'row', alignItems: 'center' },
   // Scaled down — the stock "small" indicator dwarfs a 12px label.
-  moveSpinner: { marginLeft: 8, transform: [{ scale: 0.7 }] },
+  // Scaled rather than sized: ActivityIndicator only takes "small"/"large", and
+  // "small" still reads as bigger than the 13px title it sits beside.
+  moveSpinner: { marginLeft: 6, transform: [{ scale: 0.55 }] },
   moveListTitle: {
     fontFamily: F.semiBold,
     fontSize: 12,
