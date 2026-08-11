@@ -391,6 +391,8 @@ export default function Reader() {
     analyzing: analyzingMoves,
     progress: analysisProgress,
     analyzedDepth,
+    analyzedDepths,
+    showDepth,
     analyze,
   } = useStudyAnalysis({
     gameId: selectedId,
@@ -403,6 +405,18 @@ export default function Reader() {
   });
 
   const handleAnalyze = useCallback(() => analyze(moveDepth), [analyze, moveDepth]);
+
+  // Stepping the depth records the preference AND, when that depth has already
+  // been analysed, swaps the move list to it straight from storage. showDepth
+  // ignores depths with no finished analysis, so a step onto one of those just
+  // leaves the current view up and offers the Analyse button.
+  const handleChangeDepth = useCallback(
+    (n: number) => {
+      changeMoveDepth(n);
+      showDepth(n);
+    },
+    [changeMoveDepth, showDepth],
+  );
 
   const gameRows = useMemo<GameRow[]>(
     () =>
@@ -462,8 +476,9 @@ export default function Reader() {
             visibleLines={bestLines}
             analysisDepth={moveDepth}
             analyzedDepth={analyzedDepth}
+            analyzedDepths={analyzedDepths}
             analysisProgress={analysisProgress}
-            onChangeAnalysisDepth={changeMoveDepth}
+            onChangeAnalysisDepth={handleChangeDepth}
             onAnalyze={handleAnalyze}
           />
         </View>

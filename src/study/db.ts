@@ -299,6 +299,48 @@ export async function getEvals(fens: string[]): Promise<Map<string, PositionEval
 }
 
 /**
+ * The evals for a set of positions AS SEEN AT `depth` — for each position, the
+ * SHALLOWEST row that is at least that deep.
+ *
+ * Shallowest, not deepest, because this answers "show me the depth-12 analysis":
+ * a position with rows at 12 and 16 should report its 12. It can't be an exact
+ * `depth = ?` match, though. A sweep skips positions already searched deeper, so
+ * a game marked complete at 12 may hold a position whose only row is the 16 from
+ * an earlier run — there is no 12 for it, and 16 is the honest answer. What the
+ * completion marker guarantees is that every position has SOME row at or beyond
+ * the marked depth, which is exactly what this returns.
+ */
+export async function getEvalsAtDepth(
+  fens: string[],
+  depth: number,
+): Promise<Map<string, PositionEval>> {
+  const out = new Map<string, PositionEval>();
+  if (fens.length === 0) return out;
+  try {
+    const db = await getDb();
+    const keys = [...new Set(fens.map(positionKey))];
+    for (let i = 0; i < keys.length; i += 400) {
+      const chunk = keys.slice(i, i + 400);
+      const placeholders = chunk.map(() => '?').join(',');
+      // Same SQLite bare-column rule as getEvals, with MIN instead of MAX.
+      const rows = await db.getAllAsync<EvalRow & { fen: string }>(
+        `SELECT fen, MIN(depth) AS depth, cp, mate, pv FROM position_eval
+         WHERE depth >= ? AND fen IN (${placeholders})
+         GROUP BY fen;`,
+        depth,
+        ...chunk,
+      );
+      for (const r of rows) {
+        out.set(r.fen, { cp: r.cp, mate: r.mate, depth: r.depth, lines: parseLines(r.pv) });
+      }
+    }
+  } catch {
+    // fall through with whatever was collected
+  }
+  return out;
+}
+
+/**
  * Store an eval, keyed by position AND depth, so every depth a position has
  * been searched at is kept rather than only the deepest.
  *
@@ -402,6 +444,25 @@ export async function markGameAnalyzed(
     );
   } catch {
     // Best-effort: losing this only means the game is offered for analysis again.
+  }
+}
+
+/**
+ * Every depth this game was fully analysed at, shallowest first.
+ *
+ * More than one is normal and useful: having run a game at 12 and again at 14,
+ * you can switch between the two views without the engine doing anything.
+ */
+export async function getAnalyzedDepths(gameId: string): Promise<number[]> {
+  try {
+    const db = await getDb();
+    const rows = await db.getAllAsync<{ depth: number }>(
+      'SELECT depth FROM game_analysis WHERE game_id = ? ORDER BY depth;',
+      gameId,
+    );
+    return rows.map((r) => r.depth);
+  } catch {
+    return [];
   }
 }
 

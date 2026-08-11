@@ -486,10 +486,13 @@ export type StudyBoardProps = {
   // The depth control in the playback board. `analysisDepth` is the target the
   // popover's stepper edits; omitting it hides the button entirely.
   analysisDepth?: number;
-  // The depth this game is FULLY analysed at, or null when it never was. This
-  // is what's actually on screen, and it's what the button reports — a target
-  // you haven't run yet would be a claim about numbers that don't exist.
+  // The depth actually ON SCREEN, or null when the game has no finished
+  // analysis. This is what the button reports — a target you haven't run yet
+  // would be a claim about numbers that don't exist.
   analyzedDepth?: number | null;
+  // Every depth with a finished analysis. Stepping onto one of these swaps the
+  // move list instantly, so the popover offers nothing to run.
+  analyzedDepths?: number[];
   // Sweep progress while running, for the popover's readout.
   analysisProgress?: { done: number; total: number } | null;
   onChangeAnalysisDepth?: (depth: number) => void;
@@ -527,6 +530,7 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
     onIndexChange,
     analysisDepth,
     analyzedDepth,
+    analyzedDepths,
     analysisProgress,
     onChangeAnalysisDepth,
     onAnalyze,
@@ -1105,6 +1109,11 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
   // The move that produced the position on the board, and its quality mark —
   // index N means move N-1 was just played. Null at the start, or while that
   // move's two positions haven't both been analyzed yet.
+  // Whether the depth the stepper is on is one this game has finished. Drives
+  // the whole popover: analysed depths are shown, not offered for re-analysis.
+  const depthIsAnalysed =
+    analysisDepth != null && (analyzedDepths ?? []).includes(analysisDepth);
+
   const playedMove = index > 0 ? parsedMoves[index - 1] : undefined;
   const playedGlyph = index > 0 ? glyphs[index - 1] : null;
 
@@ -1358,9 +1367,11 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
             <Text style={styles.depthPopoverStatus}>
               {analysisProgress
                 ? `Analysing ${analysisProgress.done}/${analysisProgress.total}`
-                : analyzedDepth != null
-                  ? `Analysed to depth ${analyzedDepth}`
-                  : 'Not analysed yet'}
+                : depthIsAnalysed
+                  ? `Showing depth ${analysisDepth}`
+                  : analyzedDepth != null
+                    ? `Showing depth ${analyzedDepth} · ${analysisDepth} not analysed`
+                    : 'Not analysed yet'}
             </Text>
 
             <View style={styles.depthPopoverRow}>
@@ -1394,24 +1405,31 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
               </View>
             </View>
 
-            <Pressable
-              style={({ pressed }) => [
-                styles.analyzeBtn,
-                pressed && styles.analyzeBtnPressed,
-                !!analysisProgress && styles.analyzeBtnDisabled,
-              ]}
-              disabled={!!analysisProgress}
-              onPress={() => {
-                onAnalyze?.();
-                setDepthOpen(false);
-              }}
-            >
-              <Text style={styles.analyzeBtnText}>
-                {analyzedDepth != null && analyzedDepth >= analysisDepth
-                  ? 'Re-analyse'
-                  : 'Analyse'}
-              </Text>
-            </Pressable>
+            {/* Already analysed at this depth: the stepper has swapped the move
+                list in from storage, so there is nothing left to run. */}
+            {depthIsAnalysed && !analysisProgress ? (
+              <View style={styles.depthDoneRow}>
+                <Ionicons name="checkmark-circle" size={16} color={C.accent} />
+                <Text style={styles.depthDoneText}>Analysed</Text>
+              </View>
+            ) : (
+              <Pressable
+                style={({ pressed }) => [
+                  styles.analyzeBtn,
+                  pressed && styles.analyzeBtnPressed,
+                  !!analysisProgress && styles.analyzeBtnDisabled,
+                ]}
+                disabled={!!analysisProgress}
+                onPress={() => {
+                  onAnalyze?.();
+                  setDepthOpen(false);
+                }}
+              >
+                <Text style={styles.analyzeBtnText}>
+                  {analysisProgress ? 'Analysing…' : `Analyse at ${analysisDepth}`}
+                </Text>
+              </Pressable>
+            )}
           </View>
         </>
       ) : null}
@@ -1790,6 +1808,8 @@ const styles = StyleSheet.create({
   analyzeBtnPressed: { opacity: 0.85 },
   analyzeBtnDisabled: { opacity: 0.4 },
   analyzeBtnText: { fontFamily: F.bold, fontSize: 14, color: '#1C1C1E' },
+  depthDoneRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: 34 },
+  depthDoneText: { fontFamily: F.semiBold, fontSize: 13, color: C.accent },
   // 44 is the smallest comfortable touch target, so the bar shrinks by cutting
   // the surrounding padding rather than going below it.
   ctrlBtn: {

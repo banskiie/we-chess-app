@@ -79,6 +79,8 @@ export default function AnalysisScreen() {
     analyzing,
     progress: analysisProgress,
     analyzedDepth,
+    analyzedDepths,
+    showDepth,
     analyze,
   } = useStudyAnalysis({
     // Saved games aren't in the study library, so the completion marker is keyed
@@ -95,6 +97,16 @@ export default function AnalysisScreen() {
   const handleAnalyze = useCallback(
     () => analyze(settings.moveDepth),
     [analyze, settings.moveDepth],
+  );
+
+  // Stepping the depth records the preference and, where that depth is already
+  // analysed, swaps the move list to it from storage rather than re-running.
+  const handleChangeDepth = useCallback(
+    (n: number) => {
+      settings.changeMoveDepth(n);
+      showDepth(n);
+    },
+    [settings, showDepth],
   );
 
   if (gameLoading || analysisLoading) {
@@ -160,8 +172,9 @@ export default function AnalysisScreen() {
           visibleLines={settings.bestLines}
           analysisDepth={settings.moveDepth}
           analyzedDepth={analyzedDepth}
+          analyzedDepths={analyzedDepths}
           analysisProgress={analysisProgress}
-          onChangeAnalysisDepth={settings.changeMoveDepth}
+          onChangeAnalysisDepth={handleChangeDepth}
           onAnalyze={handleAnalyze}
         />
       </View>

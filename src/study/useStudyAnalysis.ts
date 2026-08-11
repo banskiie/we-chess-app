@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { BoardLine } from '@/components/chess/StudyBoard';
 import type { useStockfish } from '@/engine/useStockfish';
 import {
-  getBestAnalyzedDepth,
-  getEvals,
+  getAnalyzedDepths,
+  getEvalsAtDepth,
   markGameAnalyzed,
   positionKey,
   putEvals,
@@ -22,9 +22,15 @@ export type StudyAnalysis = {
   analyzing: boolean;
   // Positions finished / total, for the progress readout. Null when idle.
   progress: { done: number; total: number } | null;
-  // The depth this game is FULLY analysed at, or null if it never was. This is
-  // what's on screen — not a target, not a partial result.
+  // The depth currently ON SCREEN, or null when the game has no finished
+  // analysis at all. Not a target and never a partial result.
   analyzedDepth: number | null;
+  // Every depth this game has a finished analysis at, shallowest first. Any of
+  // them can be shown instantly with showDepth.
+  analyzedDepths: number[];
+  // Switch the displayed move list to an already-analysed depth. A no-op for a
+  // depth that was never finished — that one needs `analyze`.
+  showDepth: (depth: number) => void;
   // Start a sweep at `depth`. Ignored while one is already running.
   analyze: (depth: number) => void;
   // Abandon the running sweep. Positions already done stay cached, but the game
@@ -43,18 +49,15 @@ export type UseStudyAnalysisArgs = {
   active: boolean;
   engine: Engine;
   // Depth to analyse at automatically when a game has NEVER been finished.
-  // Null disables that, leaving every sweep manual. Note it applies only to the
+  // Null disables that, leaving every sweep manual. It applies only to the
   // never-analysed case: once a game has a completed depth, opening it shows
-  // that and does nothing else, so changing the depth setting is always a
-  // deliberate act rather than something that quietly re-runs the engine.
+  // that and does nothing else, so going deeper is always deliberate.
   autoDepth?: number | null;
   // Optional evals from elsewhere (the server's analysis rows), position-indexed.
   // They paint the bar before any on-device work but are never cached and never
   // count towards a game being analysed.
   seedEvals?: (number | null)[] | null;
 };
-
-const EMPTY_LINES: (BoardLine[] | null)[] = [];
 
 /**
  * The engine side of a study board.
@@ -66,6 +69,10 @@ const EMPTY_LINES: (BoardLine[] | null)[] = [];
  * So a game is analysed once, without being asked, and thereafter opening it is
  * free. Going DEEPER is always deliberate — changing the depth setting never
  * starts a sweep on its own; the depth button does.
+ *
+ * Because evals are stored per (position, depth), a game analysed at several
+ * depths keeps all of them, and `showDepth` swaps between them with a database
+ * read rather than any engine work.
  *
  * "Finished" is the whole point. A game is only loadable at a depth its sweep
  * actually reached the end of (see markGameAnalyzed) — a half-swept game has
@@ -83,8 +90,9 @@ export function useStudyAnalysis({
   seedEvals,
 }: UseStudyAnalysisArgs): StudyAnalysis {
   const [moveEvals, setMoveEvals] = useState<(number | null)[]>([]);
-  const [moveLines, setMoveLines] = useState<(BoardLine[] | null)[]>(EMPTY_LINES);
+  const [moveLines, setMoveLines] = useState<(BoardLine[] | null)[]>([]);
   const [analyzedDepth, setAnalyzedDepth] = useState<number | null>(null);
+  const [analyzedDepths, setAnalyzedDepths] = useState<number[]>([]);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   // Non-null asks the sweep effect to run at this depth.
   const [request, setRequest] = useState<number | null>(null);
@@ -102,6 +110,22 @@ export function useStudyAnalysis({
   // The depth each position's stored result was searched at, so a sweep can skip
   // what's already deep enough. Nothing renders from it, hence a ref.
   const depthsRef = useRef<number[]>([]);
+
+  // Inputs the imperative callbacks below need, mirrored so those callbacks can
+  // stay stable rather than being rebuilt (and re-triggering effects) per render.
+  const positionsRef = useRef(positions);
+  const seedRef = useRef(seedEvals);
+  const depthsListRef = useRef(analyzedDepths);
+  useEffect(() => {
+    positionsRef.current = positions;
+  }, [positions]);
+  useEffect(() => {
+    seedRef.current = seedEvals;
+  }, [seedEvals]);
+  useEffect(() => {
+    depthsListRef.current = analyzedDepths;
+  }, [analyzedDepths]);
+
   // Read at load time rather than depended on: changing the depth setting must
   // not re-trigger the load (and so kick off an unasked-for sweep).
   const autoDepthRef = useRef(autoDepth);
@@ -114,50 +138,23 @@ export function useStudyAnalysis({
   // depth, so the start is deferred to the effect below.
   const autoPendingRef = useRef(false);
 
-  // ── load ───────────────────────────────────────────────────────────────────
-  useEffect(() => {
-    let cancelled = false;
-    const seeded = () => {
-      const arr: (number | null)[] = new Array(positions.length).fill(null);
-      if (seedEvals) {
-        for (let i = 0; i < arr.length && i < seedEvals.length; i++) arr[i] = seedEvals[i];
-      }
-      return arr;
-    };
-    setRequest(null);
-    setProgress(null);
-    setAnalyzedDepth(null);
-    autoPendingRef.current = false;
-    setMoveEvals(seeded());
-    setMoveLines(new Array(positions.length).fill(null));
-    depthsRef.current = new Array(positions.length).fill(-1);
+  const seeded = useCallback((length: number) => {
+    const arr: (number | null)[] = new Array(length).fill(null);
+    const seed = seedRef.current;
+    if (seed) for (let i = 0; i < length && i < seed.length; i++) arr[i] = seed[i];
+    return arr;
+  }, []);
 
-    if (!gameId) return;
-
-    (async () => {
-      // The completion marker decides whether there's anything to show. Without
-      // one, whatever position rows exist are the residue of an abandoned sweep
-      // and are deliberately not displayed.
-      const best = await getBestAnalyzedDepth(gameId);
-      if (cancelled) return;
-
-      if (best == null) {
-        // Never finished — analyse it now, at the default depth. This is the
-        // ONLY automatic sweep: a game that already has a completed depth just
-        // shows it, so re-analysing deeper is always something you ask for.
-        const d = autoDepthRef.current;
-        if (d != null) setRequest(d);
-        else autoPendingRef.current = true;
-        return;
-      }
-
-      const cached = await getEvals(positions);
-      if (cancelled) return;
-      const evalsArr = seeded();
-      const linesArr: (BoardLine[] | null)[] = new Array(positions.length).fill(null);
-      const depths: number[] = new Array(positions.length).fill(-1);
-      for (let i = 0; i < positions.length; i++) {
-        const hit = cached.get(positionKey(positions[i]));
+  /** Paint the move list from the stored analysis at `depth`. No engine work. */
+  const loadAtDepth = useCallback(
+    async (depth: number, isCancelled?: () => boolean, pos = positionsRef.current) => {
+      const cached = await getEvalsAtDepth(pos, depth);
+      if (isCancelled?.()) return;
+      const evalsArr = seeded(pos.length);
+      const linesArr: (BoardLine[] | null)[] = new Array(pos.length).fill(null);
+      const depths: number[] = new Array(pos.length).fill(-1);
+      for (let i = 0; i < pos.length; i++) {
+        const hit = cached.get(positionKey(pos[i]));
         if (hit) {
           evalsArr[i] = hit.cp ?? (hit.mate != null ? (hit.mate > 0 ? 1e5 : -1e5) : null);
           linesArr[i] = hit.lines.map((l) => ({ pv: l.pv, whiteCp: l.cp, mate: l.mate }));
@@ -167,12 +164,45 @@ export function useStudyAnalysis({
       depthsRef.current = depths;
       setMoveEvals(evalsArr);
       setMoveLines(linesArr);
-      setAnalyzedDepth(best);
+      setAnalyzedDepth(depth);
+    },
+    [seeded],
+  );
+
+  // ── load ───────────────────────────────────────────────────────────────────
+  useEffect(() => {
+    let cancelled = false;
+    setRequest(null);
+    setProgress(null);
+    setAnalyzedDepth(null);
+    setAnalyzedDepths([]);
+    setMoveEvals(seeded(positions.length));
+    setMoveLines(new Array(positions.length).fill(null));
+    depthsRef.current = new Array(positions.length).fill(-1);
+    autoPendingRef.current = false;
+
+    if (!gameId) return;
+
+    (async () => {
+      const done = await getAnalyzedDepths(gameId);
+      if (cancelled) return;
+      setAnalyzedDepths(done);
+
+      if (done.length === 0) {
+        const d = autoDepthRef.current;
+        if (d != null) setRequest(d);
+        else autoPendingRef.current = true;
+        return;
+      }
+
+      // Opening lands on the deepest finished analysis; the stepper can drop to
+      // a shallower one from there.
+      await loadAtDepth(done[done.length - 1], () => cancelled, positions);
     })();
     return () => {
       cancelled = true;
     };
-  }, [gameId, positions, seedEvals]);
+  }, [gameId, positions, seeded, loadAtDepth]);
 
   // Start the deferred auto-analysis once the real depth is known.
   useEffect(() => {
@@ -211,10 +241,7 @@ export function useStudyAnalysis({
           continue;
         }
 
-        const res = await engine.evaluate(positions[i], {
-          depth,
-          multipv: MAX_BEST_LINES,
-        });
+        const res = await engine.evaluate(positions[i], { depth, multipv: MAX_BEST_LINES });
         if (cancelled) break;
 
         evalsArr[i] = res ? toCp(res.whiteCp, res.mate) : null;
@@ -249,7 +276,10 @@ export function useStudyAnalysis({
         // The one place a game becomes loadable. Reaching here means every
         // position was covered at this depth.
         await markGameAnalyzed(gameId, depth, positions.length);
-        setAnalyzedDepth((prev) => (prev == null || depth > prev ? depth : prev));
+        setAnalyzedDepths((prev) =>
+          prev.includes(depth) ? prev : [...prev, depth].sort((a, b) => a - b),
+        );
+        setAnalyzedDepth(depth);
         setProgress(null);
         setRequest(null);
       }
@@ -273,12 +303,24 @@ export function useStudyAnalysis({
 
   const cancel = useCallback(() => setRequest(null), []);
 
+  const showDepth = useCallback(
+    (depth: number) => {
+      // Only a depth that was actually finished can be shown. Anything else has
+      // holes, which is the situation the completion markers exist to prevent.
+      if (!depthsListRef.current.includes(depth)) return;
+      void loadAtDepth(depth);
+    },
+    [loadAtDepth],
+  );
+
   return {
     moveEvals,
     moveLines,
     analyzing: progress != null,
     progress,
     analyzedDepth,
+    analyzedDepths,
+    showDepth,
     analyze,
     cancel,
   };
