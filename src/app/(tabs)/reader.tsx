@@ -5,7 +5,7 @@ import { useIsFocused } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import StudyBoard, { type StudyBoardHandle } from '@/components/chess/StudyBoard';
 import { GamesList, type GameRow } from '@/study/GamesList';
-import { useStockfish } from '@/engine/useStockfish';
+import { useEngine } from '@/engine/StockfishProvider';
 import { Chess } from 'chess.js';
 import {
   fenAfterMoves,
@@ -103,8 +103,9 @@ export default function Reader() {
     boardRef.current?.openEditor();
   }, []);
 
-  // One on-device engine, shared by the board (live eval) and the games scan.
-  const engine = useStockfish();
+  // The app's single on-device engine, shared by the board (live eval), the
+  // games scan and the post-game analysis screen.
+  const engine = useEngine();
 
   // Latest evals, readable inside the async scan loop without re-subscribing.
   const evalsRef = useRef(evals);
@@ -385,13 +386,6 @@ export default function Reader() {
   return (
     <SafeAreaView style={s.container} edges={['top']}>
       <View style={s.content}>
-        {/* Hidden engine host — wrapped in an absolute, 0-size, clipped box so
-            the WebView can never take layout space (it was pushing the board
-            down and shrinking it). */}
-        <View style={s.engineHost} pointerEvents="none">
-          {engine.EngineView}
-        </View>
-
         <View style={s.tabbar}>
           <Pressable
             style={({ pressed }) => [s.iconBtn, s.addBtn, pressed && s.addBtnPressed]}
@@ -473,9 +467,6 @@ const s = StyleSheet.create({
   container: { flex: 1, backgroundColor: C.bg },
   content: { flex: 1 },
   pane: { flex: 1 },
-  // Keeps the hidden engine WebView completely out of the layout flow.
-  engineHost: { position: 'absolute', width: 0, height: 0, overflow: 'hidden' },
-
   tabbar: {
     flexDirection: 'row',
     gap: 6,

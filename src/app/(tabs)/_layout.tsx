@@ -3,6 +3,7 @@ import { Pressable, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { StockfishProvider } from '@/engine/StockfishProvider';
 import { C, F } from '@/theme';
 
 type IoniconsName = React.ComponentProps<typeof Ionicons>['name'];
@@ -32,7 +33,9 @@ export default function TabsLayout() {
   const insets = useSafeAreaInsets();
   const bottomInset = Math.max(insets.bottom, 24);
 
-  return (
+  // Bound to a local rather than returned directly so the provider can wrap it
+  // without reindenting the whole navigator.
+  const tabs = (
     <Tabs
       screenOptions={{
         tabBarActiveTintColor: C.accent,
@@ -142,4 +145,8 @@ export default function TabsLayout() {
       <Tabs.Screen name="analysis/[id]" options={{ href: null }} />
     </Tabs>
   );
+
+  // One engine for every screen in this navigator. The Study tab and the
+  // analysis screen are mounted at the same time, so it can't live in either.
+  return <StockfishProvider>{tabs}</StockfishProvider>;
 }

@@ -8,7 +8,7 @@ import { Chess } from 'chess.js';
 import { getGame } from '@/api/games';
 import { getAnalysis } from '@/api/analysis';
 import StudyBoard, { type StudyBoardHandle } from '@/components/chess/StudyBoard';
-import { useStockfish } from '@/engine/useStockfish';
+import { useEngine } from '@/engine/StockfishProvider';
 import { StudySettingsSheet } from '@/study/StudySettingsSheet';
 import { useStudyAnalysis } from '@/study/useStudyAnalysis';
 import { useStudySettings } from '@/study/useStudySettings';
@@ -41,7 +41,7 @@ export default function AnalysisScreen() {
     enabled: !!id,
   });
 
-  const engine = useStockfish();
+  const engine = useEngine();
   const settings = useStudySettings();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [boardIndex, setBoardIndex] = useState(0);
@@ -103,12 +103,6 @@ export default function AnalysisScreen() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      {/* Hidden engine host — absolute, 0-size and clipped so the WebView can
-          never take layout space and shrink the board. */}
-      <View style={styles.engineHost} pointerEvents="none">
-        {engine.EngineView}
-      </View>
-
       <View style={styles.header}>
         <Pressable style={styles.backBtn} onPress={() => router.back()}>
           <Ionicons name="chevron-back" size={26} color={C.text} />
@@ -165,8 +159,6 @@ export default function AnalysisScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: C.bg },
-  // Keeps the hidden engine WebView completely out of the layout flow.
-  engineHost: { position: 'absolute', width: 0, height: 0, overflow: 'hidden' },
 
   header: {
     flexDirection: 'row',

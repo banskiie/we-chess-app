@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getSetting, setSetting } from '@/study/db';
 
-// Analysis depth defaults. Both are user-configurable (see StudySettingsSheet);
-// 12 balances accuracy against churning through a large database.
-//   • move depth — the per-move sweep of the OPEN game, drives the eval bar
-//   • scan depth — one eval per game for the Games list (its final position)
-export const DEFAULT_MOVE_DEPTH = 12;
+// Analysis depth defaults, both user-configurable (see StudySettingsSheet).
+//   • move depth — the per-move sweep of the OPEN game, drives the eval bar.
+//     18: you're studying one game, so it's worth the wait, and the result is
+//     cached by position and never re-searched.
+//   • scan depth — one eval per game for the Games list (its final position).
+//     Stays at 12: this runs across a whole library, where cost multiplies.
+export const DEFAULT_MOVE_DEPTH = 18;
 export const DEFAULT_SCAN_DEPTH = 12;
 // Below ~6 the engine's verdicts are close to noise; above ~22 a whole-game
 // sweep on a phone takes long enough to be impractical.
