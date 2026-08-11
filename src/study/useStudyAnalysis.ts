@@ -1,12 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { BoardLine } from '@/components/chess/StudyBoard';
 import type { useStockfish } from '@/engine/useStockfish';
-import { getEvals, positionKey, putEval, putEvals, type PositionEval } from '@/study/db';
+import {
+  getBestAnalyzedDepth,
+  getEvals,
+  markGameAnalyzed,
+  positionKey,
+  putEvals,
+  type PositionEval,
+} from '@/study/db';
 import { MAX_BEST_LINES } from './useStudySettings';
-
-// Stepping through moves shouldn't queue a live search per ply — wait until the
-// board settles before spending the engine on the position you landed on.
-const LIVE_SEARCH_DEBOUNCE_MS = 350;
 
 type Engine = ReturnType<typeof useStockfish>;
 
@@ -15,56 +18,68 @@ export type StudyAnalysis = {
   moveEvals: (number | null)[];
   // Candidate lines per position, same indexing. Drives arrows and the panel.
   moveLines: (BoardLine[] | null)[];
-  // True while the sweep is still working through this game.
+  // True while a sweep is running.
   analyzing: boolean;
+  // Positions finished / total, for the progress readout. Null when idle.
+  progress: { done: number; total: number } | null;
+  // The depth this game is FULLY analysed at, or null if it never was. This is
+  // what's on screen — not a target, not a partial result.
+  analyzedDepth: number | null;
+  // Start a sweep at `depth`. Ignored while one is already running.
+  analyze: (depth: number) => void;
+  // Abandon the running sweep. Positions already done stay cached, but the game
+  // is NOT marked analysed, so it will need running again.
+  cancel: () => void;
 };
 
 export type UseStudyAnalysisArgs = {
-  // Every position of the open game. Its ARRAY IDENTITY is the gate for the
-  // whole hook — memoize it in the host, or the cache read restarts each render.
+  // Identifies the game for completion tracking. Null (no game open) means
+  // nothing can be loaded or marked.
+  gameId: string | null;
+  // Every position of the open game. Its ARRAY IDENTITY is the load gate, so
+  // memoize it in the host.
   positions: string[];
-  // False pauses the engine: a hidden tab, or a screen that isn't focused. Only
-  // the sweep stops; results already in hand stay put and it resumes where it
-  // left off.
+  // False pauses everything: a hidden tab, or a screen that isn't focused.
   active: boolean;
   engine: Engine;
-  moveDepth: number;
-  // The displayed ply, for the jump-ahead search.
-  index: number;
-  // Optional evals from elsewhere (the server's analysis rows), position-indexed,
-  // used to paint the eval bar before the on-device engine has run. They carry
-  // no lines and no known depth, so they are never written to the cache and
-  // never stop the sweep from searching that position properly.
+  // Optional evals from elsewhere (the server's analysis rows), position-indexed.
+  // They paint the bar before any on-device work but are never cached and never
+  // count towards a game being analysed.
   seedEvals?: (number | null)[] | null;
 };
 
+const EMPTY_LINES: (BoardLine[] | null)[] = [];
+
 /**
- * The engine side of a study board: reads what's cached, sweeps the rest, and
- * fills in ahead of itself when you jump somewhere the sweep hasn't reached.
+ * The engine side of a study board.
  *
- * Extracted from the Study tab so the post-game analysis screen gets exactly the
- * same behaviour — including the position cache, so a game analysed in one place
- * costs nothing to open in the other.
+ * Analysis is EXPLICIT: opening a game loads a previous result if one was ever
+ * finished, and otherwise leaves the board blank until the viewer asks for it.
+ * Nothing sweeps in the background.
+ *
+ * "Finished" is the whole point. A game is only loadable at a depth its sweep
+ * actually reached the end of (see markGameAnalyzed) — a half-swept game has
+ * some positions deep and some shallow, and presenting that as an analysis is
+ * how the eval bar ends up quietly lying. Partial position rows are still kept
+ * and reused, so re-running an interrupted sweep is quick; they just never
+ * decide what's displayed.
  */
 export function useStudyAnalysis({
+  gameId,
   positions,
   active,
   engine,
-  moveDepth,
-  index,
   seedEvals,
 }: UseStudyAnalysisArgs): StudyAnalysis {
   const [moveEvals, setMoveEvals] = useState<(number | null)[]>([]);
-  // All candidate lines per position, filled by the pre-analysis sweep. This is
-  // what makes stepping instant: by the time you reach a position its arrows and
-  // panel lines are already here.
-  const [moveLines, setMoveLines] = useState<(BoardLine[] | null)[]>([]);
-  const [analyzing, setAnalyzing] = useState(false);
-  // Which positions array the cache read has finished for — gates the fill loop.
-  const [cacheLoadedFor, setCacheLoadedFor] = useState<string[] | null>(null);
+  const [moveLines, setMoveLines] = useState<(BoardLine[] | null)[]>(EMPTY_LINES);
+  const [analyzedDepth, setAnalyzedDepth] = useState<number | null>(null);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  // Non-null asks the sweep effect to run at this depth.
+  const [request, setRequest] = useState<number | null>(null);
 
-  // Latest arrays, readable inside the async loops without re-subscribing, so
-  // returning to the board resumes rather than restarting.
+  // Lets the sweep read the current arrays without re-subscribing, so a re-run
+  // resumes rather than restarting.
   const moveEvalsRef = useRef(moveEvals);
   const moveLinesRef = useRef(moveLines);
   useEffect(() => {
@@ -73,21 +88,13 @@ export function useStudyAnalysis({
   useEffect(() => {
     moveLinesRef.current = moveLines;
   }, [moveLines]);
-
-  // The depth each position's displayed result was searched at, so the sweep can
-  // tell "already done deep enough" from "cached, but shallower than you now
-  // want". Nothing renders from it, so it's a ref rather than state.
+  // The depth each position's stored result was searched at, so a sweep can skip
+  // what's already deep enough. Nothing renders from it, hence a ref.
   const depthsRef = useRef<number[]>([]);
 
-  // ── cache read ─────────────────────────────────────────────────────────────
-  // Split deliberately from the sweep below. Resetting the arrays belongs to the
-  // GAME changing; running the engine belongs to the board being visible. Doing
-  // both in one effect meant every tab switch wiped the results and started
-  // over, which is exactly the "why is it re-analyzing?" behaviour.
+  // ── load ───────────────────────────────────────────────────────────────────
   useEffect(() => {
     let cancelled = false;
-    // Start from the seed (if any) rather than empty, so the eval bar is already
-    // populated on the first frame and only deepens from there.
     const seeded = () => {
       const arr: (number | null)[] = new Array(positions.length).fill(null);
       if (seedEvals) {
@@ -95,22 +102,24 @@ export function useStudyAnalysis({
       }
       return arr;
     };
-    setCacheLoadedFor(null);
+    setRequest(null);
+    setProgress(null);
+    setAnalyzedDepth(null);
     setMoveEvals(seeded());
     setMoveLines(new Array(positions.length).fill(null));
     depthsRef.current = new Array(positions.length).fill(-1);
+
+    if (!gameId) return;
+
     (async () => {
-      // Read the whole game's cached positions in one go, at WHATEVER depth they
-      // were searched. A game analysed in an earlier session fills its eval bar
-      // immediately instead of crawling left-to-right while the engine redoes
-      // work it already did — and a game analysed shallower than the current
-      // setting still shows its numbers while the sweep deepens them.
+      // The completion marker decides whether there's anything to show. Without
+      // one, whatever position rows exist are the residue of an abandoned sweep
+      // and are deliberately not displayed.
+      const best = await getBestAnalyzedDepth(gameId);
+      if (cancelled || best == null) return;
+
       const cached = await getEvals(positions);
       if (cancelled) return;
-      if (cached.size === 0) {
-        setCacheLoadedFor(positions);
-        return;
-      }
       const evalsArr = seeded();
       const linesArr: (BoardLine[] | null)[] = new Array(positions.length).fill(null);
       const depths: number[] = new Array(positions.length).fill(-1);
@@ -125,31 +134,22 @@ export function useStudyAnalysis({
       depthsRef.current = depths;
       setMoveEvals(evalsArr);
       setMoveLines(linesArr);
-      setCacheLoadedFor(positions);
+      setAnalyzedDepth(best);
     })();
     return () => {
       cancelled = true;
     };
-    // NOT keyed on moveDepth: the read no longer filters by depth, so changing
-    // the setting must not blank the board and re-read. It only needs to restart
-    // the sweep below, which has moveDepth in its own deps.
-  }, [positions, seedEvals]);
+  }, [gameId, positions, seedEvals]);
 
-  // ── fill sweep ─────────────────────────────────────────────────────────────
-  // Fill whatever the cache didn't cover. Reads the CURRENT arrays through a ref
-  // rather than resetting them, so leaving and returning resumes where it left
-  // off instead of restarting.
+  // ── sweep, on request only ─────────────────────────────────────────────────
   useEffect(() => {
-    // Wait for the cache read above to land. Both effects fire in the same
-    // commit when the game changes, so starting here immediately would read the
-    // PREVIOUS game's arrays out of the refs — and re-search positions the
-    // cache was about to supply.
-    if (!active || !engine.ready || positions.length === 0 || cacheLoadedFor !== positions) {
-      setAnalyzing(false);
-      return;
-    }
+    const depth = request;
+    if (depth == null || !gameId || !active || !engine.ready || positions.length === 0) return;
+
     let cancelled = false;
-    setAnalyzing(true);
+    let completed = false;
+    setProgress({ done: 0, total: positions.length });
+
     (async () => {
       const evalsArr = [...moveEvalsRef.current];
       const linesArr = [...moveLinesRef.current];
@@ -160,26 +160,24 @@ export function useStudyAnalysis({
       const pending: { fen: string; eval: PositionEval }[] = [];
       for (let i = 0; i < positions.length; i++) {
         if (cancelled) break;
-        // Two conditions have to hold to skip a position: it must already be
-        // searched at least as deep as the current setting, AND it must have the
-        // full line set. A single-line entry (from an older sweep or the games
-        // scan) still needs upgrading, or stepping onto it would come up short
-        // of arrows. Note the line test looks at LINES, not evals — a seeded
-        // eval must not suppress the search that produces its arrows.
-        const known = depths[i] ?? -1;
-        if (known >= moveDepth && (linesArr[i]?.length ?? 0) >= MAX_BEST_LINES) continue;
+        setProgress({ done: i, total: positions.length });
 
-        // Pre-analyse ALL lines, not just the best one. This is what makes
-        // stepping instant: the alternatives are already in hand by the time
-        // you arrive, instead of costing a live search per position.
+        // Skip only what's already searched at least this deep AND has the full
+        // line set. A single-line entry (from the games scan) still needs
+        // upgrading, or stepping onto it would come up short of arrows. The line
+        // test looks at LINES, not evals — a seeded eval must not suppress the
+        // search that produces its arrows.
+        if ((depths[i] ?? -1) >= depth && (linesArr[i]?.length ?? 0) >= MAX_BEST_LINES) {
+          continue;
+        }
+
         const res = await engine.evaluate(positions[i], {
-          depth: moveDepth,
+          depth,
           multipv: MAX_BEST_LINES,
         });
         if (cancelled) break;
-        const cp = res ? toCp(res.whiteCp, res.mate) : null;
 
-        evalsArr[i] = cp;
+        evalsArr[i] = res ? toCp(res.whiteCp, res.mate) : null;
         linesArr[i] = res
           ? res.lines
               .filter((l) => l.pv.length > 0)
@@ -200,81 +198,48 @@ export function useStudyAnalysis({
             },
           });
           // Batch the writes: one transaction per position would mean a disk
-          // write every few hundred ms for the whole sweep.
-          if (pending.length >= 20) {
-            void putEvals(pending.splice(0, pending.length));
-          }
+          // write every few hundred milliseconds for the whole sweep.
+          if (pending.length >= 20) void putEvals(pending.splice(0, pending.length));
         }
       }
       if (pending.length) void putEvals(pending);
-      if (!cancelled) setAnalyzing(false);
+
+      if (!cancelled) {
+        completed = true;
+        // The one place a game becomes loadable. Reaching here means every
+        // position was covered at this depth.
+        await markGameAnalyzed(gameId, depth, positions.length);
+        setAnalyzedDepth((prev) => (prev == null || depth > prev ? depth : prev));
+        setProgress(null);
+        setRequest(null);
+      }
     })();
-    return () => {
-      cancelled = true;
-      // Leaving the board (or switching games) abandons the loop — don't leave
-      // the spinner running for work that's no longer happening.
-      setAnalyzing(false);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [positions, active, engine.ready, cacheLoadedFor, moveDepth]);
-
-  // ── jump-ahead search ──────────────────────────────────────────────────────
-  // The sweep pre-analyses every position, so normally the board already has its
-  // lines and stepping is instant. This only covers the gap when you get AHEAD
-  // of the sweep — tapping a move deep in the list, or skipping to the end — by
-  // filling that one position out of order rather than leaving you to wait for
-  // the sweep to crawl there. It writes into the same moveLines array, so the
-  // board reads from one source either way.
-  useEffect(() => {
-    if (!active || !engine.ready) return;
-    const fen = positions[index];
-    if (!fen) return;
-    // Already covered (by the sweep or the cache) at the depth you're asking
-    // for — nothing to do.
-    if (
-      (depthsRef.current[index] ?? -1) >= moveDepth &&
-      (moveLinesRef.current[index]?.length ?? 0) >= MAX_BEST_LINES
-    )
-      return;
-
-    let cancelled = false;
-    const timer = setTimeout(() => {
-      engine
-        .evaluate(fen, { depth: moveDepth, multipv: MAX_BEST_LINES })
-        .then((res) => {
-          if (cancelled || !res) return;
-          const lines = res.lines.filter((l) => l.pv.length > 0);
-          if (lines.length === 0) return;
-          setMoveLines((prev) => {
-            const next = [...prev];
-            next[index] = lines.map((l) => ({ pv: l.pv, whiteCp: l.whiteCp, mate: l.mate }));
-            return next;
-          });
-          setMoveEvals((prev) => {
-            const next = [...prev];
-            next[index] =
-              res.whiteCp ?? (res.mate != null ? (res.mate > 0 ? 100000 : -100000) : null);
-            return next;
-          });
-          depthsRef.current[index] = res.depth;
-          void putEval(fen, {
-            cp: res.whiteCp,
-            mate: res.mate,
-            depth: res.depth,
-            lines: lines.map((l) => ({ pv: l.pv, cp: l.whiteCp, mate: l.mate })),
-          });
-        })
-        .catch(() => {
-          /* the sweep will reach this position anyway */
-        });
-    }, LIVE_SEARCH_DEBOUNCE_MS);
 
     return () => {
       cancelled = true;
-      clearTimeout(timer);
+      // An abandoned sweep leaves its position rows cached but marks nothing, so
+      // the game still counts as un-analysed and the re-run skips what's done.
+      if (!completed) {
+        setProgress(null);
+        setRequest(null);
+      }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [positions, index, active, engine.ready, moveLines, moveDepth]);
+  }, [request, gameId, positions, active, engine.ready]);
 
-  return { moveEvals, moveLines, analyzing };
+  const analyze = useCallback((depth: number) => {
+    setRequest((prev) => (prev == null ? depth : prev));
+  }, []);
+
+  const cancel = useCallback(() => setRequest(null), []);
+
+  return {
+    moveEvals,
+    moveLines,
+    analyzing: progress != null,
+    progress,
+    analyzedDepth,
+    analyze,
+    cancel,
+  };
 }

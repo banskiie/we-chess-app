@@ -20,7 +20,9 @@ import { type StoredEval } from '@/study/analysisCache';
 import {
   addPgnFile,
   getEval,
+  getEvals,
   listFiles,
+  positionKey,
   listGames,
   putEval,
   removePgnFile,
@@ -82,11 +84,8 @@ export default function Reader() {
   // post-game analysis screen, so depth carries between the two.
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settings = useStudySettings();
-  const { showArrows, bestLines, moveDepth, scanDepth } = settings;
+  const { showArrows, bestLines, moveDepth, scanDepth, changeMoveDepth } = settings;
   const boardRef = useRef<StudyBoardHandle>(null);
-
-  // The ply StudyBoard is displaying.
-  const [boardIndex, setBoardIndex] = useState(0);
 
   // The sheet stays open so orientation can be toggled repeatedly (and other
   // settings changed) without reopening it — the board sits above the sheet, so
@@ -127,6 +126,26 @@ export default function Reader() {
         finalFen: row.finalFen,
       })),
     );
+
+    // Pull every already-known overall eval up front, in ONE read, keyed on the
+    // final positions we stored earlier. Without this the Games tab walked the
+    // library game-by-game on every visit, flashing "Analyzing 3/40" through
+    // rows that were only ever cache hits — indistinguishable from a re-scan.
+    const withFen = g.filter((r) => r.finalFen);
+    if (withFen.length > 0) {
+      const cached = await getEvals(withFen.map((r) => r.finalFen as string));
+      if (cached.size > 0) {
+        setEvals((prev) => {
+          const next = { ...prev };
+          for (const r of withFen) {
+            const hit = cached.get(positionKey(r.finalFen as string));
+            // ply isn't stored with the eval and nothing in the list renders it.
+            if (hit) next[r.id] = { cp: hit.cp, mate: hit.mate, depth: hit.depth, ply: 0 };
+          }
+          return next;
+        });
+      }
+    }
     return g;
   }, []);
 
@@ -287,7 +306,6 @@ export default function Reader() {
         // raising the depth would leave the list showing shallow numbers.
         const known = evalsRef.current[g.id];
         if (known && known.depth >= scanDepth) continue;
-        setScanId(g.id);
 
         // The scored position: normally the game's last one, but if it ended in
         // checkmate/stalemate the engine has nothing to search there, so back up
@@ -333,6 +351,9 @@ export default function Reader() {
           if (hit.depth >= scanDepth) continue;
         }
 
+        // Only now does this game actually cost anything, so only now does the
+        // header claim to be analysing it.
+        setScanId(g.id);
         const res = await engine.evaluate(fen, { depth: scanDepth });
         if (cancelled) return;
         if (res) {
@@ -360,16 +381,25 @@ export default function Reader() {
   }, [tab, engine.ready, games, scanDepth]);
 
   // ── open-game per-move analysis ──────────────────────────────────────────
-  // The cache read, the MultiPV sweep and the jump-ahead search all live in
-  // useStudyAnalysis, shared with the post-game analysis screen so both boards
-  // behave identically and draw on the same position cache.
-  const { moveEvals, moveLines, analyzing: analyzingMoves } = useStudyAnalysis({
+  // Explicit, not automatic: this loads a previously FINISHED analysis if the
+  // game has one and otherwise waits for the depth button. Shared with the
+  // post-game analysis screen so both boards behave identically and draw on the
+  // same position cache.
+  const {
+    moveEvals,
+    moveLines,
+    analyzing: analyzingMoves,
+    progress: analysisProgress,
+    analyzedDepth,
+    analyze,
+  } = useStudyAnalysis({
+    gameId: selectedId,
     positions,
     active: boardVisible && focused,
     engine,
-    moveDepth,
-    index: boardIndex,
   });
+
+  const handleAnalyze = useCallback(() => analyze(moveDepth), [analyze, moveDepth]);
 
   const gameRows = useMemo<GameRow[]>(
     () =>
@@ -427,9 +457,11 @@ export default function Reader() {
             moveLines={moveLines}
             analyzing={analyzingMoves}
             visibleLines={bestLines}
-            onIndexChange={setBoardIndex}
-            // Placeholder: shows the target depth. Tapping does nothing yet.
             analysisDepth={moveDepth}
+            analyzedDepth={analyzedDepth}
+            analysisProgress={analysisProgress}
+            onChangeAnalysisDepth={changeMoveDepth}
+            onAnalyze={handleAnalyze}
           />
         </View>
 

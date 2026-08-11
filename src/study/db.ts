@@ -56,7 +56,7 @@ export function isPersistenceAvailable(): boolean {
 const DB_NAME = 'study.db';
 
 // Bump when the schema changes and add a matching step in `migrate`.
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 let dbPromise: Promise<SQLiteTypes.SQLiteDatabase> | null = null;
 // Every read/write below swallows its error and reports a cache miss, which is
@@ -175,6 +175,30 @@ async function migrate(db: SQLiteTypes.SQLiteDatabase): Promise<void> {
 
       DROP TABLE position_eval;
       ALTER TABLE position_eval_v2 RENAME TO position_eval;
+    `);
+  }
+
+  // v3: which games are COMPLETELY analysed, and at what depth.
+  //
+  // position_eval says what a single position is worth; it can't say whether a
+  // game's move list is whole. A half-finished sweep leaves a game with some
+  // positions at depth 16 and the rest at 12, and showing that as "analysed at
+  // 16" is a lie. A row here is written only when a sweep reached the END of a
+  // game at that depth, so opening a game can load the deepest depth it was
+  // actually finished at and ignore everything else.
+  //
+  // Partial position rows are still kept — they're keyed by position, so they
+  // stay useful to other games and make re-running an interrupted sweep quick.
+  // They just never decide what gets displayed.
+  if (current < 3) {
+    await db.execAsync(`
+      CREATE TABLE IF NOT EXISTS game_analysis (
+        game_id    TEXT NOT NULL,
+        depth      INTEGER NOT NULL,
+        ply_count  INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (game_id, depth)
+      );
     `);
   }
 
@@ -345,6 +369,76 @@ function parseLines(raw: string | null): StoredLine[] {
   }
 }
 
+// ── completed game analyses ──────────────────────────────────────────────────
+
+/**
+ * Record that a game's ENTIRE move list has been analysed at `depth`.
+ *
+ * Call this only after a sweep runs to the end without being cancelled. A row
+ * here is the single thing that makes an analysis loadable — the per-position
+ * evals alone can't distinguish "finished" from "abandoned halfway".
+ */
+export async function markGameAnalyzed(
+  gameId: string,
+  depth: number,
+  plyCount: number,
+): Promise<void> {
+  try {
+    const db = await getDb();
+    await db.runAsync(
+      `INSERT INTO game_analysis (game_id, depth, ply_count, updated_at)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(game_id, depth) DO UPDATE SET
+         ply_count = excluded.ply_count, updated_at = excluded.updated_at;`,
+      gameId,
+      depth,
+      plyCount,
+      Date.now(),
+    );
+  } catch {
+    // Best-effort: losing this only means the game is offered for analysis again.
+  }
+}
+
+/** The deepest depth this game was fully analysed at, or null if never. */
+export async function getBestAnalyzedDepth(gameId: string): Promise<number | null> {
+  try {
+    const db = await getDb();
+    const row = await db.getFirstAsync<{ depth: number | null }>(
+      'SELECT MAX(depth) AS depth FROM game_analysis WHERE game_id = ?;',
+      gameId,
+    );
+    return row?.depth ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Bulk form, so the library can show which games are analysed in one read. */
+export async function getBestAnalyzedDepths(
+  gameIds: string[],
+): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  if (gameIds.length === 0) return out;
+  try {
+    const db = await getDb();
+    for (let i = 0; i < gameIds.length; i += 400) {
+      const chunk = gameIds.slice(i, i + 400);
+      const placeholders = chunk.map(() => '?').join(',');
+      const rows = await db.getAllAsync<{ game_id: string; depth: number }>(
+        `SELECT game_id, MAX(depth) AS depth FROM game_analysis
+         WHERE game_id IN (${placeholders})
+         GROUP BY game_id;`,
+        ...chunk,
+      );
+      for (const r of rows) out.set(r.game_id, r.depth);
+    }
+  } catch {
+    // fall through with whatever was collected
+  }
+  return out;
+}
+
 // ── library ──────────────────────────────────────────────────────────────────
 
 export type LibraryFile = {
@@ -464,6 +558,12 @@ export async function removePgnFile(fileId: string): Promise<void> {
   try {
     const db = await getDb();
     await db.execAsync('PRAGMA foreign_keys = ON;');
+    // Completion markers are per GAME, so they'd otherwise outlive the games
+    // they describe and claim a re-imported file was already analysed.
+    await db.runAsync(
+      'DELETE FROM game_analysis WHERE game_id IN (SELECT id FROM game WHERE file_id = ?);',
+      fileId,
+    );
     await db.runAsync('DELETE FROM game WHERE file_id = ?;', fileId);
     await db.runAsync('DELETE FROM pgn_file WHERE id = ?;', fileId);
   } catch {

@@ -27,6 +27,7 @@ import { C, F } from '@/theme';
 import type { Color } from '@/types/api';
 import { uciToMove } from '@/chess/uci';
 import { findOpening } from '@/chess/openings';
+import { DEPTH_STEP, MAX_DEPTH, MIN_DEPTH } from '@/study/useStudySettings';
 import {
   evalToWhitePct,
   movesToPgn,
@@ -265,60 +266,67 @@ function BestMoveArrow({
   rank?: number;
 }) {
   const target = uci && uci.length >= 4 ? `${uci}|${flipped ? 1 : 0}` : undefined;
-  const [shown, setShown] = useState<string | undefined>(undefined);
+  // State holds ONLY the arrow being faded out, i.e. one that no longer has a
+  // target but must stay on screen until its fade finishes. A live arrow renders
+  // straight from `target`.
+  //
+  // It used to copy target into state on every change, which cost a whole render
+  // cycle per step: the first render after a move still drew the OLD arrow and
+  // only the second drew the new one. Under the move animation that reads as a
+  // lag rather than a frame.
+  const [fadingOut, setFadingOut] = useState<string | undefined>(undefined);
+  const shown = target ?? fadingOut;
   const opacity = useRef(new Animated.Value(0)).current;
-  // Whether the next paint should fade in (entering) or just appear (swapping).
-  const fadeInRef = useRef(true);
+  const prevTargetRef = useRef<string | undefined>(undefined);
 
-  useEffect(() => {
-    if (target === shown) return;
-    // Entering: nothing on the board yet, so ease it in.
-    if (!shown) {
-      fadeInRef.current = true;
-      setShown(target);
-      return;
-    }
-    // Swapping: an arrow is already on screen and stays on screen. Scrubbing
-    // through moves repaints instantly (fading there just made it blink), but a
-    // FLIP fades — the board is doing its own flip fade at the same time, and
-    // the two opacities multiply into one combined transition.
+  // useLayoutEffect, NOT useEffect: a passive effect runs after the frame is
+  // painted, so the arrow would show one frame at its new squares at full
+  // opacity before the fade started — reading as a jump, then a fade. Running
+  // before paint means the first frame at the new position is already correct.
+  useLayoutEffect(() => {
+    const prev = prevTargetRef.current;
+    if (target === prev) return;
+    prevTargetRef.current = target;
+
     if (target) {
-      fadeInRef.current = shown.split('|')[1] !== target.split('|')[1];
-      setShown(target);
+      if (fadingOut) setFadingOut(undefined);
+      // stopAnimation matters here: a fade-out may be in flight (the arrow was
+      // switching off when a new one arrived) and would otherwise keep driving
+      // opacity to 0 right after we set it to 1.
+      opacity.stopAnimation();
+      // Fade only when ENTERING (nothing was on screen) or when the board FLIPS
+      // — the board runs its own flip fade at the same time and the two
+      // opacities multiply into one combined transition. Scrubbing through moves
+      // repaints instantly; fading there just made it blink.
+      const entering = !prev;
+      const flipping = !!prev && prev.split('|')[1] !== target.split('|')[1];
+      if (!entering && !flipping) {
+        opacity.setValue(1);
+        return;
+      }
+      opacity.setValue(0);
+      Animated.timing(opacity, {
+        toValue: 1,
+        duration: FADE_IN_MS,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: true,
+      }).start();
       return;
     }
-    // Leaving: fade out, then clear.
+
+    // Leaving: keep drawing the last arrow while it fades, then drop it. Setting
+    // state from a layout effect re-renders before paint, so there's no frame
+    // where the arrow has vanished.
+    if (!prev) return;
+    setFadingOut(prev);
     Animated.timing(opacity, {
       toValue: 0,
       duration: FADE_OUT_MS,
       useNativeDriver: true,
     }).start(({ finished }) => {
-      if (finished) setShown(undefined);
+      if (finished) setFadingOut(undefined);
     });
-  }, [target, shown, opacity]);
-
-  // useLayoutEffect, NOT useEffect: a passive effect runs after the frame is
-  // painted, so the arrow would show one frame at its new squares at full
-  // opacity before the fade started — reading as a jump, then a fade. Running
-  // before paint means the first frame at the new position is already at 0.
-  useLayoutEffect(() => {
-    if (!shown) return;
-    // stopAnimation matters on the instant path: a fade-out may be in flight
-    // (arrow was switching off when a new one arrived) and would otherwise keep
-    // driving opacity to 0 right after we set it to 1.
-    opacity.stopAnimation();
-    if (!fadeInRef.current) {
-      opacity.setValue(1);
-      return;
-    }
-    opacity.setValue(0);
-    Animated.timing(opacity, {
-      toValue: 1,
-      duration: FADE_IN_MS,
-      easing: Easing.out(Easing.quad),
-      useNativeDriver: true,
-    }).start();
-  }, [shown, opacity]);
+  }, [target, fadingOut, opacity]);
 
   if (!shown || boardSize <= 0) return null;
   const [shownUci, shownFlip] = shown.split('|');
@@ -475,17 +483,17 @@ export type StudyBoardProps = {
   // Fires whenever the displayed ply changes, so the host knows which position
   // to run that live search against.
   onIndexChange?: (index: number) => void;
-  // PLACEHOLDER — the depth control in the playback board. `analysisDepth` is
-  // the number on the button; omitting it hides the button entirely. The tap
-  // handler is a prop so the host can own the eventual behaviour (re-analyse
-  // this game at this depth), but nothing supplies it yet — this is here to
-  // settle placement and sizing first.
-  //
-  // Note the number shown is the TARGET depth from board settings, not what the
-  // game has actually reached. Those differ mid-sweep, and which one belongs on
-  // the button is still open.
+  // The depth control in the playback board. `analysisDepth` is the target the
+  // popover's stepper edits; omitting it hides the button entirely.
   analysisDepth?: number;
-  onPressAnalysisDepth?: () => void;
+  // The depth this game is FULLY analysed at, or null when it never was. This
+  // is what's actually on screen, and it's what the button reports — a target
+  // you haven't run yet would be a claim about numbers that don't exist.
+  analyzedDepth?: number | null;
+  // Sweep progress while running, for the popover's readout.
+  analysisProgress?: { done: number; total: number } | null;
+  onChangeAnalysisDepth?: (depth: number) => void;
+  onAnalyze?: () => void;
   // Let the viewer pick up pieces on the board. Selecting a piece shows the
   // move hints (dot = quiet move, ring = capture) that the patched board library
   // draws for free — so this is the single switch that lights them up here.
@@ -518,7 +526,10 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
     visibleLines = 1,
     onIndexChange,
     analysisDepth,
-    onPressAnalysisDepth,
+    analyzedDepth,
+    analysisProgress,
+    onChangeAnalysisDepth,
+    onAnalyze,
     interactive = false,
   },
   ref,
@@ -571,6 +582,8 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
 
   // ── PGN editor ───────────────────────────────────────────────────────────
   const [editorVisible, setEditorVisible] = useState(false);
+  // The depth popover above the playback board's depth button.
+  const [depthOpen, setDepthOpen] = useState(false);
   const [draftText, setDraftText] = useState('');
   const [draftError, setDraftError] = useState<string | null>(null);
 
@@ -1302,19 +1315,106 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
           />
         </View>
 
-        {/* PLACEHOLDER: depth button. Renders the number and takes a press, but
-            no host wires onPressAnalysisDepth yet — placement first. */}
+        {/* Reports the depth this game is ANALYSED at — a dash when it isn't —
+            and opens the popover to change it and run. */}
         {analysisDepth != null ? (
           <Pressable
-            style={({ pressed }) => [styles.depthBtn, pressed && styles.depthBtnPressed]}
-            onPress={onPressAnalysisDepth}
-            accessibilityLabel={`Analysis depth ${analysisDepth}`}
+            style={({ pressed }) => [
+              styles.depthBtn,
+              analyzedDepth == null && styles.depthBtnUnanalyzed,
+              pressed && styles.depthBtnPressed,
+            ]}
+            onPress={() => setDepthOpen((v) => !v)}
+            accessibilityLabel={
+              analyzedDepth == null
+                ? 'Not analysed — tap to analyse'
+                : `Analysed to depth ${analyzedDepth}`
+            }
           >
-            <Ionicons name="pulse-outline" size={13} color={C.subtext} />
-            <Text style={styles.depthBtnText}>{analysisDepth}</Text>
+            <Ionicons
+              name="pulse-outline"
+              size={13}
+              color={analyzedDepth == null ? C.placeholder : C.subtext}
+            />
+            <Text
+              style={[styles.depthBtnText, analyzedDepth == null && styles.depthBtnTextOff]}
+            >
+              {analysisProgress
+                ? `${Math.round((analysisProgress.done / Math.max(1, analysisProgress.total)) * 100)}%`
+                : (analyzedDepth ?? '–')}
+            </Text>
           </Pressable>
         ) : null}
       </View>
+
+      {/* Depth popover. Anchored above the playback board rather than shown as a
+          sheet: it belongs to the button you just tapped, and the board stays
+          visible behind it. The backdrop is a sibling so a tap on a row inside
+          can't fall through and dismiss it. */}
+      {depthOpen && analysisDepth != null ? (
+        <>
+          <Pressable style={styles.depthBackdrop} onPress={() => setDepthOpen(false)} />
+          <View style={styles.depthPopover}>
+            <Text style={styles.depthPopoverStatus}>
+              {analysisProgress
+                ? `Analysing ${analysisProgress.done}/${analysisProgress.total}`
+                : analyzedDepth != null
+                  ? `Analysed to depth ${analyzedDepth}`
+                  : 'Not analysed yet'}
+            </Text>
+
+            <View style={styles.depthPopoverRow}>
+              <Text style={styles.depthPopoverLabel}>Depth</Text>
+              <View style={styles.stepper}>
+                <Pressable
+                  style={[
+                    styles.stepBtn,
+                    (analysisDepth <= MIN_DEPTH || !!analysisProgress) && styles.stepBtnDisabled,
+                  ]}
+                  disabled={analysisDepth <= MIN_DEPTH || !!analysisProgress}
+                  onPress={() =>
+                    onChangeAnalysisDepth?.(Math.max(MIN_DEPTH, analysisDepth - DEPTH_STEP))
+                  }
+                >
+                  <Ionicons name="remove" size={16} color={C.text} />
+                </Pressable>
+                <Text style={styles.stepValue}>{analysisDepth}</Text>
+                <Pressable
+                  style={[
+                    styles.stepBtn,
+                    (analysisDepth >= MAX_DEPTH || !!analysisProgress) && styles.stepBtnDisabled,
+                  ]}
+                  disabled={analysisDepth >= MAX_DEPTH || !!analysisProgress}
+                  onPress={() =>
+                    onChangeAnalysisDepth?.(Math.min(MAX_DEPTH, analysisDepth + DEPTH_STEP))
+                  }
+                >
+                  <Ionicons name="add" size={16} color={C.text} />
+                </Pressable>
+              </View>
+            </View>
+
+            <Pressable
+              style={({ pressed }) => [
+                styles.analyzeBtn,
+                pressed && styles.analyzeBtnPressed,
+                !!analysisProgress && styles.analyzeBtnDisabled,
+              ]}
+              disabled={!!analysisProgress}
+              onPress={() => {
+                onAnalyze?.();
+                setDepthOpen(false);
+              }}
+            >
+              <Text style={styles.analyzeBtnText}>
+                {analyzedDepth != null && analyzedDepth >= analysisDepth
+                  ? 'Re-analyse'
+                  : 'Analyse'}
+              </Text>
+            </Pressable>
+          </View>
+        </>
+      ) : null}
     </View>
   );
 });
@@ -1637,7 +1737,59 @@ const styles = StyleSheet.create({
     borderColor: C.border,
   },
   depthBtnPressed: { backgroundColor: C.border },
+  // Un-analysed reads as an empty slot rather than a filled control, so the
+  // difference between "depth 14" and "nothing here yet" is visible at a glance.
+  depthBtnUnanalyzed: { backgroundColor: 'transparent' },
   depthBtnText: { fontFamily: F.bold, fontSize: 13, color: C.text },
+  depthBtnTextOff: { color: C.placeholder },
+
+  depthBackdrop: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
+  depthPopover: {
+    position: 'absolute',
+    right: 6,
+    // Clears the playback board (44px control + its padding) so the popover sits
+    // directly above the button that opened it.
+    bottom: 54,
+    minWidth: 190,
+    padding: 12,
+    gap: 10,
+    borderRadius: 12,
+    backgroundColor: C.sheet,
+    borderWidth: 1,
+    borderColor: C.border,
+    // Android needs elevation for this to sit above the controls' own surface.
+    elevation: 8,
+  },
+  depthPopoverStatus: { fontFamily: F.semiBold, fontSize: 12, color: C.subtext },
+  depthPopoverRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  depthPopoverLabel: { fontFamily: F.semiBold, fontSize: 14, color: C.text },
+  stepper: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  stepBtn: {
+    width: 30,
+    height: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 7,
+    backgroundColor: C.card,
+  },
+  stepBtnDisabled: { opacity: 0.35 },
+  stepValue: {
+    minWidth: 26,
+    textAlign: 'center',
+    fontFamily: F.bold,
+    fontSize: 15,
+    color: C.text,
+  },
+  analyzeBtn: {
+    height: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 9,
+    backgroundColor: C.accent,
+  },
+  analyzeBtnPressed: { opacity: 0.85 },
+  analyzeBtnDisabled: { opacity: 0.4 },
+  analyzeBtnText: { fontFamily: F.bold, fontSize: 14, color: '#1C1C1E' },
   // 44 is the smallest comfortable touch target, so the bar shrinks by cutting
   // the surrounding padding rather than going below it.
   ctrlBtn: {

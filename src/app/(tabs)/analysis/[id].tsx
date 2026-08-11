@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
@@ -73,14 +73,28 @@ export default function AnalysisScreen() {
     return positions.map((_, i) => (i === 0 ? null : (byMove.get(i - 1) ?? null)));
   }, [analysisRows, positions]);
 
-  const { moveEvals, moveLines, analyzing } = useStudyAnalysis({
+  const {
+    moveEvals,
+    moveLines,
+    analyzing,
+    progress: analysisProgress,
+    analyzedDepth,
+    analyze,
+  } = useStudyAnalysis({
+    // Saved games aren't in the study library, so the completion marker is keyed
+    // on the server game id. It shares the same table and the same position
+    // cache as the Study tab.
+    gameId: id ?? null,
     positions,
     active: focused,
     engine,
-    moveDepth: settings.moveDepth,
-    index: boardIndex,
     seedEvals,
   });
+
+  const handleAnalyze = useCallback(
+    () => analyze(settings.moveDepth),
+    [analyze, settings.moveDepth],
+  );
 
   if (gameLoading || analysisLoading) {
     return (
@@ -143,7 +157,11 @@ export default function AnalysisScreen() {
           analyzing={analyzing}
           showArrows={settings.showArrows}
           visibleLines={settings.bestLines}
-          onIndexChange={setBoardIndex}
+          analysisDepth={settings.moveDepth}
+          analyzedDepth={analyzedDepth}
+          analysisProgress={analysisProgress}
+          onChangeAnalysisDepth={settings.changeMoveDepth}
+          onAnalyze={handleAnalyze}
         />
       </View>
 
