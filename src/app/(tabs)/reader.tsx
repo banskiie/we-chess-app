@@ -428,6 +428,8 @@ export default function Reader() {
             analyzing={analyzingMoves}
             visibleLines={bestLines}
             onIndexChange={setBoardIndex}
+            // Placeholder: shows the target depth. Tapping does nothing yet.
+            analysisDepth={moveDepth}
           />
         </View>
 

@@ -475,6 +475,17 @@ export type StudyBoardProps = {
   // Fires whenever the displayed ply changes, so the host knows which position
   // to run that live search against.
   onIndexChange?: (index: number) => void;
+  // PLACEHOLDER — the depth control in the playback board. `analysisDepth` is
+  // the number on the button; omitting it hides the button entirely. The tap
+  // handler is a prop so the host can own the eventual behaviour (re-analyse
+  // this game at this depth), but nothing supplies it yet — this is here to
+  // settle placement and sizing first.
+  //
+  // Note the number shown is the TARGET depth from board settings, not what the
+  // game has actually reached. Those differ mid-sweep, and which one belongs on
+  // the button is still open.
+  analysisDepth?: number;
+  onPressAnalysisDepth?: () => void;
   // Let the viewer pick up pieces on the board. Selecting a piece shows the
   // move hints (dot = quiet move, ring = capture) that the patched board library
   // draws for free — so this is the single switch that lights them up here.
@@ -506,6 +517,8 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
     showArrows = true,
     visibleLines = 1,
     onIndexChange,
+    analysisDepth,
+    onPressAnalysisDepth,
     interactive = false,
   },
   ref,
@@ -1253,37 +1266,54 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
           arrow toggle live in the host's settings menu; loading a PGN is in its
           header. */}
       <View style={styles.controls}>
-        {/* One media-transport family: |◀ ◀ ▶ ▶| — the outlined chevrons sat
-            oddly next to the solid skip glyphs. Single solid triangle = one
-            move; the barred ones jump to the ends. */}
-        <CtrlBtn
-          icon="play-skip-back"
-          size={22}
-          disabled={atStart}
-          onPress={() => navigateTo(0)}
-        />
-        {/* Hold to keep stepping. The step itself fires on press-in, so there's
-            no extra move when you let go after a hold. */}
-        <CtrlBtn
-          icon="caret-back"
-          size={26}
-          disabled={atStart}
-          onPressIn={() => startHold(-1)}
-          onPressOut={stopHold}
-        />
-        <CtrlBtn
-          icon="caret-forward"
-          size={26}
-          disabled={atEnd}
-          onPressIn={() => startHold(1)}
-          onPressOut={stopHold}
-        />
-        <CtrlBtn
-          icon="play-skip-forward"
-          size={22}
-          disabled={atEnd}
-          onPress={() => navigateTo(parsedMoves.length)}
-        />
+        {/* The transport keeps its own evenly-spaced group so adding the depth
+            button beside it doesn't re-space the four step controls. */}
+        <View style={styles.controlsTransport}>
+          {/* One media-transport family: |◀ ◀ ▶ ▶| — the outlined chevrons sat
+              oddly next to the solid skip glyphs. Single solid triangle = one
+              move; the barred ones jump to the ends. */}
+          <CtrlBtn
+            icon="play-skip-back"
+            size={22}
+            disabled={atStart}
+            onPress={() => navigateTo(0)}
+          />
+          {/* Hold to keep stepping. The step itself fires on press-in, so there's
+              no extra move when you let go after a hold. */}
+          <CtrlBtn
+            icon="caret-back"
+            size={26}
+            disabled={atStart}
+            onPressIn={() => startHold(-1)}
+            onPressOut={stopHold}
+          />
+          <CtrlBtn
+            icon="caret-forward"
+            size={26}
+            disabled={atEnd}
+            onPressIn={() => startHold(1)}
+            onPressOut={stopHold}
+          />
+          <CtrlBtn
+            icon="play-skip-forward"
+            size={22}
+            disabled={atEnd}
+            onPress={() => navigateTo(parsedMoves.length)}
+          />
+        </View>
+
+        {/* PLACEHOLDER: depth button. Renders the number and takes a press, but
+            no host wires onPressAnalysisDepth yet — placement first. */}
+        {analysisDepth != null ? (
+          <Pressable
+            style={({ pressed }) => [styles.depthBtn, pressed && styles.depthBtnPressed]}
+            onPress={onPressAnalysisDepth}
+            accessibilityLabel={`Analysis depth ${analysisDepth}`}
+          >
+            <Ionicons name="pulse-outline" size={13} color={C.subtext} />
+            <Text style={styles.depthBtnText}>{analysisDepth}</Text>
+          </Pressable>
+        ) : null}
       </View>
     </View>
   );
@@ -1580,13 +1610,34 @@ const styles = StyleSheet.create({
   controls: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-around',
+    justifyContent: 'space-between',
     paddingVertical: 2,
     paddingHorizontal: 6,
     backgroundColor: C.card,
     borderTopWidth: 1,
     borderTopColor: C.border,
   },
+  controlsTransport: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-around',
+  },
+  // Pill rather than another 44px round button: it sits beside the transport
+  // family without reading as a fifth step control.
+  depthBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    height: 30,
+    paddingHorizontal: 10,
+    borderRadius: 15,
+    backgroundColor: C.sheet,
+    borderWidth: 1,
+    borderColor: C.border,
+  },
+  depthBtnPressed: { backgroundColor: C.border },
+  depthBtnText: { fontFamily: F.bold, fontSize: 13, color: C.text },
   // 44 is the smallest comfortable touch target, so the bar shrinks by cutting
   // the surrounding padding rather than going below it.
   ctrlBtn: {
