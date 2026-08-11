@@ -56,9 +56,14 @@ export function isPersistenceAvailable(): boolean {
 const DB_NAME = 'study.db';
 
 // Bump when the schema changes and add a matching step in `migrate`.
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 
 let dbPromise: Promise<SQLiteTypes.SQLiteDatabase> | null = null;
+// Every read/write below swallows its error and reports a cache miss, which is
+// the right behaviour per call but makes a broken database look exactly like an
+// empty one: analysis silently re-runs forever with nothing in the logs. Warn
+// once, loudly, so that failure mode is visible.
+let openFailureLogged = false;
 
 /**
  * Opens (and migrates) the database once, reusing the connection thereafter.
@@ -74,6 +79,14 @@ export function getDb(): Promise<SQLiteTypes.SQLiteDatabase> {
         return db;
       })
       .catch((err) => {
+        if (!openFailureLogged) {
+          openFailureLogged = true;
+          console.warn(
+            '[study/db] could not open the study database — analysis will not ' +
+              'persist and every game will be re-analysed on each launch:',
+            err,
+          );
+        }
         // Don't cache a failed open — a later call should be able to retry.
         dbPromise = null;
         throw err;
@@ -83,8 +96,14 @@ export function getDb(): Promise<SQLiteTypes.SQLiteDatabase> {
 }
 
 async function migrate(db: SQLiteTypes.SQLiteDatabase): Promise<void> {
-  // WAL keeps reads from blocking the analysis loop's writes.
-  await db.execAsync('PRAGMA journal_mode = WAL;');
+  // WAL keeps reads from blocking the analysis loop's writes. Isolated: this
+  // PRAGMA returns a row, and if that ever upsets the driver it must not take
+  // the whole open down with it — the database works fine without WAL.
+  try {
+    await db.execAsync('PRAGMA journal_mode = WAL;');
+  } catch (err) {
+    console.warn('[study/db] could not enable WAL (continuing without it):', err);
+  }
 
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version;');
   const current = row?.user_version ?? 0;
@@ -127,6 +146,38 @@ async function migrate(db: SQLiteTypes.SQLiteDatabase): Promise<void> {
     `);
   }
 
+  // v2: one row per (position, DEPTH) instead of one row per position.
+  //
+  // v1 kept only the deepest result, which meant changing the depth setting
+  // discarded nothing but could no longer *find* anything: a request for depth
+  // 14 doesn't match a stored depth-12 row, so a whole library analysed at 12
+  // silently re-analysed from scratch. Keeping every depth means the shallower
+  // work stays readable and can be shown immediately while the engine deepens.
+  //
+  // `line_count` exists only for the conflict rule below — at equal depth, a
+  // 3-line MultiPV result should replace a 1-line one, never the reverse.
+  // Migrated rows get 0 so any new write at that depth wins.
+  if (current < 2) {
+    await db.execAsync(`
+      CREATE TABLE IF NOT EXISTS position_eval_v2 (
+        fen        TEXT NOT NULL,
+        depth      INTEGER NOT NULL,
+        line_count INTEGER NOT NULL DEFAULT 0,
+        cp         INTEGER,
+        mate       INTEGER,
+        pv         TEXT,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (fen, depth)
+      );
+
+      INSERT OR IGNORE INTO position_eval_v2 (fen, depth, line_count, cp, mate, pv, updated_at)
+        SELECT fen, depth, 0, cp, mate, pv, updated_at FROM position_eval;
+
+      DROP TABLE position_eval;
+      ALTER TABLE position_eval_v2 RENAME TO position_eval;
+    `);
+  }
+
   await db.execAsync(`PRAGMA user_version = ${SCHEMA_VERSION};`);
 }
 
@@ -165,17 +216,21 @@ export function positionKey(fen: string): string {
 type EvalRow = { depth: number; cp: number | null; mate: number | null; pv: string | null };
 
 /**
- * The stored eval for a position, or null when nothing is cached at `minDepth`
- * or deeper. Passing `minDepth` means raising the depth setting re-analyses
- * rather than silently serving shallower work as if it were current.
+ * The DEEPEST eval stored for a position, whatever depth that is, or null when
+ * the position has never been analysed.
+ *
+ * There is deliberately no `minDepth` filter. Filtering here was what made a
+ * library analysed at depth 12 re-analyse from scratch the moment the depth
+ * setting moved to 14 — the work was still in the table, just no longer
+ * visible. Callers get whatever is cached, show it immediately, and compare
+ * `.depth` against their target to decide whether to search again.
  */
-export async function getEval(fen: string, minDepth = 0): Promise<PositionEval | null> {
+export async function getEval(fen: string): Promise<PositionEval | null> {
   try {
     const db = await getDb();
     const row = await db.getFirstAsync<EvalRow>(
-      'SELECT depth, cp, mate, pv FROM position_eval WHERE fen = ? AND depth >= ?;',
+      'SELECT depth, cp, mate, pv FROM position_eval WHERE fen = ? ORDER BY depth DESC LIMIT 1;',
       positionKey(fen),
-      minDepth,
     );
     if (!row) return null;
     return { cp: row.cp, mate: row.mate, depth: row.depth, lines: parseLines(row.pv) };
@@ -185,10 +240,7 @@ export async function getEval(fen: string, minDepth = 0): Promise<PositionEval |
 }
 
 /** Same as getEval but for many positions at once (the per-move sweep). */
-export async function getEvals(
-  fens: string[],
-  minDepth = 0,
-): Promise<Map<string, PositionEval>> {
+export async function getEvals(fens: string[]): Promise<Map<string, PositionEval>> {
   const out = new Map<string, PositionEval>();
   if (fens.length === 0) return out;
   try {
@@ -198,10 +250,13 @@ export async function getEvals(
     for (let i = 0; i < keys.length; i += 400) {
       const chunk = keys.slice(i, i + 400);
       const placeholders = chunk.map(() => '?').join(',');
+      // SQLite-specific: with a bare MAX() aggregate, the other selected columns
+      // come from the row that supplied the maximum. That gives one row per
+      // position — its deepest — without a correlated subquery per key.
       const rows = await db.getAllAsync<EvalRow & { fen: string }>(
-        `SELECT fen, depth, cp, mate, pv FROM position_eval
-         WHERE depth >= ? AND fen IN (${placeholders});`,
-        minDepth,
+        `SELECT fen, MAX(depth) AS depth, cp, mate, pv FROM position_eval
+         WHERE fen IN (${placeholders})
+         GROUP BY fen;`,
         ...chunk,
       );
       for (const r of rows) {
@@ -215,32 +270,34 @@ export async function getEvals(
 }
 
 /**
- * Store an eval.
+ * Store an eval, keyed by position AND depth, so every depth a position has
+ * been searched at is kept rather than only the deepest.
  *
- * The upsert is CONDITIONAL on the incoming depth being at least the stored
- * one. Without that guard, lowering the depth setting (or a quick shallow pass
- * over a position that was already searched deeply) would quietly throw away
- * better work — the kind of corruption you would not notice until the numbers
- * had already drifted.
+ * The only conflict is a re-search at the SAME depth, where the result with
+ * more lines wins: the games scan searches one line and the board sweep three,
+ * and a later single-line pass must not clobber the three-line entry the arrows
+ * are drawn from.
  */
 export async function putEval(fen: string, e: PositionEval): Promise<void> {
   try {
     const db = await getDb();
+    const lines = e.lines ?? [];
     await db.runAsync(
-      `INSERT INTO position_eval (fen, depth, cp, mate, pv, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?)
-       ON CONFLICT(fen) DO UPDATE SET
-         depth      = excluded.depth,
+      `INSERT INTO position_eval (fen, depth, line_count, cp, mate, pv, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(fen, depth) DO UPDATE SET
+         line_count = excluded.line_count,
          cp         = excluded.cp,
          mate       = excluded.mate,
          pv         = excluded.pv,
          updated_at = excluded.updated_at
-       WHERE excluded.depth >= position_eval.depth;`,
+       WHERE excluded.line_count >= position_eval.line_count;`,
       positionKey(fen),
       e.depth,
+      lines.length,
       e.cp,
       e.mate,
-      JSON.stringify(e.lines ?? []),
+      JSON.stringify(lines),
       Date.now(),
     );
   } catch {

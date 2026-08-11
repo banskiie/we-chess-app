@@ -319,15 +319,18 @@ export default function Reader() {
           void setGameFinalFen(g.id, fen);
         }
 
-        // Cached from a previous session? Then this game costs nothing.
-        const hit = await getEval(fen, scanDepth);
+        // Anything cached from a previous session shows straight away, whatever
+        // depth it was searched at — a shallower number beats a dash while the
+        // engine works. Only when it's below the current setting do we search
+        // again, and the row updates in place when that lands.
+        const hit = await getEval(fen);
         if (cancelled) return;
         if (hit) {
           setEvals((prev) => ({
             ...prev,
             [g.id]: { cp: hit.cp, mate: hit.mate, depth: hit.depth, ply },
           }));
-          continue;
+          if (hit.depth >= scanDepth) continue;
         }
 
         const res = await engine.evaluate(fen, { depth: scanDepth });

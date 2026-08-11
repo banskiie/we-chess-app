@@ -74,6 +74,11 @@ export function useStudyAnalysis({
     moveLinesRef.current = moveLines;
   }, [moveLines]);
 
+  // The depth each position's displayed result was searched at, so the sweep can
+  // tell "already done deep enough" from "cached, but shallower than you now
+  // want". Nothing renders from it, so it's a ref rather than state.
+  const depthsRef = useRef<number[]>([]);
+
   // ── cache read ─────────────────────────────────────────────────────────────
   // Split deliberately from the sweep below. Resetting the arrays belongs to the
   // GAME changing; running the engine belongs to the board being visible. Doing
@@ -93,11 +98,14 @@ export function useStudyAnalysis({
     setCacheLoadedFor(null);
     setMoveEvals(seeded());
     setMoveLines(new Array(positions.length).fill(null));
+    depthsRef.current = new Array(positions.length).fill(-1);
     (async () => {
-      // Read the whole game's cached positions in one go. A game analyzed in an
-      // earlier session fills its eval bar immediately instead of crawling
-      // left-to-right while the engine redoes work it already did.
-      const cached = await getEvals(positions, moveDepth);
+      // Read the whole game's cached positions in one go, at WHATEVER depth they
+      // were searched. A game analysed in an earlier session fills its eval bar
+      // immediately instead of crawling left-to-right while the engine redoes
+      // work it already did — and a game analysed shallower than the current
+      // setting still shows its numbers while the sweep deepens them.
+      const cached = await getEvals(positions);
       if (cancelled) return;
       if (cached.size === 0) {
         setCacheLoadedFor(positions);
@@ -105,13 +113,16 @@ export function useStudyAnalysis({
       }
       const evalsArr = seeded();
       const linesArr: (BoardLine[] | null)[] = new Array(positions.length).fill(null);
+      const depths: number[] = new Array(positions.length).fill(-1);
       for (let i = 0; i < positions.length; i++) {
         const hit = cached.get(positionKey(positions[i]));
         if (hit) {
           evalsArr[i] = hit.cp ?? (hit.mate != null ? (hit.mate > 0 ? 1e5 : -1e5) : null);
           linesArr[i] = hit.lines.map((l) => ({ pv: l.pv, whiteCp: l.cp, mate: l.mate }));
+          depths[i] = hit.depth;
         }
       }
+      depthsRef.current = depths;
       setMoveEvals(evalsArr);
       setMoveLines(linesArr);
       setCacheLoadedFor(positions);
@@ -119,7 +130,10 @@ export function useStudyAnalysis({
     return () => {
       cancelled = true;
     };
-  }, [positions, moveDepth, seedEvals]);
+    // NOT keyed on moveDepth: the read no longer filters by depth, so changing
+    // the setting must not blank the board and re-read. It only needs to restart
+    // the sweep below, which has moveDepth in its own deps.
+  }, [positions, seedEvals]);
 
   // ── fill sweep ─────────────────────────────────────────────────────────────
   // Fill whatever the cache didn't cover. Reads the CURRENT arrays through a ref
@@ -139,18 +153,21 @@ export function useStudyAnalysis({
     (async () => {
       const evalsArr = [...moveEvalsRef.current];
       const linesArr = [...moveLinesRef.current];
+      const depths = depthsRef.current;
       const toCp = (cp: number | null, mate: number | null) =>
         cp ?? (mate != null ? (mate > 0 ? 100000 : -100000) : null);
 
       const pending: { fen: string; eval: PositionEval }[] = [];
       for (let i = 0; i < positions.length; i++) {
         if (cancelled) break;
-        // Skip only positions whose FULL line set is known. A single-line entry
-        // (from an older sweep or the games scan) still needs upgrading, or
-        // stepping onto it would come up short of arrows. Note this looks at
-        // LINES, not evals — a seeded eval must not suppress the search that
-        // produces its arrows.
-        if ((linesArr[i]?.length ?? 0) >= MAX_BEST_LINES) continue;
+        // Two conditions have to hold to skip a position: it must already be
+        // searched at least as deep as the current setting, AND it must have the
+        // full line set. A single-line entry (from an older sweep or the games
+        // scan) still needs upgrading, or stepping onto it would come up short
+        // of arrows. Note the line test looks at LINES, not evals — a seeded
+        // eval must not suppress the search that produces its arrows.
+        const known = depths[i] ?? -1;
+        if (known >= moveDepth && (linesArr[i]?.length ?? 0) >= MAX_BEST_LINES) continue;
 
         // Pre-analyse ALL lines, not just the best one. This is what makes
         // stepping instant: the alternatives are already in hand by the time
@@ -168,6 +185,7 @@ export function useStudyAnalysis({
               .filter((l) => l.pv.length > 0)
               .map((l) => ({ pv: l.pv, whiteCp: l.whiteCp, mate: l.mate }))
           : null;
+        if (res) depths[i] = res.depth;
         setMoveEvals([...evalsArr]);
         setMoveLines([...linesArr]);
 
@@ -211,8 +229,13 @@ export function useStudyAnalysis({
     if (!active || !engine.ready) return;
     const fen = positions[index];
     if (!fen) return;
-    // Already covered (by the sweep or the cache) — nothing to do.
-    if ((moveLinesRef.current[index]?.length ?? 0) >= MAX_BEST_LINES) return;
+    // Already covered (by the sweep or the cache) at the depth you're asking
+    // for — nothing to do.
+    if (
+      (depthsRef.current[index] ?? -1) >= moveDepth &&
+      (moveLinesRef.current[index]?.length ?? 0) >= MAX_BEST_LINES
+    )
+      return;
 
     let cancelled = false;
     const timer = setTimeout(() => {
@@ -233,6 +256,7 @@ export function useStudyAnalysis({
               res.whiteCp ?? (res.mate != null ? (res.mate > 0 ? 100000 : -100000) : null);
             return next;
           });
+          depthsRef.current[index] = res.depth;
           void putEval(fen, {
             cp: res.whiteCp,
             mate: res.mate,
