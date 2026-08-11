@@ -12,6 +12,8 @@ import {
 } from 'react-native';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import CopyrightFooter from '@/components/CopyrightFooter';
+import PasswordInput from '@/components/PasswordInput';
 import { C, F } from '@/theme';
 
 import { register } from '@/api/auth';
@@ -61,8 +63,6 @@ export default function Register() {
           keyboardDismissMode="on-drag"
           showsVerticalScrollIndicator={false}
         >
-          <Text style={styles.title}>Create Account</Text>
-
           <View style={styles.form}>
             <TextInput
               style={styles.input}
@@ -95,12 +95,10 @@ export default function Register() {
               value={email}
               onChangeText={setEmail}
             />
-            <TextInput
+            <PasswordInput
               ref={passwordRef}
               style={styles.input}
               placeholder="Password (min. 6 characters)"
-              placeholderTextColor={C.placeholder}
-              secureTextEntry
               autoComplete="new-password"
               textContentType="newPassword"
               returnKeyType="done"
@@ -124,6 +122,8 @@ export default function Register() {
             </Pressable>
           </View>
         </ScrollView>
+
+        <CopyrightFooter />
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -138,7 +138,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 32,
     paddingVertical: 32,
   },
-  title: { fontFamily: F.bold, fontSize: 32, textAlign: 'center', marginBottom: 40, color: C.text },
   form: { gap: 12 },
   input: {
     borderWidth: 1,

@@ -55,18 +55,16 @@ export type { PgnLoadResult };
 // Android SAF directory grants are persistable — once the user picks a folder
 // (e.g. Downloads), remember it so future downloads save there silently.
 const DOWNLOAD_DIR_KEY = 'pgn_download_dir_uri';
-const EVAL_BAR_WIDTH = 14;
+const EVAL_BAR_WIDTH = 9;
 const EVAL_BAR_GAP = 0; // eval bar sits flush against the board
 // Eval bar slide. Short enough to keep up when you hold down the step button —
 // at 350ms each move's animation was still running when the next one started, so
 // the bar visibly trailed the position.
 const EVAL_ANIM_MS = 180;
-// Lichess-style eval gauge tick lines — evenly spaced every 12.5% (center at
-// 50% is the "equal" line, drawn a bit stronger).
-const EVAL_TICKS = [12.5, 25, 37.5, 50, 62.5, 75, 87.5];
-// Kept as constants because the render offsets each tick by half its thickness
-// to centre it on its mark — the styles alone aren't enough to compute that.
-const EVAL_TICK_H = 2;
+// Only the "equal" line at 50% is drawn. The 12.5% gauge ticks Lichess uses were
+// noise at this width — the centre mark is the one you actually read against.
+// Kept as a constant because the render offsets the tick by half its thickness
+// to centre it on the mark; the style alone isn't enough to compute that.
 const EVAL_TICK_MID_H = 3;
 // The move list is the FLEXIBLE element in the column: the board is a fixed
 // square (width-driven), the engine panel and playback board size to content,
@@ -211,23 +209,15 @@ function EvalBar({ cp, flipped, boardHeight }: { cp: number | null; flipped: boo
           <Animated.View style={[styles.evalBarWhite, { height: whiteH }]} />
         </>
       )}
-      {/* Lichess-style tick dividers overlaid across the fill. `top` places an
-          element's TOP edge, so each tick is pulled up by half its thickness to
-          straddle its mark instead of hanging below it — most visible on the
-          centre line, which otherwise sits entirely below true centre. */}
-      {EVAL_TICKS.map((pct) => {
-        const thickness = pct === 50 ? EVAL_TICK_MID_H : EVAL_TICK_H;
-        return (
-          <View
-            key={pct}
-            style={[
-              styles.evalTick,
-              pct === 50 && styles.evalTickMid,
-              { top: Math.round((pct / 100) * boardHeight - thickness / 2) },
-            ]}
-          />
-        );
-      })}
+      {/* The "equal" mark at 50%, overlaid across the fill. `top` places an
+          element's TOP edge, so it's pulled up by half its thickness to straddle
+          the mark instead of hanging entirely below true centre. */}
+      <View
+        style={[
+          styles.evalTickMid,
+          { top: Math.round(boardHeight / 2 - EVAL_TICK_MID_H / 2) },
+        ]}
+      />
     </View>
   );
 }
@@ -1470,18 +1460,12 @@ const styles = StyleSheet.create({
   },
   evalBarBlack: { backgroundColor: '#1E1E1E' },
   evalBarWhite: { backgroundColor: '#EFEFEF' },
-  // Horizontal tick line — a mid-gray that reads on both the white and black
-  // halves of the bar (like Lichess's eval-gauge ticks). Thick + prominent.
-  evalTick: {
+  // The "equal" line at 50% — the only gauge mark left. Uses the board's
+  // dark-square brown so it reads as part of the board rather than a grey rule.
+  evalTickMid: {
     position: 'absolute',
     left: 0,
     right: 0,
-    height: EVAL_TICK_H,
-    backgroundColor: '#808080',
-  },
-  // The "equal" line at 50%. Uses the board's dark-square brown so the centre
-  // mark reads as part of the board rather than another grey gauge line.
-  evalTickMid: {
     height: EVAL_TICK_MID_H,
     backgroundColor: LICHESS_BROWN.black,
   },

@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import CopyrightFooter from '@/components/CopyrightFooter';
 import { C, F } from '@/theme';
 
 import { getProfile, logout, updateProfile, type Profile } from '@/api/auth';
@@ -77,6 +78,10 @@ export default function Settings() {
           <Text style={styles.rowTextDanger}>Log Out</Text>
         </Pressable>
       </View>
+
+      {/* `marginTop: auto` parks this at the bottom of the screen without a
+          spacer view, however few sections are above it. */}
+      <CopyrightFooter style={styles.footer} />
     </SafeAreaView>
   );
 }
@@ -116,4 +121,5 @@ const styles = StyleSheet.create({
   rowTitle: { fontFamily: F.semiBold, fontSize: 16, color: C.text },
   rowSubtitle: { fontFamily: F.regular, fontSize: 12.5, color: C.subtext, lineHeight: 17 },
   rowTextDanger: { fontFamily: F.semiBold, fontSize: 16, color: C.danger },
+  footer: { marginTop: 'auto' },
 });

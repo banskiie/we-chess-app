@@ -13,6 +13,8 @@ import {
 } from 'react-native';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import CopyrightFooter from '@/components/CopyrightFooter';
+import PasswordInput from '@/components/PasswordInput';
 import { C, F } from '@/theme';
 
 import { login } from '@/api/auth';
@@ -81,12 +83,10 @@ export default function Login() {
               value={username}
               onChangeText={setUsername}
             />
-            <TextInput
+            <PasswordInput
               ref={passwordRef}
               style={styles.input}
               placeholder="Password"
-              placeholderTextColor={C.placeholder}
-              secureTextEntry
               autoComplete="current-password"
               textContentType="password"
               returnKeyType="done"
@@ -110,6 +110,8 @@ export default function Login() {
             </Pressable>
           </View>
         </ScrollView>
+
+        <CopyrightFooter />
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -122,7 +124,11 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     justifyContent: 'center',
     paddingHorizontal: 32,
-    paddingVertical: 32,
+    paddingTop: 32,
+    // Heavier bottom padding than top: with the block centred inside the padded
+    // box, the extra space below lifts the whole form off dead-centre, which
+    // sits better under the logo than true centring does.
+    paddingBottom: 80,
   },
   // The app icon's own background is C.bg, so the rounded square blends into the
   // page and reads as just the knight — same as it looks on a home screen.
