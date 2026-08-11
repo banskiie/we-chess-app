@@ -30,6 +30,10 @@ const SETTING_MOVE_DEPTH = 'study.moveDepth';
 const SETTING_SCAN_DEPTH = 'study.scanDepth';
 
 export type StudySettings = {
+  // False until the stored values have been read back. Callers that ACT on a
+  // setting (rather than just display it) must wait for this, or they'll act on
+  // the default in the moment before the real value arrives.
+  ready: boolean;
   showArrows: boolean;
   setShowArrows: (v: boolean) => void;
   bestLines: number;
@@ -48,6 +52,7 @@ export type StudySettings = {
  * "quiet the board for a moment" toggle, not a preference.
  */
 export function useStudySettings(): StudySettings {
+  const [ready, setReady] = useState(false);
   const [showArrows, setShowArrows] = useState(true);
   const [bestLines, setBestLines] = useState(1);
   const [moveDepth, setMoveDepth] = useState(DEFAULT_MOVE_DEPTH);
@@ -71,6 +76,9 @@ export function useStudySettings(): StudySettings {
       if (n >= 1 && n <= MAX_BEST_LINES) setBestLines(n);
       setMoveDepth(readDepth(move, DEFAULT_MOVE_DEPTH));
       setScanDepth(readDepth(scan, DEFAULT_SCAN_DEPTH));
+      // Also reached when nothing was stored (getSetting resolves null rather
+      // than rejecting), which is the correct moment: the defaults are final.
+      setReady(true);
     });
     return () => {
       cancelled = true;
@@ -99,6 +107,7 @@ export function useStudySettings(): StudySettings {
   }, []);
 
   return {
+    ready,
     showArrows,
     setShowArrows,
     bestLines,

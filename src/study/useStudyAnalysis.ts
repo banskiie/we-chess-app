@@ -42,6 +42,12 @@ export type UseStudyAnalysisArgs = {
   // False pauses everything: a hidden tab, or a screen that isn't focused.
   active: boolean;
   engine: Engine;
+  // Depth to analyse at automatically when a game has NEVER been finished.
+  // Null disables that, leaving every sweep manual. Note it applies only to the
+  // never-analysed case: once a game has a completed depth, opening it shows
+  // that and does nothing else, so changing the depth setting is always a
+  // deliberate act rather than something that quietly re-runs the engine.
+  autoDepth?: number | null;
   // Optional evals from elsewhere (the server's analysis rows), position-indexed.
   // They paint the bar before any on-device work but are never cached and never
   // count towards a game being analysed.
@@ -53,9 +59,13 @@ const EMPTY_LINES: (BoardLine[] | null)[] = [];
 /**
  * The engine side of a study board.
  *
- * Analysis is EXPLICIT: opening a game loads a previous result if one was ever
- * finished, and otherwise leaves the board blank until the viewer asks for it.
- * Nothing sweeps in the background.
+ * Opening a game does one of two things:
+ *   • it has a finished analysis → show the DEEPEST one, and run nothing;
+ *   • it has none → analyse it now at `autoDepth`, the board settings default.
+ *
+ * So a game is analysed once, without being asked, and thereafter opening it is
+ * free. Going DEEPER is always deliberate — changing the depth setting never
+ * starts a sweep on its own; the depth button does.
  *
  * "Finished" is the whole point. A game is only loadable at a depth its sweep
  * actually reached the end of (see markGameAnalyzed) — a half-swept game has
@@ -69,6 +79,7 @@ export function useStudyAnalysis({
   positions,
   active,
   engine,
+  autoDepth,
   seedEvals,
 }: UseStudyAnalysisArgs): StudyAnalysis {
   const [moveEvals, setMoveEvals] = useState<(number | null)[]>([]);
@@ -91,6 +102,17 @@ export function useStudyAnalysis({
   // The depth each position's stored result was searched at, so a sweep can skip
   // what's already deep enough. Nothing renders from it, hence a ref.
   const depthsRef = useRef<number[]>([]);
+  // Read at load time rather than depended on: changing the depth setting must
+  // not re-trigger the load (and so kick off an unasked-for sweep).
+  const autoDepthRef = useRef(autoDepth);
+  useEffect(() => {
+    autoDepthRef.current = autoDepth;
+  }, [autoDepth]);
+  // Set when a game was found un-analysed but `autoDepth` wasn't known yet —
+  // board settings are read from SQLite, so for a moment after launch the depth
+  // is still the built-in default. Starting then would analyse at the wrong
+  // depth, so the start is deferred to the effect below.
+  const autoPendingRef = useRef(false);
 
   // ── load ───────────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -105,6 +127,7 @@ export function useStudyAnalysis({
     setRequest(null);
     setProgress(null);
     setAnalyzedDepth(null);
+    autoPendingRef.current = false;
     setMoveEvals(seeded());
     setMoveLines(new Array(positions.length).fill(null));
     depthsRef.current = new Array(positions.length).fill(-1);
@@ -116,7 +139,17 @@ export function useStudyAnalysis({
       // one, whatever position rows exist are the residue of an abandoned sweep
       // and are deliberately not displayed.
       const best = await getBestAnalyzedDepth(gameId);
-      if (cancelled || best == null) return;
+      if (cancelled) return;
+
+      if (best == null) {
+        // Never finished — analyse it now, at the default depth. This is the
+        // ONLY automatic sweep: a game that already has a completed depth just
+        // shows it, so re-analysing deeper is always something you ask for.
+        const d = autoDepthRef.current;
+        if (d != null) setRequest(d);
+        else autoPendingRef.current = true;
+        return;
+      }
 
       const cached = await getEvals(positions);
       if (cancelled) return;
@@ -140,6 +173,13 @@ export function useStudyAnalysis({
       cancelled = true;
     };
   }, [gameId, positions, seedEvals]);
+
+  // Start the deferred auto-analysis once the real depth is known.
+  useEffect(() => {
+    if (!autoPendingRef.current || autoDepth == null) return;
+    autoPendingRef.current = false;
+    setRequest((prev) => prev ?? autoDepth);
+  }, [autoDepth]);
 
   // ── sweep, on request only ─────────────────────────────────────────────────
   useEffect(() => {

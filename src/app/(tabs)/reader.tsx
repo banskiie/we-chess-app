@@ -397,6 +397,9 @@ export default function Reader() {
     positions,
     active: boardVisible && focused,
     engine,
+    // Null until the saved depth has been read back, so a game opened right
+    // after launch isn't analysed at the built-in default by mistake.
+    autoDepth: settings.ready ? moveDepth : null,
   });
 
   const handleAnalyze = useCallback(() => analyze(moveDepth), [analyze, moveDepth]);

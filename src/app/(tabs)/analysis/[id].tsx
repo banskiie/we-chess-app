@@ -88,6 +88,7 @@ export default function AnalysisScreen() {
     positions,
     active: focused,
     engine,
+    autoDepth: settings.ready ? settings.moveDepth : null,
     seedEvals,
   });
 
