@@ -13,6 +13,16 @@ import { MAX_BEST_LINES } from './useStudySettings';
 
 type Engine = ReturnType<typeof useStockfish>;
 
+// How often a running sweep is allowed to push results into React state.
+//
+// It used to publish after EVERY position. Each publish replaces two arrays,
+// which re-renders the board, every move chip in the list and all three arrows —
+// several times a second, on the same JS thread that has to service the engine's
+// UCI output and your taps. That is what makes stepping feel delayed while a
+// game is being analysed. Batching costs nothing visible: the eval bar fills in
+// slightly chunkier and the thread stays free enough to respond immediately.
+const ANALYSIS_UI_FLUSH_MS = 400;
+
 export type StudyAnalysis = {
   // White-POV centipawns per POSITION (0 = initial, i = after move i).
   moveEvals: (number | null)[];
@@ -227,10 +237,21 @@ export function useStudyAnalysis({
       const toCp = (cp: number | null, mate: number | null) =>
         cp ?? (mate != null ? (mate > 0 ? 100000 : -100000) : null);
 
+      // See ANALYSIS_UI_FLUSH_MS: publish on a timer, not per position, so the
+      // UI stays responsive while the engine works.
+      let lastFlush = 0;
+      const publish = (done: number, force = false) => {
+        const now = Date.now();
+        if (!force && now - lastFlush < ANALYSIS_UI_FLUSH_MS) return;
+        lastFlush = now;
+        setMoveEvals([...evalsArr]);
+        setMoveLines([...linesArr]);
+        setProgress({ done, total: positions.length });
+      };
+
       const pending: { fen: string; eval: PositionEval }[] = [];
       for (let i = 0; i < positions.length; i++) {
         if (cancelled) break;
-        setProgress({ done: i, total: positions.length });
 
         // Skip only what's already searched at least this deep AND has the full
         // line set. A single-line entry (from the games scan) still needs
@@ -251,8 +272,7 @@ export function useStudyAnalysis({
               .map((l) => ({ pv: l.pv, whiteCp: l.whiteCp, mate: l.mate }))
           : null;
         if (res) depths[i] = res.depth;
-        setMoveEvals([...evalsArr]);
-        setMoveLines([...linesArr]);
+        publish(i + 1);
 
         if (res) {
           pending.push({
@@ -272,6 +292,9 @@ export function useStudyAnalysis({
       if (pending.length) void putEvals(pending);
 
       if (!cancelled) {
+        // Final publish: whatever the last batch produced must land even if the
+        // sweep finished inside the flush window.
+        publish(positions.length, true);
         completed = true;
         // The one place a game becomes loadable. Reaching here means every
         // position was covered at this depth.

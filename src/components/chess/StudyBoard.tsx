@@ -1,5 +1,6 @@
 import {
   forwardRef,
+  memo,
   useCallback,
   useEffect,
   useImperativeHandle,
@@ -1444,7 +1445,11 @@ export default StudyBoard;
 // highlighted; tapping any move jumps the board there; mistakes carry a colored
 // glyph. A small eval readout for the current position sits in the header.
 
-function MoveList({
+// memo'd: this renders a chip per ply, so a long game is hundreds of views. The
+// board re-renders for plenty of reasons that don't touch the list at all —
+// sweep progress, the depth popover, arrow changes — and without this every one
+// of those rebuilt the whole list.
+const MoveList = memo(function MoveList({
   tokens,
   activeMove,
   openingLabel,
@@ -1512,7 +1517,7 @@ function MoveList({
       </ScrollView>
     </View>
   );
-}
+});
 
 // ── CtrlBtn ────────────────────────────────────────────────────────────────
 
