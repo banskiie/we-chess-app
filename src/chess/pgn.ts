@@ -1,11 +1,10 @@
 import { Chess, validateFen } from 'chess.js';
 import * as LegacyFileSystem from 'expo-file-system/legacy';
 
-// Shared, pure PGN / evaluation helpers used by both the saved-game replay
-// board (ReplayBoard) and the standalone Study board (StudyBoard). Keeping the
-// parsing/normalisation in ONE place means the two boards can never drift on
-// how a real-world .pgn is cleaned up and interpreted — the fiddly, hard-won
-// part of loading arbitrary uploads.
+// Shared, pure PGN / evaluation helpers used by StudyBoard (the Study tab and
+// the post-game analysis screen). Keeping the parsing/normalisation in ONE
+// place is what makes loading arbitrary real-world .pgn uploads predictable —
+// the fiddly, hard-won part of the job.
 
 export const STARTING_FEN =
   'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
