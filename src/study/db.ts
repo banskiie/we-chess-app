@@ -96,11 +96,16 @@ export function getDb(): Promise<SQLiteTypes.SQLiteDatabase> {
 }
 
 async function migrate(db: SQLiteTypes.SQLiteDatabase): Promise<void> {
-  // WAL keeps reads from blocking the analysis loop's writes. Isolated: this
-  // PRAGMA returns a row, and if that ever upsets the driver it must not take
-  // the whole open down with it — the database works fine without WAL.
+  // WAL keeps reads from blocking the analysis loop's writes.
+  //
+  // getFirstAsync, NOT execAsync: this PRAGMA REPORTS the resulting journal mode
+  // as a row, and execAsync is for statements that return nothing — handed one
+  // that does, the Android native side throws a NullPointerException. (The other
+  // PRAGMAs here are setters and return nothing, so they're fine on execAsync.)
+  // Still guarded: the database works correctly without WAL, so a failure here
+  // must not take the whole open down with it.
   try {
-    await db.execAsync('PRAGMA journal_mode = WAL;');
+    await db.getFirstAsync('PRAGMA journal_mode = WAL;');
   } catch (err) {
     console.warn('[study/db] could not enable WAL (continuing without it):', err);
   }
