@@ -98,6 +98,13 @@ export type BoardLine = {
 // transitions feel like the same gesture. Out is shorter than in: the old state
 // clears fast, the new one settles in. Kept well under the ~150ms where a
 // transition stops reading as instant — a flip is out + one frame + in.
+// Loading placeholders: a slow breath, well clear of both extremes so it reads
+// as "waiting" rather than blinking.
+const PULSE_MIN = 0.3;
+const PULSE_MAX = 0.75;
+const PULSE_MS = 700;
+const SLIDE_MS = 1100;
+
 const FADE_IN_MS = 90;
 const FADE_OUT_MS = 60;
 // How long a backward step's slide takes. resetBoard() returns void rather than
@@ -220,6 +227,94 @@ function EvalBar({ cp, flipped, boardHeight }: { cp: number | null; flipped: boo
           { top: Math.round(boardHeight / 2 - EVAL_TICK_MID_H / 2) },
         ]}
       />
+    </View>
+  );
+}
+
+// ── loading placeholders ─────────────────────────────────────────────────────
+
+// A pill that breathes. Used where a real value is coming but isn't here yet, so
+// the panel keeps its shape instead of collapsing and then jumping back.
+// Native-driven: the sweep keeps the JS thread busy, and a JS-driven pulse would
+// stutter exactly when it's on screen.
+function PulseBar({
+  width,
+  height = 11,
+  delay = 0,
+  style,
+}: {
+  width: number | `${number}%`;
+  height?: number;
+  delay?: number;
+  style?: object;
+}) {
+  const opacity = useRef(new Animated.Value(PULSE_MIN)).current;
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(opacity, {
+          toValue: PULSE_MAX,
+          duration: PULSE_MS,
+          delay,
+          easing: Easing.inOut(Easing.quad),
+          useNativeDriver: true,
+        }),
+        Animated.timing(opacity, {
+          toValue: PULSE_MIN,
+          duration: PULSE_MS,
+          easing: Easing.inOut(Easing.quad),
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [opacity, delay]);
+
+  return (
+    <Animated.View
+      style={[{ width, height, borderRadius: height / 2, backgroundColor: C.border, opacity }, style]}
+    />
+  );
+}
+
+// A stripe that sweeps left to right, for work whose duration isn't known at the
+// point it's shown. The depth button carries the percentage; this only says
+// "still going", which is what the move list needs.
+function IndeterminateBar() {
+  const [width, setWidth] = useState(0);
+  const x = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (width <= 0) return;
+    x.setValue(0);
+    const loop = Animated.loop(
+      Animated.timing(x, {
+        toValue: 1,
+        duration: SLIDE_MS,
+        easing: Easing.inOut(Easing.quad),
+        useNativeDriver: true,
+      }),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [x, width]);
+
+  const travel = width * 0.65;
+  return (
+    <View style={styles.indeterminate} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
+      {width > 0 ? (
+        <Animated.View
+          style={[
+            styles.indeterminateFill,
+            {
+              width: travel,
+              transform: [
+                { translateX: x.interpolate({ inputRange: [0, 1], outputRange: [-travel, width] }) },
+              ],
+            },
+          ]}
+        />
+      ) : null}
     </View>
   );
 }
@@ -1115,6 +1210,11 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
   const depthIsAnalysed =
     analysisDepth != null && (analyzedDepths ?? []).includes(analysisDepth);
 
+  // Lines for THIS position haven't arrived yet and something is still working
+  // on them. A terminal position is excluded — there is no best move to wait
+  // for, so a placeholder there would wait forever.
+  const enginePending = !!analyzing && pvLines.length === 0 && !atEnd;
+
   const playedMove = index > 0 ? parsedMoves[index - 1] : undefined;
   const playedGlyph = index > 0 ? glyphs[index - 1] : null;
 
@@ -1248,24 +1348,52 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
           no moves but is exactly the case you want analyzed. */}
       {moveLines !== undefined && (parsedMoves.length > 0 || !!initialFen) && (
         <View style={styles.engineLines}>
-          {(pvLines.length > 0 ? pvLines : [{ san: '', cp: evalCp }]).map((line, i) => (
-            <View key={i} style={styles.engineLine}>
-              {/* Each line carries its own score, tinted to match the arrow it
-                  draws on the board, so a score and an arrow can be paired up
-                  at a glance. */}
-              <Text
-                style={[
-                  styles.engineEval,
-                  { color: LINE_RANK_TEXT[Math.min(i, LINE_RANK_TEXT.length - 1)] },
-                ]}
-              >
-                {formatEval(line.cp)}
-              </Text>
-              <Text style={[styles.enginePv, i > 0 && styles.enginePvAlt]} numberOfLines={1}>
-                {line.san || (i === 0 && evalCp == null && !atEnd ? 'Analyzing…' : '')}
+          {enginePending ? (
+            // One placeholder per line the viewer has asked for, so the panel is
+            // already the height it will be when the real lines land. Staggered
+            // and progressively shorter, which reads as a list rather than three
+            // identical bars. Alternatives are dimmer, matching their arrows.
+            Array.from({ length: Math.max(1, visibleLines) }).map((_, i) => (
+              <View key={i} style={styles.engineLine}>
+                <PulseBar width={34} delay={i * 120} />
+                {/* Flexed wrapper so the percentage resolves against the space
+                    LEFT of the score, not the whole row — otherwise the bars
+                    overflow it. */}
+                <View style={styles.enginePvSkeleton}>
+                  <PulseBar
+                    width={i === 0 ? '82%' : i === 1 ? '64%' : '48%'}
+                    delay={i * 120 + 60}
+                    style={{ opacity: i === 0 ? 1 : 0.7 }}
+                  />
+                </View>
+              </View>
+            ))
+          ) : pvLines.length === 0 ? (
+            <View style={styles.engineLine}>
+              <Text style={styles.engineEmpty}>
+                {atEnd ? 'End of game' : 'Not analysed at this depth'}
               </Text>
             </View>
-          ))}
+          ) : (
+            pvLines.map((line, i) => (
+              <View key={i} style={styles.engineLine}>
+                {/* Each line carries its own score, tinted to match the arrow it
+                    draws on the board, so a score and an arrow can be paired up
+                    at a glance. */}
+                <Text
+                  style={[
+                    styles.engineEval,
+                    { color: LINE_RANK_TEXT[Math.min(i, LINE_RANK_TEXT.length - 1)] },
+                  ]}
+                >
+                  {formatEval(line.cp)}
+                </Text>
+                <Text style={[styles.enginePv, i > 0 && styles.enginePvAlt]} numberOfLines={1}>
+                  {line.san}
+                </Text>
+              </View>
+            ))
+          )}
         </View>
       )}
 
@@ -1474,7 +1602,10 @@ const MoveList = memo(function MoveList({
         <View style={styles.moveListTitleRow}>
           <Text style={styles.moveListTitle}>Moves</Text>
           {analyzing ? (
-            <ActivityIndicator size="small" color={C.subtext} style={styles.moveSpinner} />
+            <>
+              <ActivityIndicator size="small" color={C.subtext} style={styles.moveSpinner} />
+              <Text style={styles.moveAnalyzing}>Analysing</Text>
+            </>
           ) : null}
         </View>
         {openingLabel ? (
@@ -1483,6 +1614,10 @@ const MoveList = memo(function MoveList({
           </Text>
         ) : null}
       </View>
+      {/* A moving stripe under the header while the sweep runs. Deliberately
+          indeterminate: the depth button already carries the percentage, and
+          this only needs to say the glyphs aren't final yet. */}
+      {analyzing ? <IndeterminateBar /> : null}
       <ScrollView
         ref={scrollRef}
         style={styles.moveScroll}
@@ -1649,6 +1784,17 @@ const styles = StyleSheet.create({
   // Scaled rather than sized: ActivityIndicator only takes "small"/"large", and
   // "small" still reads as bigger than the 13px title it sits beside.
   moveSpinner: { marginLeft: 6, transform: [{ scale: 0.55 }] },
+  // Sits right after the spinner, which is scaled down and so leaves a gap.
+  moveAnalyzing: { fontFamily: F.semiBold, fontSize: 11, color: C.subtext, marginLeft: -2 },
+
+  indeterminate: {
+    height: 2,
+    overflow: 'hidden',
+    backgroundColor: C.border,
+  },
+  indeterminateFill: { height: 2, backgroundColor: C.accent, borderRadius: 1 },
+  engineEmpty: { flex: 1, fontFamily: F.semiBold, fontSize: 12, color: C.placeholder },
+  enginePvSkeleton: { flex: 1, marginLeft: 10, justifyContent: 'center' },
   moveListTitle: {
     fontFamily: F.semiBold,
     fontSize: 12,
