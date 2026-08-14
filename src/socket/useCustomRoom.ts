@@ -26,7 +26,11 @@ export function useCustomRoom() {
   // Host: create a room, resolve with its code. Navigation into the game
   // happens automatically off the `game_found` push once a guest joins.
   const create = useCallback(
-    (tc: TimeControl, mode: "normal" | "tournament" = "normal") => {
+    (
+      tc: TimeControl,
+      mode: "normal" | "tournament" = "normal",
+      startFen?: string,
+    ) => {
       return new Promise<string>((resolve, reject) => {
         connect("lobby").then((socket) => {
           socketRef.current = socket
@@ -42,7 +46,7 @@ export function useCustomRoom() {
           })
 
           socket.once("connect", () => {
-            createCustomGame(tc, mode)
+            createCustomGame(tc, mode, startFen)
               .then((game) => {
                 gameIdRef.current = game.id
                 if (!game.roomCode) {

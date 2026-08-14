@@ -85,6 +85,9 @@ export default function Games() {
   const [infiniteTime, setInfiniteTime] = useState(false)
   const [editMinutes, setEditMinutes] = useState(5)
   const [editIncrement, setEditIncrement] = useState(0)
+  // Optional starting position for a custom ONLINE room. Left blank for the
+  // standard start; the server validates it and rejects a malformed one.
+  const [customFen, setCustomFen] = useState("")
 
   // Custom online room — hosting
   const [creatingRoom, setCreatingRoom] = useState(false)
@@ -155,6 +158,8 @@ export default function Games() {
     try {
       const code = await createRoom(
         infiniteTime ? tc(0, 0) : tc(editMinutes, editIncrement),
+        "normal",
+        customFen.trim() || undefined,
       )
       setCustomModalVisible(false)
       setHostRoomCode(code)
@@ -391,6 +396,22 @@ export default function Games() {
                   <Text style={styles.stepperBtnText}>+</Text>
                 </Pressable>
               </View>
+            </View>
+
+            {/* Optional starting position. Online only — a local game has no
+                server round-trip to validate it against, and the local board
+                always starts from the standard position. */}
+            <View style={styles.stepperSection}>
+              <Text style={styles.stepperLabel}>Starting position (FEN)</Text>
+              <TextInput
+                style={styles.fenInput}
+                value={customFen}
+                onChangeText={setCustomFen}
+                placeholder="Standard position"
+                placeholderTextColor={C.subtext}
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
             </View>
 
             <View style={styles.modalActions}>
@@ -690,6 +711,18 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   stepperSection: { width: "100%", gap: 8 },
+  fenInput: {
+    width: "100%",
+    backgroundColor: C.inputBg,
+    borderWidth: 1,
+    borderColor: C.border,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    color: C.text,
+    fontFamily: F.regular,
+    fontSize: 13,
+  },
   stepperDisabled: { opacity: 0.3 },
   stepperLabel: { fontFamily: F.semiBold, fontSize: 13, color: C.subtext },
   stepper: {

@@ -95,6 +95,8 @@ export function useLocalBroadcast() {
   // game is persisted server-side (via broadcast_end) and doesn't also need the
   // REST save-local fallback.
   const hasBroadcast = useCallback(() => gameIdRef.current != null, [])
+  /** The live game's id, for building a shareable spectator link. */
+  const broadcastGameId = useCallback(() => gameIdRef.current, [])
 
   // On unmount, abandon an unfinished live broadcast so it doesn't linger in
   // the public live list. (A game that ended cleanly is already status "ended".)
@@ -108,5 +110,5 @@ export function useLocalBroadcast() {
     }
   }, [])
 
-  return { start, sendMove, end, abandon, reset, hasBroadcast }
+  return { start, sendMove, end, abandon, reset, hasBroadcast, broadcastGameId }
 }

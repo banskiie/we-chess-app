@@ -5,10 +5,16 @@ import type { Game } from "@/types/api"
 export const createGame = (tc: TimeControl, mode: "normal" | "tournament" = "normal") =>
   api.post<Game>("/games/create", { ...tc, mode }).then((r) => r.data)
 
+// `startFen` sets the position the game begins from — the server validates it
+// and falls back to the standard start when omitted.
 export const createCustomGame = (
   tc: TimeControl,
   mode: "normal" | "tournament" = "normal",
-) => api.post<Game>("/games/custom/create", { ...tc, mode }).then((r) => r.data)
+  startFen?: string,
+) =>
+  api
+    .post<Game>("/games/custom/create", { ...tc, mode, ...(startFen ? { startFen } : null) })
+    .then((r) => r.data)
 
 export const joinCustomGame = (roomCode: string) =>
   api.post<Game>("/games/custom/join", { roomCode }).then((r) => r.data)

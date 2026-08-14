@@ -50,6 +50,8 @@ export type GameBoardProps = {
   blackPlayerName?: string;
 
   onFlip?: () => void;
+  // Supplied only when the game is live and therefore has something to share.
+  onShare?: () => void;
   onFinish?: (outcome: 'white-resigns' | 'black-resigns' | 'draw') => void;
   onSaveAndClose?: () => Promise<void>;
 };
@@ -81,6 +83,7 @@ const GameBoard = forwardRef<ChessboardRef, GameBoardProps>(
       gameOverMessage,
       onNewGame,
       onFlip,
+      onShare,
       onFinish,
       onSaveAndClose,
       whitePlayerName,
@@ -220,6 +223,16 @@ const GameBoard = forwardRef<ChessboardRef, GameBoardProps>(
               label="Flip"
               active={false}
               onPress={onFlip}
+            />
+          )}
+          {/* Only present while this game is actually being streamed — see
+              LocalGame, which supplies the handler once a broadcast exists. */}
+          {onShare && (
+            <NavItem
+              icon="share-social-outline"
+              label="Share"
+              active={false}
+              onPress={onShare}
             />
           )}
           {onFinish && (

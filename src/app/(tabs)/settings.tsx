@@ -11,16 +11,18 @@ export default function Settings() {
   const queryClient = useQueryClient();
   const { data: profile } = useQuery({ queryKey: ['profile'], queryFn: getProfile });
 
-  const hideMutation = useMutation({
-    mutationFn: (hide: boolean) => updateProfile({ hideBroadcastName: hide }),
+  // One mutation for every privacy switch — they all patch the same profile, so
+  // a per-field mutation would be the same code twice.
+  const privacyMutation = useMutation({
+    mutationFn: (patch: Partial<Profile>) => updateProfile(patch),
     // Optimistically flip the switch, roll back if the request fails.
-    onMutate: async (hide) => {
+    onMutate: async (patch) => {
       await queryClient.cancelQueries({ queryKey: ['profile'] });
       const prev = queryClient.getQueryData<Profile>(['profile']);
-      if (prev) queryClient.setQueryData<Profile>(['profile'], { ...prev, hideBroadcastName: hide });
+      if (prev) queryClient.setQueryData<Profile>(['profile'], { ...prev, ...patch });
       return { prev };
     },
-    onError: (_err, _hide, ctx) => {
+    onError: (_err, _patch, ctx) => {
       if (ctx?.prev) queryClient.setQueryData(['profile'], ctx.prev);
       Alert.alert('Update failed', 'Could not change your privacy setting. Please try again.');
     },
@@ -40,6 +42,7 @@ export default function Settings() {
   }
 
   const hideName = profile?.hideBroadcastName ?? false;
+  const allowLive = profile?.allowLiveSpectate ?? false;
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -50,17 +53,39 @@ export default function Settings() {
       <View style={styles.section}>
         <View style={styles.switchRow}>
           <View style={styles.switchText}>
-            <Text style={styles.rowTitle}>Hide my games from broadcasts</Text>
+            <Text style={styles.rowTitle}>Let my games be watched live</Text>
             <Text style={styles.rowSubtitle}>
-              Keep your local co-op games off the live spectator website. (Online matches
-              aren’t broadcast.)
+              Your games appear on the spectator website while you play, and you can share
+              a link to them. Only one player needs this on for a game to be watchable.
+            </Text>
+          </View>
+          {profile ? (
+            <Switch
+              value={allowLive}
+              onValueChange={(v) => privacyMutation.mutate({ allowLiveSpectate: v })}
+              disabled={privacyMutation.isPending}
+              trackColor={{ false: C.border, true: C.accent }}
+              thumbColor="#FFFFFF"
+              ios_backgroundColor={C.border}
+            />
+          ) : (
+            <ActivityIndicator color={C.subtext} />
+          )}
+        </View>
+
+        <View style={[styles.switchRow, styles.switchRowDivided]}>
+          <View style={styles.switchText}>
+            <Text style={styles.rowTitle}>Hide my name from spectators</Text>
+            <Text style={styles.rowSubtitle}>
+              You show as “Anonymous” to anyone watching. Worth having on if your opponent
+              turns live viewing on and you’d rather not be named.
             </Text>
           </View>
           {profile ? (
             <Switch
               value={hideName}
-              onValueChange={(v) => hideMutation.mutate(v)}
-              disabled={hideMutation.isPending}
+              onValueChange={(v) => privacyMutation.mutate({ hideBroadcastName: v })}
+              disabled={privacyMutation.isPending}
               trackColor={{ false: C.border, true: C.accent }}
               thumbColor="#FFFFFF"
               ios_backgroundColor={C.border}
@@ -117,6 +142,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     backgroundColor: C.card,
   },
+  switchRowDivided: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border },
   switchText: { flex: 1, gap: 3 },
   rowTitle: { fontFamily: F.semiBold, fontSize: 16, color: C.text },
   rowSubtitle: { fontFamily: F.regular, fontSize: 12.5, color: C.subtext, lineHeight: 17 },

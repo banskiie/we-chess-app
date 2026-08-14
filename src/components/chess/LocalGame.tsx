@@ -15,7 +15,9 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ChessboardRef, Move, MoveResult } from 'react-native-chessboard';
 import GameBoard from './GameBoard';
+import { Share } from 'react-native';
 import { saveLocalGame } from '@/api/games';
+import { watchUrl } from '@/config/env';
 import { useLocalBroadcast } from '@/socket/useLocalBroadcast';
 import { playInvalidSound, playMoveSound } from '@/audio/sounds';
 import { C, F } from '@/theme';
@@ -199,6 +201,23 @@ export default function LocalGame({ minutes, increment: incrementSeconds }: Loca
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gameOver, result]);
 
+  // Only meaningful once a broadcast exists — broadcast.start() is refused
+  // server-side when the owner hasn't opted into live spectating, so this being
+  // non-null is itself the confirmation that the game is watchable.
+  async function handleShare() {
+    const gameId = broadcast.broadcastGameId();
+    if (!gameId) return;
+    const url = watchUrl(gameId);
+    try {
+      await Share.share({
+        message: `Watch this game live on We Chess: ${url}`,
+        url,
+      });
+    } catch {
+      // Sheet dismissed, or nothing to share to.
+    }
+  }
+
   function handleFlip() {
     setOrientation((o) => ({
       flipped: !o.flipped,
@@ -373,6 +392,7 @@ export default function LocalGame({ minutes, increment: incrementSeconds }: Loca
       onIllegalMove={() => playInvalidSound()}
       history={history}
       onFlip={handleFlip}
+      onShare={started && broadcast.hasBroadcast() ? handleShare : undefined}
       onFinish={handleFinish}
       onSaveAndClose={handleSaveAndClose}
       whitePlayerName={whiteName || 'White'}
