@@ -35,7 +35,7 @@ export default function Register() {
     setLoading(true);
     try {
       await register(username.trim(), email.trim(), password);
-      router.replace('/');
+      router.replace('/reader');
     } catch (e: any) {
       setError(e.message ?? 'Registration failed.');
     } finally {

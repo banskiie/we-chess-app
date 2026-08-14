@@ -34,7 +34,9 @@ export default function Login() {
     setLoading(true);
     try {
       await login(username.trim(), password);
-      router.replace('/');
+      // Study is the landing page — it's the screen people actually open the
+      // app for between games.
+      router.replace('/reader');
     } catch (e: any) {
       setError(e.message ?? 'Login failed.');
     } finally {

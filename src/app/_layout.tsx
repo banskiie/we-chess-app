@@ -79,10 +79,12 @@ export default function RootLayout() {
     resumedRef.current = true;
     getCurrentGame()
       .then((game) => {
-        if (game) router.replace(`/game/${game.id}`);
+        // A game in progress wins; otherwise land on Study rather than the tab
+        // navigator's first screen.
+        router.replace(game ? `/game/${game.id}` : '/reader');
       })
       .catch(() => {
-        // Not fatal — the user just lands on the normal home screen.
+        router.replace('/reader');
       });
   }, [navState?.key, ready, token]);
 

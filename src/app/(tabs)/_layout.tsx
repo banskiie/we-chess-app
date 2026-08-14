@@ -78,21 +78,9 @@ export default function TabsLayout() {
           ),
         }}
       />
-      <Tabs.Screen
-        name="tournaments"
-        options={{
-          title: 'Tournaments',
-          tabBarIcon: ({ focused, color }) => (
-            <TabIcon>
-              <Ionicons
-                name={focused ? 'trophy' : 'trophy-outline'}
-                size={26}
-                color={color}
-              />
-            </TabIcon>
-          ),
-        }}
-      />
+      {/* Hidden until tournaments actually exist — href: null keeps the route
+          registered (so links to it still resolve) but off the tab bar. */}
+      <Tabs.Screen name="tournaments" options={{ href: null }} />
       <Tabs.Screen
         name="reader"
         options={{

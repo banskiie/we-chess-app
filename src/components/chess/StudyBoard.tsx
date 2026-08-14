@@ -685,6 +685,11 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
   // The depth popover above the playback board's depth button.
   const [depthOpen, setDepthOpen] = useState(false);
   const [draftText, setDraftText] = useState('');
+  // FEN gets its own single-line field above the PGN box. It's one line of text
+  // with completely different semantics — a POSITION, not a game — and sharing
+  // the textarea meant a pasted FEN sat in a box captioned "paste a game",
+  // wrapped across several lines, next to a Set button that might do either.
+  const [draftFen, setDraftFen] = useState('');
   const [draftError, setDraftError] = useState<string | null>(null);
 
   // ── derived data ─────────────────────────────────────────────────────────
@@ -1074,6 +1079,20 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
     loadFromText(draftText);
   }
 
+  // The FEN field is deliberately strict: it takes a position and nothing else,
+  // so a mistyped one says so here rather than falling through to the PGN parser
+  // and coming back as "that doesn't look like valid PGN".
+  function handleSetFen() {
+    const fen = parseFenText(draftFen);
+    if (!fen) {
+      setDraftError('That doesn’t look like a valid FEN. It should be one line, starting with the piece placement.');
+      return;
+    }
+    setDraftError(null);
+    setEditorVisible(false);
+    onPgnLoad?.({ moves: [], initialFen: fen, pgn: fenToPgn(fen), finalFen: fen });
+  }
+
   // Prefill the editor with whatever game is on the board (view-only contexts)
   // or a blank textarea (Reader/Study, so opening it doesn't imply "here's
   // what's set").
@@ -1232,6 +1251,35 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
           <View style={styles.editorBackBtn} />
         </View>
 
+        {/* FEN first, on its own line, with its own Load. A position and a game
+            are different things to paste, and one box for both made a pasted
+            FEN look like a malformed game. */}
+        {pgnEditable ? (
+          <View style={styles.fenRow}>
+            <TextInput
+              style={styles.fenInput}
+              value={draftFen}
+              onChangeText={(t) => {
+                setDraftFen(t);
+                if (draftError) setDraftError(null);
+              }}
+              placeholder="Position (FEN)"
+              placeholderTextColor={C.placeholder}
+              autoCapitalize="none"
+              autoCorrect={false}
+              returnKeyType="go"
+              onSubmitEditing={handleSetFen}
+            />
+            <Pressable
+              style={[styles.fenBtn, !draftFen.trim() && styles.editorSetBtnDisabled]}
+              onPress={handleSetFen}
+              disabled={!draftFen.trim()}
+            >
+              <Text style={styles.fenBtnText}>Load</Text>
+            </Pressable>
+          </View>
+        ) : null}
+
         <TextInput
           style={styles.editorInput}
           value={draftText}
@@ -1239,10 +1287,7 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
             setDraftText(t);
             if (draftError) setDraftError(null);
           }}
-          placeholder={
-            'Paste a game:\n[White "Player 1"]\n\n1. e4 e5 2. Nf3 Nc6 ...\n\n' +
-            'or a position (FEN):\nrnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
-          }
+          placeholder={'Paste a game (PGN):\n[White "Player 1"]\n\n1. e4 e5 2. Nf3 Nc6 ...'}
           placeholderTextColor={C.placeholder}
           multiline
           editable={pgnEditable}
@@ -2000,6 +2045,34 @@ const styles = StyleSheet.create({
     fontFamily: F.regular,
     fontSize: 14,
   },
+  fenRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginHorizontal: 16,
+    marginTop: 16,
+  },
+  fenInput: {
+    flex: 1,
+    backgroundColor: C.inputBg,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: C.border,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    color: C.text,
+    fontFamily: F.regular,
+    fontSize: 13,
+  },
+  fenBtn: {
+    paddingHorizontal: 16,
+    paddingVertical: 11,
+    borderRadius: 10,
+    backgroundColor: C.card,
+    borderWidth: 1,
+    borderColor: C.border,
+  },
+  fenBtnText: { fontFamily: F.bold, fontSize: 14, color: C.text },
   editorErrorText: {
     fontFamily: F.semiBold,
     fontSize: 13,
