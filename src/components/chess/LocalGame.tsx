@@ -30,6 +30,9 @@ type PgnResult = '1-0' | '0-1' | '1/2-1/2';
 export type LocalGameProps = {
   minutes: number;
   increment: number;
+  // Position to start from. Undefined means the standard start. Set from the
+  // custom-game sheet, either typed as a FEN or taken from a pasted PGN.
+  startFen?: string;
 };
 
 function timeLabel(minutes: number, increment: number) {
@@ -37,9 +40,16 @@ function timeLabel(minutes: number, increment: number) {
   return `${minutes} min${increment > 0 ? ` · ${increment}s inc` : ''}`;
 }
 
-export default function LocalGame({ minutes, increment: incrementSeconds }: LocalGameProps) {
+export default function LocalGame({
+  minutes,
+  increment: incrementSeconds,
+  startFen,
+}: LocalGameProps) {
   const infinite = minutes === 0;
   const initialSeconds = infinite ? Infinity : minutes * 60;
+  // Whose move it is at the start. A custom position can begin with Black to
+  // play, and the clock has to run for the right side from move one.
+  const startTurn: Turn = startFen?.split(' ')[1] === 'b' ? 'b' : 'w';
 
   const navigation = useNavigation();
   const boardRef = useRef<ChessboardRef>(null);
@@ -63,11 +73,11 @@ export default function LocalGame({ minutes, increment: incrementSeconds }: Loca
     flipped: boolean;
     fen: string | undefined;
     gen: number;
-  }>({ flipped: false, fen: undefined, gen: 0 });
+  }>({ flipped: false, fen: startFen, gen: 0 });
 
   const [whiteTime, setWhiteTime] = useState(initialSeconds);
   const [blackTime, setBlackTime] = useState(initialSeconds);
-  const [turn, setTurn] = useState<Turn>('w');
+  const [turn, setTurn] = useState<Turn>(startTurn);
   const [gameOver, setGameOver] = useState<string | null>(null);
   const [result, setResult] = useState<PgnResult | null>(null);
   const [finishReason, setFinishReason] = useState<string | null>(null);
@@ -247,6 +257,7 @@ export default function LocalGame({ minutes, increment: incrementSeconds }: Loca
         initialTimeMs: infinite ? 0 : minutes * 60 * 1000,
         incrementMs: incrementSeconds * 1000,
         moves: uciMoves,
+        startFen,
         result: result ?? undefined,
         finishReason: finishReason ?? undefined,
         playedAt: new Date().toISOString(),
@@ -280,7 +291,10 @@ export default function LocalGame({ minutes, increment: incrementSeconds }: Loca
     fenRef.current = undefined;
     setWhiteTime(initialSeconds);
     setBlackTime(initialSeconds);
-    setTurn('w');
+    // Back to the custom position, not the standard one — a "new game" from a
+    // set-up board means the same board again.
+    setTurn(startTurn);
+    setOrientation((o) => ({ flipped: false, fen: startFen, gen: o.gen + 1 }));
     setGameOver(null);
     setResult(null);
     setFinishReason(null);
@@ -417,6 +431,7 @@ export default function LocalGame({ minutes, increment: incrementSeconds }: Loca
           blackName: blackName.trim() || 'Black',
           initialTimeMs: infinite ? 0 : minutes * 60 * 1000,
           incrementMs: incrementSeconds * 1000,
+          startFen,
         });
       }}
       gameOverMessage={gameOver}

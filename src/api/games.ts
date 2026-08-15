@@ -46,6 +46,9 @@ export const saveLocalGame = (body: {
   result?: "1-0" | "0-1" | "1/2-1/2"
   finishReason?: string
   playedAt?: string
+  // Position the game started from, when it wasn't the standard one — without
+  // it the saved game replays its moves from the wrong board.
+  startFen?: string
 }) => api.post<Game>("/games/local", body).then((r) => r.data)
 
 export const setBroadcastConsent = (id: string, consent: boolean) =>

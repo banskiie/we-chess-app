@@ -16,6 +16,7 @@ import {
 } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
 import { tc } from "@/chess/timeControls"
+import { parseFenText, parsePgnText, STARTING_FEN } from "@/chess/pgn"
 import { useMatchmaking } from "@/socket/useMatchmaking"
 import { useCustomRoom } from "@/socket/useCustomRoom"
 
@@ -85,9 +86,15 @@ export default function Games() {
   const [infiniteTime, setInfiniteTime] = useState(false)
   const [editMinutes, setEditMinutes] = useState(5)
   const [editIncrement, setEditIncrement] = useState(0)
-  // Optional starting position for a custom ONLINE room. Left blank for the
-  // standard start; the server validates it and rejects a malformed one.
-  const [customFen, setCustomFen] = useState("")
+  // Starting position for a custom game, local or online. Pre-filled with the
+  // standard start so the field shows what a normal game actually is — editing
+  // from a real FEN is far easier than composing one into an empty box.
+  const [customFen, setCustomFen] = useState(STARTING_FEN)
+  // A PGN is a convenience for filling the field above: paste a game, take the
+  // position it ended in. The moves themselves don't carry into the new game —
+  // it starts from that position with an empty history.
+  const [customPgn, setCustomPgn] = useState("")
+  const [fenError, setFenError] = useState<string | null>(null)
 
   // Custom online room — hosting
   const [creatingRoom, setCreatingRoom] = useState(false)
@@ -135,8 +142,42 @@ export default function Games() {
     setCustomModalVisible(true)
   }
 
+  // The FEN field is the single source of truth for the starting position;
+  // this only fills it in from a pasted game.
+  function handleUsePgnPosition() {
+    const text = customPgn.trim()
+    if (!text) return
+    try {
+      const parsed = parsePgnText(text)
+      setCustomFen(parsed.finalFen)
+      setFenError(null)
+    } catch {
+      setFenError("Couldn't read that PGN. Check the formatting and try again.")
+    }
+  }
+
+  // Validated here rather than left to the server, so a bad position is caught
+  // before a local game starts (which never round-trips) and the online path
+  // fails in the sheet rather than as an alert after a request.
+  //
+  // Returns undefined for BOTH "standard start" and "invalid", which are not
+  // the same thing — hence the separate `ok` flag. Collapsing them would start
+  // a normal game from a typo instead of reporting it.
+  function resolveStartFen(): { ok: boolean; fen?: string } {
+    const fen = customFen.trim()
+    if (!fen || fen === STARTING_FEN) return { ok: true } // standard start
+    if (!parseFenText(fen)) {
+      setFenError("That doesn't look like a valid FEN.")
+      return { ok: false }
+    }
+    setFenError(null)
+    return { ok: true, fen }
+  }
+
   function handleCustomLocal() {
     if (navigating) return
+    const { ok, fen } = resolveStartFen()
+    if (!ok) return
     setNavigating(true)
     setCustomModalVisible(false)
     router.push({
@@ -144,6 +185,7 @@ export default function Games() {
       params: {
         minutes: String(infiniteTime ? 0 : editMinutes),
         increment: String(infiniteTime ? 0 : editIncrement),
+        ...(fen ? { fen } : null),
       },
     })
   }
@@ -154,12 +196,14 @@ export default function Games() {
 
   async function handleCreateRoom() {
     if (creatingRoom) return
+    const { ok, fen } = resolveStartFen()
+    if (!ok) return
     setCreatingRoom(true)
     try {
       const code = await createRoom(
         infiniteTime ? tc(0, 0) : tc(editMinutes, editIncrement),
         "normal",
-        customFen.trim() || undefined,
+        fen,
       )
       setCustomModalVisible(false)
       setHostRoomCode(code)
@@ -398,21 +442,63 @@ export default function Games() {
               </View>
             </View>
 
-            {/* Optional starting position. Online only — a local game has no
-                server round-trip to validate it against, and the local board
-                always starts from the standard position. */}
+            {/* Starting position — applies to both Play Local and Create
+                Online Room. Pre-filled with the standard start. */}
             <View style={styles.stepperSection}>
               <Text style={styles.stepperLabel}>Starting position (FEN)</Text>
               <TextInput
                 style={styles.fenInput}
                 value={customFen}
-                onChangeText={setCustomFen}
-                placeholder="Standard position"
+                onChangeText={(t) => {
+                  setCustomFen(t)
+                  if (fenError) setFenError(null)
+                }}
+                placeholder={STARTING_FEN}
                 placeholderTextColor={C.subtext}
                 autoCapitalize="none"
                 autoCorrect={false}
+                multiline
               />
+              <View style={styles.fenActions}>
+                <Pressable
+                  style={styles.fenResetBtn}
+                  onPress={() => {
+                    setCustomFen(STARTING_FEN)
+                    setFenError(null)
+                  }}
+                >
+                  <Text style={styles.fenResetText}>Reset</Text>
+                </Pressable>
+              </View>
             </View>
+
+            {/* PGN is a shortcut for filling the field above, not a second way
+                to start a game — see handleUsePgnPosition. */}
+            <View style={styles.stepperSection}>
+              <Text style={styles.stepperLabel}>Or start from a game (PGN)</Text>
+              <TextInput
+                style={[styles.fenInput, styles.pgnInput]}
+                value={customPgn}
+                onChangeText={setCustomPgn}
+                placeholder={'1. e4 e5 2. Nf3 Nc6 ...'}
+                placeholderTextColor={C.subtext}
+                autoCapitalize="none"
+                autoCorrect={false}
+                multiline
+                textAlignVertical="top"
+              />
+              <View style={styles.fenActions}>
+                <Pressable
+                  style={[styles.fenResetBtn, !customPgn.trim() && styles.fenBtnDisabled]}
+                  disabled={!customPgn.trim()}
+                  onPress={handleUsePgnPosition}
+                >
+                  <Text style={styles.fenResetText}>Use final position</Text>
+                </Pressable>
+              </View>
+            </View>
+
+            {fenError ? <Text style={styles.fenError}>{fenError}</Text> : null}
 
             <View style={styles.modalActions}>
               <Pressable
@@ -721,8 +807,14 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     color: C.text,
     fontFamily: F.regular,
-    fontSize: 13,
+    fontSize: 12,
   },
+  pgnInput: { minHeight: 60 },
+  fenActions: { flexDirection: "row", justifyContent: "flex-end" },
+  fenResetBtn: { paddingHorizontal: 10, paddingVertical: 4 },
+  fenResetText: { fontFamily: F.semiBold, fontSize: 12, color: C.accent },
+  fenBtnDisabled: { opacity: 0.4 },
+  fenError: { fontFamily: F.semiBold, fontSize: 12, color: C.danger, width: "100%" },
   stepperDisabled: { opacity: 0.3 },
   stepperLabel: { fontFamily: F.semiBold, fontSize: 13, color: C.subtext },
   stepper: {
