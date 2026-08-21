@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useIsFocused } from 'expo-router';
+import { useIsFocused, useLocalSearchParams } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import StudyBoard, { type StudyBoardHandle } from '@/components/chess/StudyBoard';
 import { GamesList, type GameRow } from '@/study/GamesList';
@@ -101,6 +101,17 @@ export default function Reader() {
     setTab('board');
     boardRef.current?.openEditor();
   }, []);
+
+  // Arriving from the welcome screen’s "Study" choice, which means "I want to
+  // load a game". Fires once per navigation: the ref stops a re-render from
+  // reopening the editor after the viewer has closed it.
+  const { openEditor } = useLocalSearchParams<{ openEditor?: string }>();
+  const openedFromParamRef = useRef(false);
+  useEffect(() => {
+    if (!openEditor || openedFromParamRef.current) return;
+    openedFromParamRef.current = true;
+    handleOpenEditor();
+  }, [openEditor, handleOpenEditor]);
 
   // The app's single on-device engine, shared by the board (live eval), the
   // games scan and the post-game analysis screen.

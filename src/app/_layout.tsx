@@ -79,12 +79,12 @@ export default function RootLayout() {
     resumedRef.current = true;
     getCurrentGame()
       .then((game) => {
-        // A game in progress wins; otherwise land on Study rather than the tab
-        // navigator's first screen.
-        router.replace(game ? `/game/${game.id}` : '/reader');
+        // A game in progress wins; otherwise ask what they came here to do rather
+        // than picking a tab for them.
+        router.replace(game ? `/game/${game.id}` : '/welcome');
       })
       .catch(() => {
-        router.replace('/reader');
+        router.replace('/welcome');
       });
   }, [navState?.key, ready, token]);
 
@@ -102,6 +102,7 @@ export default function RootLayout() {
           }}
         >
           <Stack.Screen name="login" options={{ headerShown: false }} />
+          <Stack.Screen name="welcome" options={{ headerShown: false }} />
           <Stack.Screen name="register" options={{ title: 'Create Account' }} />
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen

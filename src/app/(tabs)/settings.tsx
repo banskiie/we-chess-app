@@ -55,8 +55,8 @@ export default function Settings() {
           <View style={styles.switchText}>
             <Text style={styles.rowTitle}>Let my games be watched live</Text>
             <Text style={styles.rowSubtitle}>
-              Your games appear on the spectator website while you play, and you can share
-              a link to them. Only one player needs this on for a game to be watchable.
+              Your pass-and-play games appear on the spectator website while you play, and
+              you can share a link to them. Online matches aren’t watchable for now.
             </Text>
           </View>
           {profile ? (
@@ -77,8 +77,7 @@ export default function Settings() {
           <View style={styles.switchText}>
             <Text style={styles.rowTitle}>Hide my name from spectators</Text>
             <Text style={styles.rowSubtitle}>
-              You show as “Anonymous” to anyone watching. Worth having on if your opponent
-              turns live viewing on and you’d rather not be named.
+              You show as “Anonymous” to anyone watching, rather than by username.
             </Text>
           </View>
           {profile ? (

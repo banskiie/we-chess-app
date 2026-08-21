@@ -15,10 +15,6 @@ import { router, useLocalSearchParams } from "expo-router"
 import Ionicons from "@expo/vector-icons/Ionicons"
 import { Chess } from "chess.js"
 
-import { Share } from "react-native"
-import { useQuery } from "@tanstack/react-query"
-import { getProfile } from "@/api/auth"
-import { watchUrl } from "@/config/env"
 import { useGame } from "@/stores/gameStore"
 import { useGameSocket } from "@/socket/useGameSocket"
 import ChessBoard from "@/components/chess/ChessBoard"
@@ -109,8 +105,6 @@ export default function GameScreen() {
   const flipped = playerColor === "b"
   const isOver = status === "finished" || status === "abandoned"
 
-  // Own consent setting, for the Share action below.
-  const { data: profile } = useQuery({ queryKey: ["profile"], queryFn: getProfile })
   const myTurn = status === "ongoing" && turn === playerColor
 
   // ── Animated board sync ────────────────────────────────────
@@ -221,28 +215,6 @@ export default function GameScreen() {
 
   function leave() {
     router.replace("/")
-  }
-
-  // A game is watchable if EITHER player consented, but the app only knows its
-  // OWN setting — the opponent's isn't exposed, and shouldn't be. So Share is
-  // offered when this user has opted in, which is the case we can vouch for. If
-  // only the opponent opted in the game is still live; you just won't be
-  // offered the link here.
-  const canShareLive =
-    !!profile?.allowLiveSpectate && status === "ongoing" && !!id
-
-  async function handleShare() {
-    if (!id) return
-    const url = watchUrl(id)
-    try {
-      await Share.share({
-        // Android reads `message`; iOS prefers `url` and appends it.
-        message: `Watch my game live on We Chess: ${url}`,
-        url,
-      })
-    } catch {
-      // User dismissed the sheet, or no share target — nothing to report.
-    }
   }
 
   function handleResign() {
@@ -388,11 +360,6 @@ export default function GameScreen() {
           active={activeTab === "moves"}
           onPress={() => setActiveTab("moves")}
         />
-        {/* Only offered when this game is actually watchable — a link to a game
-            nobody consented to share would 404 for whoever you sent it to. */}
-        {canShareLive ? (
-          <NavItem icon="share-social" label="Share" active={false} onPress={handleShare} />
-        ) : null}
         <NavItem
           icon="remove-circle"
           label={drawOfferPending ? "Offered" : "Draw"}
@@ -512,7 +479,7 @@ function NavItem({
   disabled,
   onPress,
 }: {
-  icon: "grid" | "list" | "flag" | "remove-circle" | "share-social"
+  icon: "grid" | "list" | "flag" | "remove-circle"
   label: string
   active: boolean
   danger?: boolean

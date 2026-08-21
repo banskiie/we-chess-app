@@ -1,0 +1,108 @@
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { router } from 'expo-router';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import CopyrightFooter from '@/components/CopyrightFooter';
+import { C, F } from '@/theme';
+
+// Where you land after signing in, instead of guessing which tab you wanted.
+// The two things people open this app to do are play and study, and they lead
+// to different places — so ask once rather than always picking one and making
+// the other a two-tap detour.
+//
+// This is a replace() target, not a push(): there's nothing sensible to go
+// "back" to, and the tab bar is the way out of either choice.
+export default function Welcome() {
+  return (
+    <SafeAreaView style={s.safe}>
+      <View style={s.content}>
+        <View style={s.brand}>
+          <Image style={s.logo} source={require('@/assets/images/icon.png')} />
+          <Text style={s.title}>We Chess</Text>
+          <Text style={s.subtitle}>What would you like to do?</Text>
+        </View>
+
+        <View style={s.choices}>
+          <Choice
+            icon="game-controller-outline"
+            title="Play a game"
+            body="Find a match, start a custom room, or play on one device."
+            onPress={() => router.replace('/')}
+          />
+          <Choice
+            icon="book-outline"
+            title="Study"
+            body="Load a PGN and go through it with the engine."
+            // openEditor tells the Study tab to open its PGN/FEN loader on
+            // arrival — picking "Study" almost always means adding a game.
+            onPress={() => router.replace('/reader?openEditor=1')}
+          />
+        </View>
+      </View>
+
+      <CopyrightFooter />
+    </SafeAreaView>
+  );
+}
+
+function Choice({
+  icon,
+  title,
+  body,
+  onPress,
+}: {
+  icon: React.ComponentProps<typeof Ionicons>['name'];
+  title: string;
+  body: string;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      style={({ pressed }) => [s.card, pressed && s.cardPressed]}
+      onPress={onPress}
+    >
+      <View style={s.cardIcon}>
+        <Ionicons name={icon} size={24} color={C.accent} />
+      </View>
+      <View style={s.cardText}>
+        <Text style={s.cardTitle}>{title}</Text>
+        <Text style={s.cardBody}>{body}</Text>
+      </View>
+      <Ionicons name="chevron-forward" size={18} color={C.subtext} />
+    </Pressable>
+  );
+}
+
+const s = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: C.bg },
+  content: { flex: 1, justifyContent: 'center', paddingHorizontal: 24 },
+
+  brand: { alignItems: 'center', marginBottom: 36 },
+  logo: { width: 72, height: 72, marginBottom: 8 },
+  title: { fontFamily: F.bold, fontSize: 30, color: C.text },
+  subtitle: { fontFamily: F.regular, fontSize: 15, color: C.subtext, marginTop: 6 },
+
+  choices: { gap: 12 },
+  card: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    padding: 16,
+    borderRadius: 14,
+    backgroundColor: C.card,
+    borderWidth: 1,
+    borderColor: C.border,
+  },
+  cardPressed: { backgroundColor: C.sheet },
+  cardIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: C.accentMuted,
+  },
+  cardText: { flex: 1, gap: 3 },
+  cardTitle: { fontFamily: F.bold, fontSize: 17, color: C.text },
+  cardBody: { fontFamily: F.regular, fontSize: 12.5, color: C.subtext, lineHeight: 17 },
+});
