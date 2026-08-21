@@ -103,7 +103,10 @@ export default function RootLayout() {
         >
           <Stack.Screen name="login" options={{ headerShown: false }} />
           <Stack.Screen name="welcome" options={{ headerShown: false }} />
-          <Stack.Screen name="register" options={{ title: 'Create Account' }} />
+          {/* No header: the page has its own "Already have an account? Log in"
+              link back to sign-in, so a nav bar would only add a title we already
+              removed from the page itself. */}
+          <Stack.Screen name="register" options={{ headerShown: false }} />
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen
             name="local-game"
