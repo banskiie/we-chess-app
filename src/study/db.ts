@@ -618,6 +618,47 @@ export async function setGameFinalFen(gameId: string, fen: string): Promise<void
   }
 }
 
+/**
+ * The game's variation tree, as stored JSON — see src/study/tree.ts for the
+ * shape. Null when the viewer has never branched off this game.
+ */
+export async function getGameTree(gameId: string): Promise<string | null> {
+  try {
+    const db = await getDb();
+    const row = await db.getFirstAsync<{ tree: string | null }>(
+      'SELECT tree FROM game WHERE id = ?;',
+      gameId,
+    );
+    return row?.tree ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Persist the variation tree. Pass null to clear it.
+ *
+ * Deliberately last-write-wins on this device: the tree is small and written
+ * only when the viewer actually branches, so there is nothing to reconcile
+ * locally. Cross-device merging is a property of the tree's SHAPE (a set of
+ * edges) rather than of this write.
+ */
+export async function setGameTree(gameId: string, tree: string | null): Promise<void> {
+  try {
+    const db = await getDb();
+    await db.runAsync(
+      'UPDATE game SET tree = ?, updated_at = ? WHERE id = ?;',
+      tree,
+      Date.now(),
+      gameId,
+    );
+  } catch {
+    // Best-effort: losing a write costs the viewer their variations, so this is
+    // the one place here worth a warning rather than silence.
+    console.warn('[study/db] could not save variations for game', gameId);
+  }
+}
+
 /** Removes a file and, via ON DELETE CASCADE, its games. Evals are kept: they
  *  are keyed by position, so they stay useful to every other game. */
 export async function removePgnFile(fileId: string): Promise<void> {

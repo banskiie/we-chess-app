@@ -31,6 +31,7 @@ import {
 } from '@/study/db';
 import { StudySettingsSheet } from '@/study/StudySettingsSheet';
 import { useStudyAnalysis } from '@/study/useStudyAnalysis';
+import { useStudyTree } from '@/study/useStudyTree';
 import { useStudySettings } from '@/study/useStudySettings';
 import { C, F } from '@/theme';
 
@@ -182,14 +183,37 @@ export default function Reader() {
     }
   }, [games, selectedId]);
 
-  // Every position of the open game (0 = initial, i = after move i) — the
+  // The variation tree for the open game, and the ONE line projected out of it.
+  // StudyBoard stays linear — it receives that line as a flat `moves` array — so
+  // its positions, SAN, glyphs, navigation and board pump are untouched by any
+  // of this.
+  const mainline = current?.moves ?? NO_MOVES;
+  const tree = useStudyTree({
+    gameId: selectedId,
+    mainline,
+    initialFen: current?.initialFen,
+  });
+  // Before the stored tree is read back, show the game as recorded rather than
+  // an empty board for a frame.
+  const line = tree.ready ? tree.line : mainline;
+
+  // Whether the board is showing the game as played. Compared by CONTENT, not by
+  // identity: the projection rebuilds the array even when it reproduces the
+  // mainline exactly, so a reference check here would report every game as a
+  // variation and nothing would ever be marked analysed.
+  const onMainline = useMemo(
+    () => line.length === mainline.length && line.every((m, i) => m === mainline[i]),
+    [line, mainline],
+  );
+
+  // Every position of the CURRENT LINE (0 = initial, i = after move i) — the
   // per-move analysis evaluates each of these to fill the eval bar. With no game
   // loaded, this is just the starting position, so the empty-state board still
   // shows the start eval (matching move 0 of a loaded game) instead of a flat bar.
   const positions = useMemo(() => {
     const c = new Chess(current?.initialFen ?? STARTING_FEN);
     const fens = [c.fen()];
-    for (const uci of current?.moves ?? []) {
+    for (const uci of line) {
       try {
         c.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci.slice(4) || undefined });
         fens.push(c.fen());
@@ -198,7 +222,34 @@ export default function Reader() {
       }
     }
     return fens;
-  }, [current]);
+  }, [current?.initialFen, line]);
+
+  // Playing a move re-projects the line. StudyBoard has already advanced its own
+  // index (the gesture moved the piece), so there is nothing to tell it here.
+  const handlePlayMove = useCallback(
+    (uci: string, atPly: number) => {
+      tree.playMove(uci, atPly);
+    },
+    [tree],
+  );
+
+  // Tapping a move on a DIFFERENT line: re-project, then jump the board to that
+  // move. The jump has to wait for the new `moves` prop to land, so it runs in
+  // an effect rather than inline.
+  const pendingPlyRef = useRef<number | null>(null);
+  const handleSelectPath = useCallback(
+    (path: string[]) => {
+      pendingPlyRef.current = path.length;
+      tree.selectPath(path);
+    },
+    [tree],
+  );
+  useEffect(() => {
+    const ply = pendingPlyRef.current;
+    if (ply == null) return;
+    pendingPlyRef.current = null;
+    boardRef.current?.goToPly(ply);
+  }, [line]);
 
   // The Board/Games tabs are always shown, even for a single game or none at
   // all, so the reader's shape doesn't change under you as files are loaded.
@@ -412,7 +463,13 @@ export default function Reader() {
     engine,
     // Null until the saved depth has been read back, so a game opened right
     // after launch isn't analysed at the built-in default by mistake.
-    autoDepth: settings.ready ? moveDepth : null,
+    // Only the game as played gets analysed unasked. Landing in a variation of
+    // a never-analysed game would otherwise sweep the variation automatically,
+    // which is not what "analyse this game on open" means.
+    autoDepth: settings.ready && onMainline ? moveDepth : null,
+    // Sweeping a variation covers a different position set, so it must not flag
+    // the GAME analysed at that depth.
+    isMainline: onMainline,
   });
 
   const handleAnalyze = useCallback(() => analyze(moveDepth), [analyze, moveDepth]);
@@ -475,7 +532,14 @@ export default function Reader() {
           <StudyBoard
             ref={boardRef}
             showArrows={showArrows}
-            moves={current?.moves ?? NO_MOVES}
+            moves={line}
+            gameKey={selectedId}
+            interactive
+            onPlayMove={handlePlayMove}
+            treeLines={tree.lines}
+            onSelectPath={handleSelectPath}
+            onDeleteVariation={tree.removeAt}
+            onPromoteVariation={tree.promoteAt}
             initialFen={current?.initialFen}
             whiteLabel={current?.whiteLabel}
             blackLabel={current?.blackLabel}

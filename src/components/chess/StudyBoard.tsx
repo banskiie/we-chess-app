@@ -1,4 +1,5 @@
 import {
+  Fragment,
   forwardRef,
   memo,
   useCallback,
@@ -9,9 +10,9 @@ import {
   useRef,
   useState,
 } from 'react';
-import { ActivityIndicator, Animated, Easing, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, ToastAndroid, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Animated, Easing, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, ToastAndroid, useWindowDimensions, View } from 'react-native';
 import { Chess } from 'chess.js';
-import { ChessboardRef } from 'react-native-chessboard';
+import { ChessboardRef, type MoveResult } from 'react-native-chessboard';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as DocumentPicker from 'expo-document-picker';
 import { File, Paths } from 'expo-file-system';
@@ -28,6 +29,7 @@ import { C, F } from '@/theme';
 import type { Color } from '@/types/api';
 import { uciToMove } from '@/chess/uci';
 import { findOpening } from '@/chess/openings';
+import { pathKey, type TreeLine, type TreeMove } from '@/study/tree';
 import { DEPTH_STEP, MAX_DEPTH, MIN_DEPTH } from '@/study/useStudySettings';
 import {
   evalToWhitePct,
@@ -105,6 +107,11 @@ const PULSE_MAX = 0.75;
 const PULSE_MS = 700;
 const SLIDE_MS = 1100;
 
+// Variation lines are indented per level, capped: past a few levels the runs get
+// too narrow to read, and a deep tree would march off the screen entirely.
+const VARIATION_INDENT = 14;
+const MAX_VARIATION_INDENT = 3;
+
 const FADE_IN_MS = 90;
 const FADE_OUT_MS = 60;
 // How long a backward step's slide takes. resetBoard() returns void rather than
@@ -136,12 +143,6 @@ const GLYPH_COLOR: Record<MoveGlyph, string> = {
   mistake: '#E08E3C', // orange
   blunder: '#CA3431', // red
 };
-
-// A flat token stream for the wrapping move list: move-number labels interleaved
-// with the tappable moves themselves.
-type MoveToken =
-  | { kind: 'num'; text: string }
-  | { kind: 'move'; moveIndex: number; san: string; glyph: MoveGlyph | null };
 
 // Format a white-POV centipawn eval for display (e.g. "+1.2", "-0.5", "#").
 // moveEvals encodes forced mate as a saturated ±100000, so |cp| ≥ 10000 → mate.
@@ -597,17 +598,36 @@ export type StudyBoardProps = {
   // move hints (dot = quiet move, ring = capture) that the patched board library
   // draws for free — so this is the single switch that lights them up here.
   //
-  // Defaults to FALSE because the Study board is still a pure replay view:
-  // its move list / eval bar / best-move arrow are all keyed off `index` into a
-  // fixed `positions` array, so a move played on the board would not be recorded
-  // anywhere and the panels would desync. Flip this on as part of the
-  // interactive-variations work, once a played move can branch the move tree.
+  // Only useful with onPlayMove wired: without a host to record the move, the
+  // board would accept it and every panel would immediately disagree.
   interactive?: boolean;
+  // A move the viewer played on the board, with the ply it was played FROM. The
+  // host records it and hands back a new `moves` projection; this component has
+  // already advanced its own index, because the gesture moved the piece.
+  onPlayMove?: (uci: string, atPly: number) => void;
+  // Every line in the variation tree, for the move list. Omitted (or a single
+  // line) means there is nothing to nest and the list reads as it always did.
+  treeLines?: TreeLine[];
+  // Tapping a move that is NOT on the current line — the host re-projects and
+  // then jumps the board with the goToPly handle.
+  onSelectPath?: (path: string[]) => void;
+  onDeleteVariation?: (path: string[]) => void;
+  onPromoteVariation?: (path: string[]) => void;
+  // Identifies the GAME, as distinct from the line being shown. `moves` changing
+  // identity used to mean "a new game opened"; once a line can be re-projected
+  // it no longer does, so the reset-to-ply-0 effect keys on this instead. Falls
+  // back to `moves` identity when the host doesn't supply it.
+  gameKey?: string | null;
 };
 
 // Imperative actions the host's settings menu drives. Flip has to stay in here:
 // it isn't just a boolean, it sequences a fade-out, a remount and a fade-in.
-export type StudyBoardHandle = { flip: () => void; openEditor: () => void };
+export type StudyBoardHandle = {
+  flip: () => void;
+  openEditor: () => void;
+  /** Jump to a ply of the CURRENT line. Used by the host after re-projecting. */
+  goToPly: (ply: number) => void;
+};
 
 const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyBoard(
   {
@@ -631,6 +651,12 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
     onChangeAnalysisDepth,
     onAnalyze,
     interactive = false,
+    onPlayMove,
+    gameKey,
+    treeLines,
+    onSelectPath,
+    onDeleteVariation,
+    onPromoteVariation,
   },
   ref,
 ) {
@@ -679,6 +705,11 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
   const boardShownRef = useRef(0);
   const boardBusyRef = useRef(false);
   const pumpRef = useRef<() => void>(() => {});
+  // navigateTo is declared below the handlers that call it; a ref keeps them
+  // stable rather than forcing a hoist that would tangle the pump's deps.
+  const navigateToRef = useRef<(ply: number) => void>(() => {});
+  // The move the long-press menu is open for, or null.
+  const [moveMenu, setMoveMenu] = useState<TreeMove | null>(null);
 
   // ── PGN editor ───────────────────────────────────────────────────────────
   const [editorVisible, setEditorVisible] = useState(false);
@@ -745,28 +776,53 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
     });
   }, [sanList, positions, moveEvals]);
 
-  // Interleave move-number labels with the moves for the wrapping list.
-  const moveTokens = useMemo<MoveToken[]>(() => {
-    const toks: MoveToken[] = [];
+  // The lines the move list renders. With no tree supplied (a host that only
+  // replays, like the post-game analysis screen) this synthesises a single line
+  // from `moves`, so that case never has to know variations exist.
+  const renderLines = useMemo<TreeLine[]>(() => {
+    if (treeLines && treeLines.length > 0) return treeLines;
+    if (sanList.length === 0) return [];
+    const path: string[] = [];
+    const out: TreeMove[] = [];
     for (let i = 0; i < sanList.length; i++) {
-      const fen = positions[i];
-      const fields = fen ? fen.split(' ') : null;
-      const whiteToMove = fields ? fields[1] !== 'b' : i % 2 === 0;
-      const num = fields ? fields[5] : String(Math.floor(i / 2) + 1);
-      if (whiteToMove) {
-        toks.push({ kind: 'num', text: `${num}.` });
-      } else if (i === 0) {
-        // Line starts on Black's move (custom FEN) — show "N…" so it reads right.
-        toks.push({ kind: 'num', text: `${num}…` });
-      }
-      toks.push({ kind: 'move', moveIndex: i, san: sanList[i], glyph: glyphs[i] });
+      const fields = (positions[i] ?? '').split(' ');
+      path.push(moves[i]);
+      out.push({
+        path: [...path],
+        key: pathKey(path),
+        uci: moves[i],
+        san: sanList[i],
+        fromFen: positions[i],
+        fen: positions[i + 1],
+        ply: i,
+        moveNumber: parseInt(fields[5] || String(Math.floor(i / 2) + 1), 10),
+        whiteToMove: fields[1] ? fields[1] !== 'b' : i % 2 === 0,
+        isVariation: false,
+      });
     }
-    return toks;
-  }, [sanList, positions, glyphs]);
+    return [{ key: out[0].key, depth: 0, moves: out }];
+  }, [treeLines, sanList, positions, moves]);
+
+  // pathKey of the move currently on the board — the move list's highlight, and
+  // what the auto-scroll aims at. '' at the start position.
+  const activeKey = useMemo(() => pathKey(moves.slice(0, index)), [moves, index]);
+
+  // pathKey -> glyph, for the moves on the CURRENT line. Off-line moves have no
+  // entry: their positions haven't been evaluated against each other, and an
+  // absent glyph reads as "not analysed" rather than "fine".
+  const glyphMap = useMemo(() => {
+    const out: Record<string, MoveGlyph | null> = {};
+    const path: string[] = [];
+    for (let i = 0; i < sanList.length; i++) {
+      path.push(moves[i]);
+      out[pathKey(path)] = glyphs[i] ?? null;
+    }
+    return out;
+  }, [sanList, moves, glyphs]);
 
   // Auto-scroll the move list so the current move stays in view as you step.
   const moveScrollRef = useRef<ScrollView>(null);
-  const chipYs = useRef<number[]>([]);
+  const chipYs = useRef<Record<string, number>>({});
 
   // Opening for the position on the board — the deepest book line matching the
   // moves played so far. Sticks at the last known name once play leaves theory.
@@ -829,18 +885,24 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
   // Keep the active move visible as you navigate. index N highlights move N-1
   // (the move just played); index 0 (start) scrolls to the top.
   useEffect(() => {
-    const activeMove = index - 1;
-    if (activeMove < 0) {
+    if (index <= 0) {
       moveScrollRef.current?.scrollTo({ y: 0, animated: true });
       return;
     }
-    const y = chipYs.current[activeMove];
+    const y = chipYs.current[activeKey];
     if (y != null) {
       moveScrollRef.current?.scrollTo({ y: Math.max(0, y - 32), animated: true });
     }
-  }, [index]);
+  }, [index, activeKey]);
 
-  // When the game changes, remount the board at the initial position.
+  // When the GAME changes, remount the board at the initial position.
+  //
+  // Keyed on gameKey, not on `moves`. Once a line can be re-projected — playing
+  // a variation, switching branches — `moves` changes identity constantly
+  // WITHIN one game, and resetting to ply 0 on each of those would throw the
+  // board back to the start every time you moved a piece. Hosts that never
+  // re-project pass no gameKey and fall back to the old identity check.
+  const gameIdentity = gameKey ?? moves;
   useEffect(() => {
     setBoardFen(initialFen);
     setBoardKey((k) => k + 1);
@@ -849,7 +911,7 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
     boardBusyRef.current = false; // abandon any in-flight step from the old game
     setIndex(0);
     setFlipped(false);
-  }, [moves, initialFen]);
+  }, [gameIdentity, initialFen]);
 
   // ── navigation ────────────────────────────────────────────────────────────
 
@@ -916,12 +978,55 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
     pumpRef.current = pumpBoard;
   }, [pumpBoard]);
 
+
   // The controls exist before the board is measured, so an early tap would move
   // `index` while there was no board to drive. Once it mounts, let the pump
   // catch up to wherever navigation already got to.
   useEffect(() => {
     if (measured) pumpRef.current();
   }, [measured]);
+
+  // A move played BY HAND on the board.
+  //
+  // The gesture has already animated the piece and the library's internal state
+  // is one ply ahead, so this advances both the display index AND the pump's
+  // idea of what the board is showing. Skipping the second half would leave the
+  // pump believing it owed an animation, and it would replay the move you just
+  // made. The host then records it and hands back a new `moves` projection —
+  // which no longer resets the board, thanks to gameKey above.
+  const handleBoardMove = useCallback(
+    (result: MoveResult) => {
+      if (!onPlayMove) return;
+      const m = result?.move;
+      if (!m?.from || !m?.to) return;
+      const atPly = indexRef.current;
+      const uci = `${m.from}${m.to}${m.promotion ?? ''}`;
+
+      indexRef.current = atPly + 1;
+      boardShownRef.current = atPly + 1;
+      setIndex(atPly + 1);
+      playMoveSound(!!m.captured);
+      onPlayMove(uci, atPly);
+    },
+    [onPlayMove],
+  );
+
+  // Tapping a move in the list. When it's on the line already showing, this is
+  // ordinary navigation and stays entirely inside this component — no
+  // re-projection, no board remount. Only a move on a DIFFERENT line has to go
+  // back to the host, which re-projects and then jumps us with goToPly.
+  const handleSelectMove = useCallback(
+    (path: string[]) => {
+      const onCurrentLine =
+        path.length <= moves.length && path.every((uci, i) => moves[i] === uci);
+      if (onCurrentLine) {
+        navigateToRef.current(path.length);
+        return;
+      }
+      onSelectPath?.(path);
+    },
+    [moves, onSelectPath],
+  );
 
   // Any navigation just moves the target and kicks the pump.
   const navigateTo = useCallback(
@@ -934,6 +1039,10 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
     },
     [parsedMoves.length, pumpBoard],
   );
+
+  useEffect(() => {
+    navigateToRef.current = navigateTo;
+  }, [navigateTo]);
 
   // ── press-and-hold ────────────────────────────────────────────────────────
   // Stepping runs on press-IN (not press-out) so the first move lands the
@@ -1106,7 +1215,11 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
   // Actions the host drives from the header. Declared here, below openEditor,
   // because the dependency array is evaluated at this call site — referencing a
   // `const` declared further down would hit the temporal dead zone.
-  useImperativeHandle(ref, () => ({ flip: handleFlip, openEditor }), [handleFlip, openEditor]);
+  useImperativeHandle(
+    ref,
+    () => ({ flip: handleFlip, openEditor, goToPly: navigateTo }),
+    [handleFlip, openEditor, navigateTo],
+  );
 
   async function handlePickFile() {
     try {
@@ -1348,7 +1461,8 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
                   boardSize={boardSize}
                   fen={boardFen}
                   flipped={flipped}
-                  gestureEnabled={interactive}
+                  gestureEnabled={interactive && !!onPlayMove}
+                  onMove={handleBoardMove}
                 />
                 {/* One arrow per candidate line, each kept mounted so it owns
                     its own fade in/out — unmounting would cut the exit
@@ -1448,13 +1562,15 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
           moves rather than more empty space. */}
       {hasMoveList && (
         <MoveList
-          tokens={moveTokens}
-          activeMove={index - 1}
+          lines={renderLines}
+          activeKey={activeKey}
+          glyphs={glyphMap}
           openingLabel={opening ? `${opening.eco} · ${opening.name}` : null}
           analyzing={!!analyzing}
           scrollRef={moveScrollRef}
           chipYs={chipYs}
-          onSelectMove={(moveIndex) => navigateTo(moveIndex + 1)}
+          onSelectMove={handleSelectMove}
+          onLongPressMove={setMoveMenu}
         />
       )}
 
@@ -1529,6 +1645,55 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
           </Pressable>
         ) : null}
       </View>
+
+      {/* Long-press a move. Only offered for the viewer's OWN moves: a mainline
+          move belongs to the PGN and there is nothing here to do to it. */}
+      {moveMenu && moveMenu.isVariation && (onDeleteVariation || onPromoteVariation) ? (
+        <Modal visible transparent animationType="fade" onRequestClose={() => setMoveMenu(null)}>
+          <View style={styles.modalRoot}>
+            <Pressable style={styles.backdrop} onPress={() => setMoveMenu(null)} />
+            <View style={styles.sheet}>
+              <View style={styles.sheetHandle} />
+              <Text style={styles.sheetTitle}>
+                {moveMenu.moveNumber}
+                {moveMenu.whiteToMove ? '.' : '…'} {moveMenu.san}
+              </Text>
+
+              {onPromoteVariation ? (
+                <Pressable
+                  style={({ pressed }) => [styles.settingRow, pressed && styles.settingRowPressed]}
+                  onPress={() => {
+                    onPromoteVariation(moveMenu.path);
+                    setMoveMenu(null);
+                  }}
+                >
+                  <Ionicons name="arrow-up-outline" size={20} color={C.text} />
+                  <Text style={styles.settingLabel}>Show this line first</Text>
+                </Pressable>
+              ) : null}
+
+              {onDeleteVariation ? (
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.settingRow,
+                    styles.settingRowLast,
+                    pressed && styles.settingRowPressed,
+                  ]}
+                  onPress={() => {
+                    onDeleteVariation(moveMenu.path);
+                    setMoveMenu(null);
+                  }}
+                >
+                  <Ionicons name="trash-outline" size={20} color={C.danger} />
+                  <Text style={[styles.settingLabel, { color: C.danger }]}>
+                    Delete this variation
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+          </View>
+        </Modal>
+      ) : null}
 
       {/* Depth popover. Anchored above the playback board rather than shown as a
           sheet: it belongs to the button you just tapped, and the board stays
@@ -1618,28 +1783,34 @@ export default StudyBoard;
 // highlighted; tapping any move jumps the board there; mistakes carry a colored
 // glyph. A small eval readout for the current position sits in the header.
 
-// memo'd: this renders a chip per ply, so a long game is hundreds of views. The
-// board re-renders for plenty of reasons that don't touch the list at all —
-// sweep progress, the depth popover, arrow changes — and without this every one
-// of those rebuilt the whole list.
+// memo'd: this renders a chip per move across every line, so a studied game is
+// hundreds of views. The board re-renders for plenty of reasons that don't touch
+// the list at all — sweep progress, the depth popover, arrow changes — and
+// without this every one of those rebuilt the whole thing.
 const MoveList = memo(function MoveList({
-  tokens,
-  activeMove,
+  lines,
+  activeKey,
+  glyphs,
   openingLabel,
   analyzing,
   scrollRef,
   chipYs,
   onSelectMove,
+  onLongPressMove,
 }: {
-  tokens: MoveToken[];
-  activeMove: number; // moveIndex currently on the board (-1 at start)
+  lines: TreeLine[];
+  /** pathKey of the move currently on the board; '' at the start position. */
+  activeKey: string;
+  /** pathKey -> quality glyph. Absent means "not analysed", not "fine". */
+  glyphs: Record<string, MoveGlyph | null>;
   openingLabel: string | null;
   // Engine still working through this game's positions — glyphs and eval values
   // are still filling in, so say so rather than letting gaps look like verdicts.
   analyzing: boolean;
   scrollRef: { current: ScrollView | null };
-  chipYs: { current: number[] };
-  onSelectMove: (moveIndex: number) => void;
+  chipYs: { current: Record<string, number> };
+  onSelectMove: (path: string[]) => void;
+  onLongPressMove: (move: TreeMove) => void;
 }) {
   return (
     <View style={styles.moveList}>
@@ -1669,31 +1840,66 @@ const MoveList = memo(function MoveList({
         contentContainerStyle={styles.moveScrollContent}
         showsVerticalScrollIndicator
       >
-        {tokens.map((t, i) =>
-          t.kind === 'num' ? (
-            <Text key={`n${i}`} style={styles.moveNum}>
-              {t.text}
-            </Text>
-          ) : (
-            <Pressable
-              key={`m${t.moveIndex}`}
-              onLayout={(e) => {
-                chipYs.current[t.moveIndex] = e.nativeEvent.layout.y;
-              }}
-              onPress={() => onSelectMove(t.moveIndex)}
-              style={[styles.moveChip, t.moveIndex === activeMove && styles.moveChipActive]}
-            >
-              <Text
-                style={[styles.moveSan, t.moveIndex === activeMove && styles.moveSanActive]}
-              >
-                {t.san}
-                {t.glyph ? (
-                  <Text style={{ color: GLYPH_COLOR[t.glyph] }}>{GLYPH_TEXT[t.glyph]}</Text>
-                ) : null}
-              </Text>
-            </Pressable>
-          ),
-        )}
+        {lines.map((line) => (
+          <View
+            key={line.key}
+            style={[
+              styles.moveLine,
+              // Indent is capped: past a few levels the runs get too narrow to
+              // read, and a deep tree would otherwise march off the screen.
+              line.depth > 0 && {
+                paddingLeft: Math.min(line.depth, MAX_VARIATION_INDENT) * VARIATION_INDENT,
+              },
+              line.depth > 0 && styles.moveLineVariation,
+            ]}
+          >
+            {line.moves.map((m, i) => {
+              const active = m.key === activeKey;
+              const glyph = glyphs[m.key] ?? null;
+              // Number the move where a PGN would: before White's move, and once
+              // at the head of a line that starts on Black's.
+              const label = m.whiteToMove
+                ? `${m.moveNumber}.`
+                : i === 0
+                  ? `${m.moveNumber}…`
+                  : null;
+              return (
+                <Fragment key={m.key}>
+                  {label ? (
+                    <Text style={[styles.moveNum, line.depth > 0 && styles.moveNumVariation]}>
+                      {label}
+                    </Text>
+                  ) : null}
+                  <Pressable
+                    onLayout={(e) => {
+                      chipYs.current[m.key] = e.nativeEvent.layout.y;
+                    }}
+                    onPress={() => onSelectMove(m.path)}
+                    // Long-press is where deleting and promoting live; the host
+                    // decides what's offered, since only IT knows whether this
+                    // move is the viewer's or the game's.
+                    onLongPress={() => onLongPressMove(m)}
+                    delayLongPress={350}
+                    style={[styles.moveChip, active && styles.moveChipActive]}
+                  >
+                    <Text
+                      style={[
+                        styles.moveSan,
+                        line.depth > 0 && styles.moveSanVariation,
+                        active && styles.moveSanActive,
+                      ]}
+                    >
+                      {m.san}
+                      {glyph ? (
+                        <Text style={{ color: GLYPH_COLOR[glyph] }}>{GLYPH_TEXT[glyph]}</Text>
+                      ) : null}
+                    </Text>
+                  </Pressable>
+                </Fragment>
+              );
+            })}
+          </View>
+        ))}
       </ScrollView>
     </View>
   );
@@ -1858,15 +2064,75 @@ const styles = StyleSheet.create({
     color: C.subtext,
   },
   moveScroll: { flex: 1 },
+  // A COLUMN of lines now, not one wrapping run: each line wraps within itself
+  // so a variation stays visually its own block rather than flowing into the
+  // mainline's text.
   moveScrollContent: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
     paddingHorizontal: 8,
     // Clears the header's divider so the first row of moves isn't sitting on it.
     paddingTop: 4,
     paddingBottom: 6,
   },
+  moveLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' },
+  // A rule down the left edge reads as "this hangs off the move above" far more
+  // clearly than indentation alone, especially once two variations sit adjacent.
+  moveLineVariation: {
+    borderLeftWidth: 2,
+    borderLeftColor: C.border,
+    marginLeft: 2,
+    marginVertical: 2,
+    paddingVertical: 1,
+  },
+  moveNumVariation: { fontSize: 11, color: C.placeholder },
+  moveSanVariation: { fontSize: 13, color: C.subtext },
+
+  // ── long-press move menu ───────────────────────────────────────────────────
+  // Same bottom-sheet shape as the board settings, kept local rather than
+  // shared: this one is about a single move, not a screen-wide preference.
+  modalRoot: { flex: 1, justifyContent: 'flex-end' },
+  backdrop: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+  },
+  sheet: {
+    backgroundColor: C.sheet,
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    paddingHorizontal: 16,
+    paddingTop: 8,
+    paddingBottom: 28,
+  },
+  sheetHandle: {
+    alignSelf: 'center',
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: C.handle,
+    marginBottom: 12,
+  },
+  sheetTitle: {
+    fontFamily: F.bold,
+    fontSize: 13,
+    color: C.subtext,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+    marginBottom: 4,
+  },
+  settingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    height: 52,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: C.border,
+  },
+  settingRowPressed: { backgroundColor: C.card },
+  settingRowLast: { borderBottomWidth: 0 },
+  settingLabel: { flex: 1, fontFamily: F.semiBold, fontSize: 15, color: C.text },
   moveNum: {
     fontFamily: F.semiBold,
     fontSize: 14,

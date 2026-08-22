@@ -63,6 +63,10 @@ export type UseStudyAnalysisArgs = {
   // never-analysed case: once a game has a completed depth, opening it shows
   // that and does nothing else, so going deeper is always deliberate.
   autoDepth?: number | null;
+  // False while the board is showing a variation rather than the game as played.
+  // A sweep then covers a different set of positions, so it must not mark the
+  // GAME analysed. Defaults true for hosts with no variations at all.
+  isMainline?: boolean;
   // Optional evals from elsewhere (the server's analysis rows), position-indexed.
   // They paint the bar before any on-device work but are never cached and never
   // count towards a game being analysed.
@@ -97,6 +101,7 @@ export function useStudyAnalysis({
   active,
   engine,
   autoDepth,
+  isMainline = true,
   seedEvals,
 }: UseStudyAnalysisArgs): StudyAnalysis {
   const [moveEvals, setMoveEvals] = useState<(number | null)[]>([]);
@@ -296,13 +301,18 @@ export function useStudyAnalysis({
         // sweep finished inside the flush window.
         publish(positions.length, true);
         completed = true;
-        // The one place a game becomes loadable. Reaching here means every
-        // position was covered at this depth.
-        await markGameAnalyzed(gameId, depth, positions.length);
-        setAnalyzedDepths((prev) =>
-          prev.includes(depth) ? prev : [...prev, depth].sort((a, b) => a - b),
-        );
-        setAnalyzedDepth(depth);
+        // The one place a game becomes loadable — but ONLY when the swept line
+        // was the game itself. A sweep run while standing in a variation covers
+        // a different set of positions, and marking on the strength of that
+        // would flag the game analysed at this depth on the evidence of a line
+        // that isn't the game.
+        if (isMainline) {
+          await markGameAnalyzed(gameId, depth, positions.length);
+          setAnalyzedDepths((prev) =>
+            prev.includes(depth) ? prev : [...prev, depth].sort((a, b) => a - b),
+          );
+          setAnalyzedDepth(depth);
+        }
         setProgress(null);
         setRequest(null);
       }
@@ -318,7 +328,7 @@ export function useStudyAnalysis({
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [request, gameId, positions, active, engine.ready]);
+  }, [request, gameId, positions, active, engine.ready, isMainline]);
 
   const analyze = useCallback((depth: number) => {
     setRequest((prev) => (prev == null ? depth : prev));
