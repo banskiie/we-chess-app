@@ -77,7 +77,11 @@ export type UseStudyAnalysisArgs = {
   // Positions the move list is showing that should be kept analysed — the
   // variation nodes. Analysed one at a time, and only while no sweep is running.
   ensureFens?: string[];
-  // Depth for those on-demand searches. Null disables them entirely.
+  // Fallback depth for those searches, used only before anything has been
+  // analysed. Once the board is DISPLAYING a depth, that one wins — results are
+  // stored per (position, depth) and the view reads at the displayed depth, so
+  // searching at a different one writes rows this view will never look at: the
+  // work happens and the arrow still never appears. Null disables them entirely.
   nodeDepth?: number | null;
   // Optional evals from elsewhere (the server's analysis rows), position-indexed.
   // They paint the bar before any on-device work but are never cached and never
@@ -357,7 +361,7 @@ export function useStudyAnalysis({
   // anyone asking for a sweep.
   useEffect(() => {
     if (!active || !engine.ready || request != null || !ensureFens?.length) return;
-    const depth = nodeDepth;
+    const depth = analyzedDepth ?? nodeDepth;
     if (depth == null) return;
 
     let cancelled = false;
@@ -429,7 +433,7 @@ export function useStudyAnalysis({
       setPendingFens({});
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ensureFens, nodeDepth, active, engine.ready, request]);
+  }, [ensureFens, nodeDepth, analyzedDepth, active, engine.ready, request]);
 
   const analyze = useCallback((depth: number) => {
     setRequest((prev) => (prev == null ? depth : prev));

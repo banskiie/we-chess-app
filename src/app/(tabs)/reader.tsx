@@ -254,6 +254,24 @@ export default function Reader() {
     [tree],
   );
 
+  // The ply the board is showing, so the position you are LOOKING AT can be
+  // searched first.
+  const [boardIndex, setBoardIndex] = useState(0);
+
+  // Positions to keep analysed, current one FIRST.
+  //
+  // Order matters: these are searched one at a time, and tree-walk order can put
+  // the branch you just played behind every other variation in the game — so the
+  // arrow you are waiting for arrives last. Leading with the current position
+  // also covers the plain arrival case, since an already-cached position costs
+  // one batched read and is skipped.
+  const ensureFens = useMemo(() => {
+    const here = positions[boardIndex];
+    const rest = tree.nodeFens;
+    if (!here) return rest;
+    return [here, ...rest.filter((f) => f !== here)];
+  }, [positions, boardIndex, tree.nodeFens]);
+
   // Back to the game as played, landing on the position where the current line
   // diverged — jumping to move 1 instead would lose your place entirely.
   const handleExitVariation = useCallback(() => {
@@ -492,7 +510,9 @@ export default function Reader() {
     isMainline: onMainline,
     // Keep every position the move list shows analysed, so variation moves get
     // quality glyphs and stepping into one has an eval bar waiting.
-    ensureFens: tree.nodeFens,
+    ensureFens,
+    // Fallback only — the hook prefers the depth it is DISPLAYING, which it
+    // knows and this call site, being upstream of it, does not.
     nodeDepth: settings.ready ? moveDepth : null,
   });
 
@@ -566,6 +586,7 @@ export default function Reader() {
             onPromoteVariation={tree.promoteAt}
             nodeEvals={nodeEvals}
             pendingFens={pendingFens}
+            onIndexChange={setBoardIndex}
             onVariationLine={!onMainline}
             onExitVariation={handleExitVariation}
             initialFen={current?.initialFen}
