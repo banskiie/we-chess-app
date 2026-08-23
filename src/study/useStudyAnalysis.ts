@@ -38,6 +38,13 @@ export type StudyAnalysis = {
   // Every depth this game has a finished analysis at, shallowest first. Any of
   // them can be shown instantly with showDepth.
   analyzedDepths: number[];
+  // White-POV centipawns keyed by positionKey, for positions the move list shows
+  // that aren't on the current line — i.e. variations. This is what lets a move
+  // OFF the current line carry a quality glyph.
+  nodeEvals: Record<string, number | null>;
+  // positionKey -> true while that position is being searched. Drives the
+  // per-move loading marker.
+  pendingFens: Record<string, boolean>;
   // Switch the displayed move list to an already-analysed depth. A no-op for a
   // depth that was never finished — that one needs `analyze`.
   showDepth: (depth: number) => void;
@@ -67,6 +74,11 @@ export type UseStudyAnalysisArgs = {
   // A sweep then covers a different set of positions, so it must not mark the
   // GAME analysed. Defaults true for hosts with no variations at all.
   isMainline?: boolean;
+  // Positions the move list is showing that should be kept analysed — the
+  // variation nodes. Analysed one at a time, and only while no sweep is running.
+  ensureFens?: string[];
+  // Depth for those on-demand searches. Null disables them entirely.
+  nodeDepth?: number | null;
   // Optional evals from elsewhere (the server's analysis rows), position-indexed.
   // They paint the bar before any on-device work but are never cached and never
   // count towards a game being analysed.
@@ -102,8 +114,12 @@ export function useStudyAnalysis({
   engine,
   autoDepth,
   isMainline = true,
+  ensureFens,
+  nodeDepth,
   seedEvals,
 }: UseStudyAnalysisArgs): StudyAnalysis {
+  const [nodeEvals, setNodeEvals] = useState<Record<string, number | null>>({});
+  const [pendingFens, setPendingFens] = useState<Record<string, boolean>>({});
   const [moveEvals, setMoveEvals] = useState<(number | null)[]>([]);
   const [moveLines, setMoveLines] = useState<(BoardLine[] | null)[]>([]);
   const [analyzedDepth, setAnalyzedDepth] = useState<number | null>(null);
@@ -330,6 +346,91 @@ export function useStudyAnalysis({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request, gameId, positions, active, engine.ready, isMainline]);
 
+  // ── on-demand node analysis ────────────────────────────────────────────────
+  // Positions the move list is SHOWING but the sweep never covered: everything
+  // in a variation. Analysed one at a time, only while no sweep is running, so
+  // this never competes with a full pass for the single engine.
+  //
+  // Results land in the same position cache as everything else, and are patched
+  // straight into the line arrays when the position happens to be on the current
+  // line — which is what gives a variation its eval bar and arrows without
+  // anyone asking for a sweep.
+  useEffect(() => {
+    if (!active || !engine.ready || request != null || !ensureFens?.length) return;
+    const depth = nodeDepth;
+    if (depth == null) return;
+
+    let cancelled = false;
+    (async () => {
+      // Cheap first: whatever is already stored deep enough needs no engine.
+      const cached = await getEvalsAtDepth(ensureFens, depth);
+      if (cancelled) return;
+      if (cached.size > 0) {
+        setNodeEvals((prev) => {
+          const next = { ...prev };
+          for (const [key, hit] of cached) {
+            next[key] = hit.cp ?? (hit.mate != null ? (hit.mate > 0 ? 1e5 : -1e5) : null);
+          }
+          return next;
+        });
+      }
+
+      for (const fen of ensureFens) {
+        if (cancelled) return;
+        const key = positionKey(fen);
+        if (cached.has(key)) continue;
+
+        setPendingFens((p) => ({ ...p, [key]: true }));
+        const res = await engine.evaluate(fen, { depth, multipv: MAX_BEST_LINES });
+        if (cancelled) return;
+        setPendingFens((p) => {
+          const next = { ...p };
+          delete next[key];
+          return next;
+        });
+        if (!res) continue;
+
+        const cp =
+          res.whiteCp ?? (res.mate != null ? (res.mate > 0 ? 1e5 : -1e5) : null);
+        setNodeEvals((prev) => ({ ...prev, [key]: cp }));
+        const lines = res.lines.filter((l) => l.pv.length > 0);
+        void putEvals([
+          {
+            fen,
+            eval: {
+              cp: res.whiteCp,
+              mate: res.mate,
+              depth: res.depth,
+              lines: lines.map((l) => ({ pv: l.pv, cp: l.whiteCp, mate: l.mate })),
+            },
+          },
+        ]);
+
+        // On the current line too? Then the board's own panels want it.
+        const i = positionsRef.current.findIndex((p) => positionKey(p) === key);
+        if (i >= 0) {
+          setMoveEvals((prev) => {
+            const next = [...prev];
+            next[i] = cp;
+            return next;
+          });
+          setMoveLines((prev) => {
+            const next = [...prev];
+            next[i] = lines.map((l) => ({ pv: l.pv, whiteCp: l.whiteCp, mate: l.mate }));
+            return next;
+          });
+          depthsRef.current[i] = res.depth;
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      setPendingFens({});
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ensureFens, nodeDepth, active, engine.ready, request]);
+
   const analyze = useCallback((depth: number) => {
     setRequest((prev) => (prev == null ? depth : prev));
   }, []);
@@ -353,6 +454,8 @@ export function useStudyAnalysis({
     progress,
     analyzedDepth,
     analyzedDepths,
+    nodeEvals,
+    pendingFens,
     showDepth,
     analyze,
     cancel,

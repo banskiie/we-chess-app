@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getGameTree, setGameTree } from '@/study/db';
 import {
   addMove,
+  canAddVariation,
   childrenOf,
   deleteVariation,
+  MAX_VARIATIONS_PER_NODE,
   parseTree,
   promoteVariation,
   walk,
@@ -28,9 +30,12 @@ export type StudyTreeApi = {
   hasVariations: boolean;
   /**
    * Record a move played at `atPly` and switch to the line it produces.
-   * Returns the ply the board should now be showing.
+   * Returns the ply the board should now be showing, and whether the move was
+   * refused for hitting the per-position variation cap.
    */
-  playMove: (uci: string, atPly: number) => number;
+  playMove: (uci: string, atPly: number) => { ply: number; atLimit: boolean };
+  /** Every position visible in the move list, for on-demand analysis. */
+  nodeFens: string[];
   /** Switch to the line through `path`, extended to its end. */
   selectPath: (path: string[]) => void;
   /** Remove the variation reached by the move ENDING at `path`, and its subtree. */
@@ -134,16 +139,28 @@ export function useStudyTree({
       // Already the move played here? Then this is just navigation along an
       // existing line — don't record anything, and keep the rest of the line
       // rather than truncating it.
-      if (line[atPly] === uci) return atPly + 1;
+      if (line[atPly] === uci) return { ply: atPly + 1, atLimit: false };
+
+      // Switching to a sibling that's already recorded is navigation too.
+      if (childrenOf(tree, mainline, at).includes(uci)) {
+        setLine(extend(tree, [...at, uci]));
+        return { ply: atPly + 1, atLimit: false };
+      }
+
+      if (!canAddVariation(tree, at)) {
+        // Refused: the board has already moved the piece, so the caller has to
+        // put it back rather than silently leaving it on a move we didn't keep.
+        return { ply: atPly, atLimit: true };
+      }
 
       setTree((prev) => {
         const next = addMove(prev, mainline, at, uci);
         setLine(extend(next, [...at, uci]));
         return next;
       });
-      return atPly + 1;
+      return { ply: atPly + 1, atLimit: false };
     },
-    [line, mainline, extend],
+    [line, tree, mainline, extend],
   );
 
   const selectPath = useCallback(
@@ -183,9 +200,32 @@ export function useStudyTree({
     [extend],
   );
 
+  // Positions belonging to VARIATIONS only, deduped — never the mainline's.
+  //
+  // The mainline is the sweep's job, and including it here would analyse an
+  // un-analysed game one position at a time in the background, which is exactly
+  // the automatic churn that analysis was made explicit to stop. Both ends of
+  // each variation move are needed, since a glyph compares the positions either
+  // side of it; the first move of a branch therefore pulls in its mainline
+  // parent, which the sweep will have covered anyway.
+  //
+  // Bounded by the per-node cap, so even a heavily branched game stays small.
+  const nodeFens = useMemo(() => {
+    const seen = new Set<string>();
+    for (const l of lines) {
+      for (const m of l.moves) {
+        if (!m.isVariation) continue;
+        seen.add(m.fromFen);
+        seen.add(m.fen);
+      }
+    }
+    return [...seen];
+  }, [lines]);
+
   return {
     line,
     lines,
+    nodeFens,
     ready,
     hasVariations: Object.keys(tree).length > 0,
     playMove,

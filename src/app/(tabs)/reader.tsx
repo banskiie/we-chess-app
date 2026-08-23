@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useIsFocused, useLocalSearchParams } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -32,6 +32,7 @@ import {
 import { StudySettingsSheet } from '@/study/StudySettingsSheet';
 import { useStudyAnalysis } from '@/study/useStudyAnalysis';
 import { useStudyTree } from '@/study/useStudyTree';
+import { MAX_VARIATIONS_PER_NODE } from '@/study/tree';
 import { useStudySettings } from '@/study/useStudySettings';
 import { C, F } from '@/theme';
 
@@ -225,10 +226,18 @@ export default function Reader() {
   }, [current?.initialFen, line]);
 
   // Playing a move re-projects the line. StudyBoard has already advanced its own
-  // index (the gesture moved the piece), so there is nothing to tell it here.
+  // index (the gesture moved the piece), so on success there is nothing to tell
+  // it. On REFUSAL there is: the piece is sitting on a move we didn't keep, so
+  // the board has to be sent back to where it was.
   const handlePlayMove = useCallback(
     (uci: string, atPly: number) => {
-      tree.playMove(uci, atPly);
+      const { ply, atLimit } = tree.playMove(uci, atPly);
+      if (!atLimit) return;
+      boardRef.current?.goToPly(ply);
+      Alert.alert(
+        'Variation limit reached',
+        `A position can hold ${MAX_VARIATIONS_PER_NODE} variations. Long-press one in the move list to delete it, then try again.`,
+      );
     },
     [tree],
   );
@@ -244,6 +253,15 @@ export default function Reader() {
     },
     [tree],
   );
+
+  // Back to the game as played, landing on the position where the current line
+  // diverged — jumping to move 1 instead would lose your place entirely.
+  const handleExitVariation = useCallback(() => {
+    let branch = 0;
+    while (branch < line.length && line[branch] === mainline[branch]) branch++;
+    pendingPlyRef.current = branch;
+    tree.selectPath([]);
+  }, [tree, line, mainline]);
   useEffect(() => {
     const ply = pendingPlyRef.current;
     if (ply == null) return;
@@ -454,6 +472,8 @@ export default function Reader() {
     progress: analysisProgress,
     analyzedDepth,
     analyzedDepths,
+    nodeEvals,
+    pendingFens,
     showDepth,
     analyze,
   } = useStudyAnalysis({
@@ -470,6 +490,10 @@ export default function Reader() {
     // Sweeping a variation covers a different position set, so it must not flag
     // the GAME analysed at that depth.
     isMainline: onMainline,
+    // Keep every position the move list shows analysed, so variation moves get
+    // quality glyphs and stepping into one has an eval bar waiting.
+    ensureFens: tree.nodeFens,
+    nodeDepth: settings.ready ? moveDepth : null,
   });
 
   const handleAnalyze = useCallback(() => analyze(moveDepth), [analyze, moveDepth]);
@@ -540,6 +564,10 @@ export default function Reader() {
             onSelectPath={handleSelectPath}
             onDeleteVariation={tree.removeAt}
             onPromoteVariation={tree.promoteAt}
+            nodeEvals={nodeEvals}
+            pendingFens={pendingFens}
+            onVariationLine={!onMainline}
+            onExitVariation={handleExitVariation}
             initialFen={current?.initialFen}
             whiteLabel={current?.whiteLabel}
             blackLabel={current?.blackLabel}

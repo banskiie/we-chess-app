@@ -30,6 +30,7 @@ import type { Color } from '@/types/api';
 import { uciToMove } from '@/chess/uci';
 import { findOpening } from '@/chess/openings';
 import { pathKey, type TreeLine, type TreeMove } from '@/study/tree';
+import { positionKey } from '@/study/db';
 import { DEPTH_STEP, MAX_DEPTH, MIN_DEPTH } from '@/study/useStudySettings';
 import {
   evalToWhitePct,
@@ -613,6 +614,17 @@ export type StudyBoardProps = {
   onSelectPath?: (path: string[]) => void;
   onDeleteVariation?: (path: string[]) => void;
   onPromoteVariation?: (path: string[]) => void;
+  // White-POV centipawns by positionKey for positions off the current line, so
+  // variation moves can carry quality glyphs too.
+  // True while the board is showing a variation rather than the game as played.
+  // Surfaces the way back, which otherwise means hunting for a mainline move to
+  // tap.
+  onVariationLine?: boolean;
+  onExitVariation?: () => void;
+  nodeEvals?: Record<string, number | null>;
+  // positionKey -> being searched right now. Shows a loading marker on the move
+  // that produced it.
+  pendingFens?: Record<string, boolean>;
   // Identifies the GAME, as distinct from the line being shown. `moves` changing
   // identity used to mean "a new game opened"; once a line can be re-projected
   // it no longer does, so the reset-to-ply-0 effect keys on this instead. Falls
@@ -657,6 +669,10 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
     onSelectPath,
     onDeleteVariation,
     onPromoteVariation,
+    onVariationLine,
+    onExitVariation,
+    nodeEvals,
+    pendingFens,
   },
   ref,
 ) {
@@ -807,18 +823,53 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
   // what the auto-scroll aims at. '' at the start position.
   const activeKey = useMemo(() => pathKey(moves.slice(0, index)), [moves, index]);
 
-  // pathKey -> glyph, for the moves on the CURRENT line. Off-line moves have no
-  // entry: their positions haven't been evaluated against each other, and an
-  // absent glyph reads as "not analysed" rather than "fine".
+  // pathKey -> glyph, for EVERY move the list renders, including moves on other
+  // lines. Computed from the positions either side of each move rather than from
+  // a ply index, which is the only way an off-line move can carry a verdict at
+  // all: `moveEvals` is indexed into the current line and knows nothing about
+  // the rest of the tree.
+  //
+  // The current line's own evals are folded in first so a move never loses its
+  // glyph while the node cache is still filling.
   const glyphMap = useMemo(() => {
+    const byFen: Record<string, number | null> = { ...(nodeEvals ?? {}) };
+    for (let i = 0; i < positions.length; i++) {
+      const cp = moveEvals?.[i];
+      if (cp != null) byFen[positionKey(positions[i])] = cp;
+    }
+
     const out: Record<string, MoveGlyph | null> = {};
-    const path: string[] = [];
-    for (let i = 0; i < sanList.length; i++) {
-      path.push(moves[i]);
-      out[pathKey(path)] = glyphs[i] ?? null;
+    for (const line of renderLines) {
+      for (const m of line.moves) {
+        const before = byFen[positionKey(m.fromFen)];
+        const after = byFen[positionKey(m.fen)];
+        // An absent eval means "not analysed", which must not read as "fine".
+        if (before == null || after == null) {
+          out[m.key] = null;
+          continue;
+        }
+        const wBefore = evalToWhitePct(before);
+        const wAfter = evalToWhitePct(after);
+        // Measure the MOVER's loss — whoever was to play in the before position.
+        const loss = m.whiteToMove ? wBefore - wAfter : wAfter - wBefore;
+        out[m.key] =
+          loss >= 15 ? 'blunder' : loss >= 10 ? 'mistake' : loss >= 5 ? 'inaccuracy' : null;
+      }
     }
     return out;
-  }, [sanList, moves, glyphs]);
+  }, [renderLines, positions, moveEvals, nodeEvals]);
+
+  // pathKey -> true while that move's resulting position is being searched.
+  const pendingMap = useMemo(() => {
+    if (!pendingFens) return {};
+    const out: Record<string, boolean> = {};
+    for (const line of renderLines) {
+      for (const m of line.moves) {
+        if (pendingFens[positionKey(m.fen)]) out[m.key] = true;
+      }
+    }
+    return out;
+  }, [renderLines, pendingFens]);
 
   // Auto-scroll the move list so the current move stays in view as you step.
   const moveScrollRef = useRef<ScrollView>(null);
@@ -1565,6 +1616,9 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
           lines={renderLines}
           activeKey={activeKey}
           glyphs={glyphMap}
+          pending={pendingMap}
+          onVariationLine={!!onVariationLine}
+          onExitVariation={onExitVariation}
           openingLabel={opening ? `${opening.eco} · ${opening.name}` : null}
           analyzing={!!analyzing}
           scrollRef={moveScrollRef}
@@ -1791,8 +1845,11 @@ const MoveList = memo(function MoveList({
   lines,
   activeKey,
   glyphs,
+  pending,
   openingLabel,
   analyzing,
+  onVariationLine,
+  onExitVariation,
   scrollRef,
   chipYs,
   onSelectMove,
@@ -1803,10 +1860,14 @@ const MoveList = memo(function MoveList({
   activeKey: string;
   /** pathKey -> quality glyph. Absent means "not analysed", not "fine". */
   glyphs: Record<string, MoveGlyph | null>;
+  /** pathKey -> the engine is working on this move's position right now. */
+  pending: Record<string, boolean>;
   openingLabel: string | null;
   // Engine still working through this game's positions — glyphs and eval values
   // are still filling in, so say so rather than letting gaps look like verdicts.
   analyzing: boolean;
+  onVariationLine: boolean;
+  onExitVariation?: () => void;
   scrollRef: { current: ScrollView | null };
   chipYs: { current: Record<string, number> };
   onSelectMove: (path: string[]) => void;
@@ -1824,7 +1885,17 @@ const MoveList = memo(function MoveList({
             </>
           ) : null}
         </View>
-        {openingLabel ? (
+        {/* The way back out of a branch. Without it, returning to the game means
+            hunting the list for a mainline move to tap. */}
+        {onVariationLine && onExitVariation ? (
+          <Pressable
+            style={({ pressed }) => [styles.exitVariation, pressed && styles.exitVariationPressed]}
+            onPress={onExitVariation}
+          >
+            <Ionicons name="return-up-back-outline" size={13} color={C.accent} />
+            <Text style={styles.exitVariationText}>Main line</Text>
+          </Pressable>
+        ) : openingLabel ? (
           <Text style={styles.openingName} numberOfLines={1}>
             {openingLabel}
           </Text>
@@ -1894,6 +1965,9 @@ const MoveList = memo(function MoveList({
                         <Text style={{ color: GLYPH_COLOR[glyph] }}>{GLYPH_TEXT[glyph]}</Text>
                       ) : null}
                     </Text>
+                    {/* Sits where the glyph would go, so a move being analysed
+                        reads as "verdict pending" rather than "verdict: fine". */}
+                    {pending[m.key] ? <PulseBar width={5} height={5} style={styles.movePending} /> : null}
                   </Pressable>
                 </Fragment>
               );
@@ -2085,6 +2159,20 @@ const styles = StyleSheet.create({
   },
   moveNumVariation: { fontSize: 11, color: C.placeholder },
   moveSanVariation: { fontSize: 13, color: C.subtext },
+  // A dot in the glyph's position — same footprint, so the chip doesn't resize
+  // when the verdict finally lands.
+  movePending: { marginLeft: 3, alignSelf: 'center' },
+  exitVariation: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 10,
+    backgroundColor: C.accentMuted,
+  },
+  exitVariationPressed: { opacity: 0.7 },
+  exitVariationText: { fontFamily: F.bold, fontSize: 11, color: C.accent },
 
   // ── long-press move menu ───────────────────────────────────────────────────
   // Same bottom-sheet shape as the board settings, kept local rather than

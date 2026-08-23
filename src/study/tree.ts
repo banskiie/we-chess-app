@@ -26,6 +26,21 @@ export type StudyTree = Record<PathKey, string[]>;
 
 export const ROOT: PathKey = '';
 
+/**
+ * How many alternatives one position may hold.
+ *
+ * Branching factor is what makes a tree expensive — in stored size, in engine
+ * work, and in how much of the move list you have to read past to find the line
+ * you meant. Three is enough to keep "what about this, or this?" while keeping
+ * a studied game legible. The game's own move doesn't count against it.
+ */
+export const MAX_VARIATIONS_PER_NODE = 3;
+
+/** Whether another alternative can still be recorded at `path`. */
+export function canAddVariation(tree: StudyTree, path: readonly string[]): boolean {
+  return (tree[pathKey(path)] ?? []).length < MAX_VARIATIONS_PER_NODE;
+}
+
 export function pathKey(path: readonly string[]): PathKey {
   return path.join(' ');
 }
@@ -105,6 +120,9 @@ export function addMove(
   uci: string,
 ): StudyTree {
   if (childrenOf(tree, mainline, path).includes(uci)) return tree;
+  // At the cap this also returns the same object, so the caller can tell
+  // "nothing to do" from "refused" only by asking canAddVariation first.
+  if (!canAddVariation(tree, path)) return tree;
   const key = pathKey(path);
   return { ...tree, [key]: [...(tree[key] ?? []), uci] };
 }
