@@ -280,6 +280,57 @@ function PulseBar({
   );
 }
 
+// ── shared move-list pulse ───────────────────────────────────────────────────
+// One driver for every pending dot in the move list.
+//
+// A sweep can leave eighty moves waiting at once, and eighty independent
+// Animated.loops is eighty animations to schedule — on the same thread already
+// servicing the engine. They all breathe in time anyway, so they can share a
+// single value. (The engine panel keeps its own per-bar loops: there are three
+// of them and they're deliberately staggered.)
+const movePulse = new Animated.Value(PULSE_MIN);
+let pulseUsers = 0;
+let pulseLoop: Animated.CompositeAnimation | null = null;
+
+function acquireMovePulse() {
+  pulseUsers += 1;
+  if (pulseLoop) return;
+  pulseLoop = Animated.loop(
+    Animated.sequence([
+      Animated.timing(movePulse, {
+        toValue: PULSE_MAX,
+        duration: PULSE_MS,
+        easing: Easing.inOut(Easing.quad),
+        useNativeDriver: true,
+      }),
+      Animated.timing(movePulse, {
+        toValue: PULSE_MIN,
+        duration: PULSE_MS,
+        easing: Easing.inOut(Easing.quad),
+        useNativeDriver: true,
+      }),
+    ]),
+  );
+  pulseLoop.start();
+}
+
+function releaseMovePulse() {
+  pulseUsers = Math.max(0, pulseUsers - 1);
+  if (pulseUsers > 0 || !pulseLoop) return;
+  pulseLoop.stop();
+  pulseLoop = null;
+  movePulse.setValue(PULSE_MIN);
+}
+
+/** The "no verdict yet" marker on a move chip. Sits where its glyph will go. */
+function MoveDot() {
+  useEffect(() => {
+    acquireMovePulse();
+    return releaseMovePulse;
+  }, []);
+  return <Animated.View style={[styles.moveDot, { opacity: movePulse }]} />;
+}
+
 // A stripe that sweeps left to right, for work whose duration isn't known at the
 // point it's shown. The depth button carries the percentage; this only says
 // "still going", which is what the move list needs.
@@ -831,7 +882,13 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
   //
   // The current line's own evals are folded in first so a move never loses its
   // glyph while the node cache is still filling.
+  // Moves with no verdict yet, filled in alongside the glyphs below. Rebuilt on
+  // the same pass rather than derived after it, since "no glyph" and "not
+  // analysed" are indistinguishable once the map is flat.
+  const unresolvedRef = useRef<Set<string>>(new Set());
   const glyphMap = useMemo(() => {
+    const unresolved = new Set<string>();
+    unresolvedRef.current = unresolved;
     const byFen: Record<string, number | null> = { ...(nodeEvals ?? {}) };
     for (let i = 0; i < positions.length; i++) {
       const cp = moveEvals?.[i];
@@ -843,9 +900,11 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
       for (const m of line.moves) {
         const before = byFen[positionKey(m.fromFen)];
         const after = byFen[positionKey(m.fen)];
-        // An absent eval means "not analysed", which must not read as "fine".
+        // An absent eval means "not analysed", which must not read as "fine" —
+        // recorded separately so the list can show a wait instead of a verdict.
         if (before == null || after == null) {
           out[m.key] = null;
+          unresolved.add(m.key);
           continue;
         }
         const wBefore = evalToWhitePct(before);
@@ -859,17 +918,31 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
     return out;
   }, [renderLines, positions, moveEvals, nodeEvals]);
 
-  // pathKey -> true while that move's resulting position is being searched.
+  // pathKey -> "a verdict is coming for this move".
+  //
+  // Two sources. An explicit node search names the exact position it's working
+  // on. A SWEEP doesn't — it walks the whole game — so during one, any move
+  // still missing an eval on either side is genuinely waiting on it. Both cases
+  // are work in progress, and the alternative is a blank chip that looks
+  // indistinguishable from "analysed, nothing wrong".
+  //
+  // Gated on something actually running: with the engine idle, a move with no
+  // eval isn't pending, it's just un-analysed, and pulsing at it forever would
+  // be a lie.
   const pendingMap = useMemo(() => {
-    if (!pendingFens) return {};
     const out: Record<string, boolean> = {};
+    const unresolved = unresolvedRef.current;
     for (const line of renderLines) {
       for (const m of line.moves) {
-        if (pendingFens[positionKey(m.fen)]) out[m.key] = true;
+        if (pendingFens?.[positionKey(m.fen)] || (analyzing && unresolved.has(m.key))) {
+          out[m.key] = true;
+        }
       }
     }
     return out;
-  }, [renderLines, pendingFens]);
+    // glyphMap is the dependency that matters: it rebuilds unresolvedRef.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [renderLines, pendingFens, analyzing, glyphMap]);
 
   // Auto-scroll the move list so the current move stays in view as you step.
   const moveScrollRef = useRef<ScrollView>(null);
@@ -1967,7 +2040,7 @@ const MoveList = memo(function MoveList({
                     </Text>
                     {/* Sits where the glyph would go, so a move being analysed
                         reads as "verdict pending" rather than "verdict: fine". */}
-                    {pending[m.key] ? <PulseBar width={5} height={5} style={styles.movePending} /> : null}
+                    {pending[m.key] ? <MoveDot /> : null}
                   </Pressable>
                 </Fragment>
               );
@@ -2161,7 +2234,16 @@ const styles = StyleSheet.create({
   moveSanVariation: { fontSize: 13, color: C.subtext },
   // A dot in the glyph's position — same footprint, so the chip doesn't resize
   // when the verdict finally lands.
-  movePending: { marginLeft: 3, alignSelf: 'center' },
+  // Sits where the glyph goes, at roughly the glyph's footprint, so a chip does
+  // not resize when its verdict finally lands.
+  moveDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
+    marginLeft: 3,
+    alignSelf: 'center',
+    backgroundColor: C.subtext,
+  },
   exitVariation: {
     flexDirection: "row",
     alignItems: "center",
