@@ -1121,6 +1121,16 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
   const handleBoardMove = useCallback(
     (result: MoveResult) => {
       if (!onPlayMove) return;
+      // The library fires onMove for PROGRAMMATIC moves too, so the pump's own
+      // boardRef.move() lands here when you press step-forward. Treating that as
+      // a hand-played move advanced the index a second time and told the pump
+      // the board was a ply further along than it was — after which the pump
+      // had nothing to do and the board froze while the move list kept moving.
+      //
+      // boardBusyRef is true exactly while the pump is driving, which is the
+      // distinction we need. A gesture made mid-animation is dropped, which is
+      // the right call anyway: the board is between positions.
+      if (boardBusyRef.current) return;
       const m = result?.move;
       if (!m?.from || !m?.to) return;
       const atPly = indexRef.current;

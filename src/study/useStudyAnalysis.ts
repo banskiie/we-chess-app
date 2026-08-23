@@ -23,6 +23,11 @@ type Engine = ReturnType<typeof useStockfish>;
 // slightly chunkier and the thread stays free enough to respond immediately.
 const ANALYSIS_UI_FLUSH_MS = 400;
 
+// How long the board must settle before the position you are on is searched.
+// Stepping through a game would otherwise queue one search per ply against an
+// engine that runs them strictly one at a time.
+const FOCUS_SEARCH_DEBOUNCE_MS = 350;
+
 export type StudyAnalysis = {
   // White-POV centipawns per POSITION (0 = initial, i = after move i).
   moveEvals: (number | null)[];
@@ -77,6 +82,9 @@ export type UseStudyAnalysisArgs = {
   // Positions the move list is showing that should be kept analysed — the
   // variation nodes. Analysed one at a time, and only while no sweep is running.
   ensureFens?: string[];
+  // The position on the board right now. Searched after a short settle, so
+  // landing anywhere the sweep never reached still gets an eval bar and arrows.
+  focusFen?: string | null;
   // Fallback depth for those searches, used only before anything has been
   // analysed. Once the board is DISPLAYING a depth, that one wins — results are
   // stored per (position, depth) and the view reads at the displayed depth, so
@@ -119,6 +127,7 @@ export function useStudyAnalysis({
   autoDepth,
   isMainline = true,
   ensureFens,
+  focusFen,
   nodeDepth,
   seedEvals,
 }: UseStudyAnalysisArgs): StudyAnalysis {
@@ -145,6 +154,11 @@ export function useStudyAnalysis({
   // The depth each position's stored result was searched at, so a sweep can skip
   // what's already deep enough. Nothing renders from it, hence a ref.
   const depthsRef = useRef<number[]>([]);
+  // Read inside searchFen so it can stay stable across engine re-renders.
+  const engineRef = useRef(engine);
+  useEffect(() => {
+    engineRef.current = engine;
+  }, [engine]);
 
   // Inputs the imperative callbacks below need, mirrored so those callbacks can
   // stay stable rather than being rebuilt (and re-triggering effects) per render.
@@ -352,19 +366,73 @@ export function useStudyAnalysis({
 
   // ── on-demand node analysis ────────────────────────────────────────────────
   // Positions the move list is SHOWING but the sweep never covered: everything
-  // in a variation. Analysed one at a time, only while no sweep is running, so
-  // this never competes with a full pass for the single engine.
-  //
-  // Results land in the same position cache as everything else, and are patched
-  // straight into the line arrays when the position happens to be on the current
-  // line — which is what gives a variation its eval bar and arrows without
-  // anyone asking for a sweep.
+  // in a variation. Results land in the same position cache as everything else,
+  // and are patched straight into the line arrays when the position happens to
+  // be on the current line — which is what gives a variation its eval bar and
+  // arrows without anyone asking for a sweep.
+
+  /** Search one position and record it everywhere it belongs. */
+  const searchFen = useCallback(
+    async (fen: string, depth: number, isCancelled: () => boolean) => {
+      const key = positionKey(fen);
+      setPendingFens((p) => ({ ...p, [key]: true }));
+      const res = await engineRef.current.evaluate(fen, {
+        depth,
+        multipv: MAX_BEST_LINES,
+      });
+      setPendingFens((p) => {
+        const next = { ...p };
+        delete next[key];
+        return next;
+      });
+      if (isCancelled() || !res) return;
+
+      const cp = res.whiteCp ?? (res.mate != null ? (res.mate > 0 ? 1e5 : -1e5) : null);
+      setNodeEvals((prev) => ({ ...prev, [key]: cp }));
+      const lines = res.lines.filter((l) => l.pv.length > 0);
+      void putEvals([
+        {
+          fen,
+          eval: {
+            cp: res.whiteCp,
+            mate: res.mate,
+            depth: res.depth,
+            lines: lines.map((l) => ({ pv: l.pv, cp: l.whiteCp, mate: l.mate })),
+          },
+        },
+      ]);
+
+      // On the current line too? Then the board's own panels want it.
+      const i = positionsRef.current.findIndex((p) => positionKey(p) === key);
+      if (i >= 0) {
+        setMoveEvals((prev) => {
+          const next = [...prev];
+          next[i] = cp;
+          return next;
+        });
+        setMoveLines((prev) => {
+          const next = [...prev];
+          next[i] = lines.map((l) => ({ pv: l.pv, whiteCp: l.whiteCp, mate: l.mate }));
+          return next;
+        });
+        depthsRef.current[i] = res.depth;
+      }
+    },
+    [],
+  );
+
+  // Background pass over the variation nodes, one at a time, only while no sweep
+  // is running. Deliberately NOT keyed on the ply you're viewing: doing that
+  // restarted this loop on every step, cancelling in-flight work and queueing a
+  // fresh search per tap — which saturated the single engine and made stepping
+  // feel frozen. Where you're standing is handled by the focused search below.
   useEffect(() => {
     if (!active || !engine.ready || request != null || !ensureFens?.length) return;
     const depth = analyzedDepth ?? nodeDepth;
     if (depth == null) return;
 
     let cancelled = false;
+    const isCancelled = () => cancelled;
     (async () => {
       // Cheap first: whatever is already stored deep enough needs no engine.
       const cached = await getEvalsAtDepth(ensureFens, depth);
@@ -381,59 +449,41 @@ export function useStudyAnalysis({
 
       for (const fen of ensureFens) {
         if (cancelled) return;
-        const key = positionKey(fen);
-        if (cached.has(key)) continue;
-
-        setPendingFens((p) => ({ ...p, [key]: true }));
-        const res = await engine.evaluate(fen, { depth, multipv: MAX_BEST_LINES });
-        if (cancelled) return;
-        setPendingFens((p) => {
-          const next = { ...p };
-          delete next[key];
-          return next;
-        });
-        if (!res) continue;
-
-        const cp =
-          res.whiteCp ?? (res.mate != null ? (res.mate > 0 ? 1e5 : -1e5) : null);
-        setNodeEvals((prev) => ({ ...prev, [key]: cp }));
-        const lines = res.lines.filter((l) => l.pv.length > 0);
-        void putEvals([
-          {
-            fen,
-            eval: {
-              cp: res.whiteCp,
-              mate: res.mate,
-              depth: res.depth,
-              lines: lines.map((l) => ({ pv: l.pv, cp: l.whiteCp, mate: l.mate })),
-            },
-          },
-        ]);
-
-        // On the current line too? Then the board's own panels want it.
-        const i = positionsRef.current.findIndex((p) => positionKey(p) === key);
-        if (i >= 0) {
-          setMoveEvals((prev) => {
-            const next = [...prev];
-            next[i] = cp;
-            return next;
-          });
-          setMoveLines((prev) => {
-            const next = [...prev];
-            next[i] = lines.map((l) => ({ pv: l.pv, whiteCp: l.whiteCp, mate: l.mate }));
-            return next;
-          });
-          depthsRef.current[i] = res.depth;
-        }
+        if (cached.has(positionKey(fen))) continue;
+        await searchFen(fen, depth, isCancelled);
       }
     })();
 
     return () => {
       cancelled = true;
-      setPendingFens({});
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ensureFens, nodeDepth, analyzedDepth, active, engine.ready, request]);
+
+  // The position you're actually looking at, searched once you settle on it.
+  //
+  // Debounced, because stepping through a game would otherwise queue a search
+  // per ply against an engine that runs them one at a time. This is the arrival
+  // search: land somewhere the sweep never reached — anywhere in a variation —
+  // and its eval bar and arrows fill in shortly after you stop.
+  useEffect(() => {
+    if (!active || !engine.ready || request != null || !focusFen) return;
+    const depth = analyzedDepth ?? nodeDepth;
+    if (depth == null) return;
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      const cached = await getEvalsAtDepth([focusFen], depth);
+      if (cancelled || cached.size > 0) return;
+      await searchFen(focusFen, depth, () => cancelled);
+    }, FOCUS_SEARCH_DEBOUNCE_MS);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusFen, nodeDepth, analyzedDepth, active, engine.ready, request]);
 
   const analyze = useCallback((depth: number) => {
     setRequest((prev) => (prev == null ? depth : prev));
