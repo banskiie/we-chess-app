@@ -672,6 +672,10 @@ export type StudyBoardProps = {
   // tap.
   onVariationLine?: boolean;
   onExitVariation?: () => void;
+  // pathKey -> the viewer's note on that move, and the writer for it. Omitting
+  // onSaveNote hides the notes button entirely.
+  notes?: Record<string, string>;
+  onSaveNote?: (path: string[], text: string) => void;
   nodeEvals?: Record<string, number | null>;
   // positionKey -> being searched right now. Shows a loading marker on the move
   // that produced it.
@@ -722,6 +726,8 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
     onPromoteVariation,
     onVariationLine,
     onExitVariation,
+    notes,
+    onSaveNote,
     nodeEvals,
     pendingFens,
   },
@@ -777,6 +783,9 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
   const navigateToRef = useRef<(ply: number) => void>(() => {});
   // The move the long-press menu is open for, or null.
   const [moveMenu, setMoveMenu] = useState<TreeMove | null>(null);
+  // The notes editor, and its in-progress text.
+  const [notesOpen, setNotesOpen] = useState(false);
+  const [noteDraft, setNoteDraft] = useState('');
 
   // ── PGN editor ───────────────────────────────────────────────────────────
   const [editorVisible, setEditorVisible] = useState(false);
@@ -917,6 +926,16 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
     }
     return out;
   }, [renderLines, positions, moveEvals, nodeEvals]);
+
+  // pathKey -> this move has a note. Derived rather than passed as the notes map
+  // itself, so MoveList's memo compares a small object of booleans instead of
+  // re-rendering every chip whenever any note's TEXT changes.
+  const notedMap = useMemo(() => {
+    if (!notes) return {};
+    const out: Record<string, boolean> = {};
+    for (const key of Object.keys(notes)) out[key] = true;
+    return out;
+  }, [notes]);
 
   // pathKey -> "a verdict is coming for this move".
   //
@@ -1700,6 +1719,7 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
           activeKey={activeKey}
           glyphs={glyphMap}
           pending={pendingMap}
+          noted={notedMap}
           onVariationLine={!!onVariationLine}
           onExitVariation={onExitVariation}
           openingLabel={opening ? `${opening.eco} · ${opening.name}` : null}
@@ -1751,6 +1771,31 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
           />
         </View>
 
+        {/* Notes on the move currently on the board. Disabled at the start
+            position, which is not a move and so has nothing to annotate. */}
+        {onSaveNote ? (
+          <Pressable
+            style={({ pressed }) => [
+              styles.depthBtn,
+              styles.notesBtn,
+              index === 0 && styles.notesBtnDisabled,
+              pressed && styles.depthBtnPressed,
+            ]}
+            disabled={index === 0}
+            onPress={() => {
+              setNoteDraft(notes?.[activeKey] ?? '');
+              setNotesOpen(true);
+            }}
+            accessibilityLabel={notes?.[activeKey] ? 'Edit note on this move' : 'Add a note to this move'}
+          >
+            <Ionicons
+              name={notes?.[activeKey] ? 'document-text' : 'document-text-outline'}
+              size={14}
+              color={notes?.[activeKey] ? C.accent : C.subtext}
+            />
+          </Pressable>
+        ) : null}
+
         {/* Reports the depth this game is ANALYSED at — a dash when it isn't —
             and opens the popover to change it and run. */}
         {analysisDepth != null ? (
@@ -1782,6 +1827,52 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
           </Pressable>
         ) : null}
       </View>
+
+      {/* Notes editor for the move on the board. A sheet rather than a popover:
+          this one takes typing, and needs the keyboard-avoiding room. */}
+      {notesOpen && onSaveNote ? (
+        <Modal visible transparent animationType="fade" onRequestClose={() => setNotesOpen(false)}>
+          <View style={styles.modalRoot}>
+            <Pressable style={styles.backdrop} onPress={() => setNotesOpen(false)} />
+            <View style={styles.sheet}>
+              <View style={styles.sheetHandle} />
+              <Text style={styles.sheetTitle}>
+                Note on {index > 0 ? sanList[index - 1] : ''}
+              </Text>
+              <TextInput
+                style={styles.noteInput}
+                value={noteDraft}
+                onChangeText={setNoteDraft}
+                placeholder="What is worth remembering about this move?"
+                placeholderTextColor={C.placeholder}
+                multiline
+                autoFocus
+                textAlignVertical="top"
+              />
+              <View style={styles.noteActions}>
+                <Pressable
+                  style={styles.noteCancelBtn}
+                  onPress={() => setNotesOpen(false)}
+                >
+                  <Text style={styles.noteCancelText}>Cancel</Text>
+                </Pressable>
+                <Pressable
+                  style={styles.noteSaveBtn}
+                  onPress={() => {
+                    // Empty text clears the note — no separate delete needed.
+                    onSaveNote(moves.slice(0, index), noteDraft);
+                    setNotesOpen(false);
+                  }}
+                >
+                  <Text style={styles.noteSaveText}>
+                    {noteDraft.trim() ? 'Save' : 'Clear'}
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+          </View>
+        </Modal>
+      ) : null}
 
       {/* Long-press a move. Only offered for the viewer's OWN moves: a mainline
           move belongs to the PGN and there is nothing here to do to it. */}
@@ -1929,6 +2020,7 @@ const MoveList = memo(function MoveList({
   activeKey,
   glyphs,
   pending,
+  noted,
   openingLabel,
   analyzing,
   onVariationLine,
@@ -1945,6 +2037,8 @@ const MoveList = memo(function MoveList({
   glyphs: Record<string, MoveGlyph | null>;
   /** pathKey -> the engine is working on this move's position right now. */
   pending: Record<string, boolean>;
+  /** pathKey -> this move carries a note. */
+  noted: Record<string, boolean>;
   openingLabel: string | null;
   // Engine still working through this game's positions — glyphs and eval values
   // are still filling in, so say so rather than letting gaps look like verdicts.
@@ -2047,6 +2141,7 @@ const MoveList = memo(function MoveList({
                       {glyph ? (
                         <Text style={{ color: GLYPH_COLOR[glyph] }}>{GLYPH_TEXT[glyph]}</Text>
                       ) : null}
+                      {noted[m.key] ? <Text style={styles.moveNoteMark}>{"●"}</Text> : null}
                     </Text>
                     {/* Sits where the glyph would go, so a move being analysed
                         reads as "verdict pending" rather than "verdict: fine". */}
@@ -2397,6 +2492,44 @@ const styles = StyleSheet.create({
     borderColor: C.border,
   },
   depthBtnPressed: { backgroundColor: C.border },
+  // Square rather than the depth pill's wider shape — it holds an icon, not a
+  // number, and shouldn't read as a second badge.
+  notesBtn: { paddingHorizontal: 8, marginRight: 6 },
+  notesBtnDisabled: { opacity: 0.35 },
+
+  noteInput: {
+    minHeight: 110,
+    marginTop: 8,
+    backgroundColor: C.inputBg,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: C.border,
+    padding: 12,
+    color: C.text,
+    fontFamily: F.regular,
+    fontSize: 14,
+  },
+  noteActions: { flexDirection: 'row', gap: 10, marginTop: 12 },
+  noteCancelBtn: {
+    paddingHorizontal: 16,
+    paddingVertical: 11,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: C.border,
+  },
+  noteCancelText: { fontFamily: F.semiBold, fontSize: 14, color: C.subtext },
+  noteSaveBtn: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 11,
+    borderRadius: 10,
+    backgroundColor: C.accent,
+  },
+  noteSaveText: { fontFamily: F.bold, fontSize: 14, color: '#1C1C1E' },
+  // A tick above the move's baseline, so an annotated move can be spotted
+  // without opening anything.
+  moveNoteMark: { fontSize: 9, color: C.accent },
   // Un-analysed reads as an empty slot rather than a filled control, so the
   // difference between "depth 14" and "nothing here yet" is visible at a glance.
   depthBtnUnanalyzed: { backgroundColor: 'transparent' },

@@ -70,10 +70,12 @@ export type UseStudyAnalysisArgs = {
   // False pauses everything: a hidden tab, or a screen that isn't focused.
   active: boolean;
   engine: Engine;
-  // Depth to analyse at automatically when a game has NEVER been finished.
-  // Null disables that, leaving every sweep manual. It applies only to the
-  // never-analysed case: once a game has a completed depth, opening it shows
-  // that and does nothing else, so going deeper is always deliberate.
+  // Depth a newly OPENED game is brought up to automatically. If the game has
+  // no finished analysis at this depth, selecting it starts one — whatever it
+  // may already be analysed at. Null disables that, leaving every sweep manual.
+  //
+  // Scoped to opening a game: changing this while a game is already open starts
+  // nothing by itself. Going deeper mid-game stays the depth button's job.
   autoDepth?: number | null;
   // False while the board is showing a variation rather than the game as played.
   // A sweep then covers a different set of positions, so it must not mark the
@@ -237,23 +239,37 @@ export function useStudyAnalysis({
       if (cancelled) return;
       setAnalyzedDepths(done);
 
-      if (done.length === 0) {
-        const d = autoDepthRef.current;
-        if (d != null) setRequest(d);
-        else autoPendingRef.current = true;
-        return;
+      // Show something first where there is anything to show: opening lands on
+      // the deepest finished analysis, and the stepper can drop to a shallower
+      // one from there.
+      if (done.length > 0) {
+        await loadAtDepth(done[done.length - 1], () => cancelled, positions);
+        if (cancelled) return;
       }
 
-      // Opening lands on the deepest finished analysis; the stepper can drop to
-      // a shallower one from there.
-      await loadAtDepth(done[done.length - 1], () => cancelled, positions);
+      // Then bring the game up to the depth you actually asked for. Selecting a
+      // game is the moment we're willing to spend the engine — a game analysed
+      // only at 12 while the setting says 16 gets swept now, rather than sitting
+      // there showing shallower numbers until you notice and press Analyse.
+      //
+      // Note this keys on the TARGET depth, not on "never analysed": changing
+      // the setting with a game already open still starts nothing on its own.
+      // That remains the depth button's job.
+      const d = autoDepthRef.current;
+      if (d == null) {
+        if (done.length === 0) autoPendingRef.current = true;
+        return;
+      }
+      if (!done.includes(d)) setRequest(d);
     })();
     return () => {
       cancelled = true;
     };
   }, [gameId, positions, seeded, loadAtDepth]);
 
-  // Start the deferred auto-analysis once the real depth is known.
+  // Start the deferred auto-analysis once the real depth is known. Only reached
+  // when the game had NO analysis at all and the saved depth hadn't loaded yet;
+  // a game with some analysis is handled inline above.
   useEffect(() => {
     if (!autoPendingRef.current || autoDepth == null) return;
     autoPendingRef.current = false;

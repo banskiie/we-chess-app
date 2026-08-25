@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { getGameTree, setGameTree } from '@/study/db';
+import { getGameNotes, getGameTree, setGameNotes, setGameTree } from '@/study/db';
 import {
   addMove,
   canAddVariation,
@@ -7,6 +7,7 @@ import {
   deleteVariation,
   MAX_VARIATIONS_PER_NODE,
   parseTree,
+  pathKey,
   promoteVariation,
   walk,
   type StudyTree,
@@ -17,6 +18,22 @@ import {
 // can add several branches in a few seconds, and each one would otherwise be its
 // own transaction.
 const SAVE_DEBOUNCE_MS = 600;
+
+/** Parse stored notes, tolerating anything that is not the shape we expect. */
+function parseNotes(raw: string | null | undefined): Record<string, string> {
+  if (!raw) return {};
+  try {
+    const v = JSON.parse(raw);
+    if (!v || typeof v !== "object" || Array.isArray(v)) return {};
+    const out: Record<string, string> = {};
+    for (const [k, text] of Object.entries(v)) {
+      if (typeof text === "string" && text.trim()) out[k] = text;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
 
 export type StudyTreeApi = {
   /** The line currently on the board — what StudyBoard renders as `moves`. */
@@ -42,6 +59,10 @@ export type StudyTreeApi = {
   removeAt: (path: string[]) => void;
   /** Make the move ending at `path` lead its siblings. */
   promoteAt: (path: string[]) => void;
+  /** pathKey -> the viewer's note on that move. */
+  notes: Record<string, string>;
+  /** Write (or, with empty text, clear) the note on the move ending at `path`. */
+  setNote: (path: string[], text: string) => void;
 };
 
 /**
@@ -61,6 +82,9 @@ export function useStudyTree({
   initialFen?: string;
 }): StudyTreeApi {
   const [tree, setTree] = useState<StudyTree>({});
+  // pathKey -> note. Keyed the same way as the tree, but stored separately: a
+  // note can hang off a MAINLINE move, which the tree deliberately never holds.
+  const [notes, setNotes] = useState<Record<string, string>>({});
   const [ready, setReady] = useState(false);
   // The full line on the board, from the game's start to the end of whatever
   // branch is selected — NOT the current position, which StudyBoard owns.
@@ -88,15 +112,17 @@ export function useStudyTree({
     let cancelled = false;
     setReady(false);
     setTree({});
+    setNotes({});
     setLine(mainline);
     if (!gameId) {
       setReady(true);
       return;
     }
-    getGameTree(gameId).then((raw) => {
+    Promise.all([getGameTree(gameId), getGameNotes(gameId)]).then(([raw, rawNotes]) => {
       if (cancelled) return;
       const parsed = parseTree(raw);
       setTree(parsed);
+      setNotes(parseNotes(rawNotes));
       // Open on the mainline, extended through any branches promoted onto it.
       setLine(extend(parsed, []));
       setReady(true);
@@ -122,10 +148,24 @@ export function useStudyTree({
     return () => clearTimeout(t);
   }, [tree, ready, gameId]);
 
-  // Reset the write guard when the game changes, or the next game's first save
-  // would be compared against the previous game's tree.
+  const savedNotesRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!ready || !gameId) return;
+    const serialized = Object.keys(notes).length > 0 ? JSON.stringify(notes) : null;
+    if (savedNotesRef.current === null && serialized === null) return;
+    if (savedNotesRef.current === serialized) return;
+    const t = setTimeout(() => {
+      savedNotesRef.current = serialized;
+      void setGameNotes(gameId, serialized);
+    }, SAVE_DEBOUNCE_MS);
+    return () => clearTimeout(t);
+  }, [notes, ready, gameId]);
+
+  // Reset the write guards when the game changes, or the next game's first save
+  // would be compared against the previous game's data.
   useEffect(() => {
     savedRef.current = null;
+    savedNotesRef.current = null;
   }, [gameId]);
 
   const lines = useMemo(
@@ -181,9 +221,43 @@ export function useStudyTree({
         setLine(extend(next, parent));
         return next;
       });
+
+      // Notes on the removed moves go with them. Leaving them behind would keep
+      // text alive against moves nothing can reach — invisible, unreachable, and
+      // still saved and synced. Only the deleted subtree is touched: a note on
+      // the branch POINT belongs to a move that still exists.
+      const deadPrefix = pathKey(path);
+      setNotes((prev) => {
+        const next: Record<string, string> = {};
+        let changed = false;
+        for (const [k, v] of Object.entries(prev)) {
+          if (k === deadPrefix || k.startsWith(deadPrefix + ' ')) {
+            changed = true;
+            continue;
+          }
+          next[k] = v;
+        }
+        return changed ? next : prev;
+      });
     },
     [mainline, extend],
   );
+
+  const setNote = useCallback((path: string[], text: string) => {
+    if (path.length === 0) return;
+    const key = pathKey(path);
+    const trimmed = text.trim();
+    setNotes((prev) => {
+      if (!trimmed) {
+        if (!(key in prev)) return prev;
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      }
+      if (prev[key] === trimmed) return prev;
+      return { ...prev, [key]: trimmed };
+    });
+  }, []);
 
   const promoteAt = useCallback(
     (path: string[]) => {
@@ -232,5 +306,7 @@ export function useStudyTree({
     selectPath,
     removeAt,
     promoteAt,
+    notes,
+    setNote,
   };
 }

@@ -582,6 +582,8 @@ export default function Reader() {
             nodeEvals={nodeEvals}
             pendingFens={pendingFens}
             onIndexChange={setBoardIndex}
+            notes={tree.notes}
+            onSaveNote={tree.setNote}
             onVariationLine={!onMainline}
             onExitVariation={handleExitVariation}
             initialFen={current?.initialFen}

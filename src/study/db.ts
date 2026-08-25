@@ -56,7 +56,7 @@ export function isPersistenceAvailable(): boolean {
 const DB_NAME = 'study.db';
 
 // Bump when the schema changes and add a matching step in `migrate`.
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 
 let dbPromise: Promise<SQLiteTypes.SQLiteDatabase> | null = null;
 // Every read/write below swallows its error and reports a cache miss, which is
@@ -205,6 +205,14 @@ async function migrate(db: SQLiteTypes.SQLiteDatabase): Promise<void> {
         PRIMARY KEY (game_id, depth)
       );
     `);
+  }
+
+  // v4: per-move notes, as JSON keyed by the same path keys the variation tree
+  // uses (see src/study/tree.ts). Its own column rather than a field inside
+  // `tree`, because a note can hang off a MAINLINE move — which the tree
+  // deliberately doesn't store.
+  if (current < 4) {
+    await db.execAsync(`ALTER TABLE game ADD COLUMN notes TEXT;`);
   }
 
   await db.execAsync(`PRAGMA user_version = ${SCHEMA_VERSION};`);
@@ -656,6 +664,37 @@ export async function setGameTree(gameId: string, tree: string | null): Promise<
     // Best-effort: losing a write costs the viewer their variations, so this is
     // the one place here worth a warning rather than silence.
     console.warn('[study/db] could not save variations for game', gameId);
+  }
+}
+
+/** The game's per-move notes, as stored JSON. Null when it has none. */
+export async function getGameNotes(gameId: string): Promise<string | null> {
+  try {
+    const db = await getDb();
+    const row = await db.getFirstAsync<{ notes: string | null }>(
+      'SELECT notes FROM game WHERE id = ?;',
+      gameId,
+    );
+    return row?.notes ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Persist the notes. Pass null to clear them. */
+export async function setGameNotes(gameId: string, notes: string | null): Promise<void> {
+  try {
+    const db = await getDb();
+    await db.runAsync(
+      'UPDATE game SET notes = ?, updated_at = ? WHERE id = ?;',
+      notes,
+      Date.now(),
+      gameId,
+    );
+  } catch {
+    // Notes are typed by hand and can't be recomputed — worth saying so out loud
+    // rather than losing them quietly.
+    console.warn('[study/db] could not save notes for game', gameId);
   }
 }
 
