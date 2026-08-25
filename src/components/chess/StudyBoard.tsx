@@ -786,6 +786,8 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
   // The notes editor, and its in-progress text.
   const [notesOpen, setNotesOpen] = useState(false);
   const [noteDraft, setNoteDraft] = useState('');
+  // The "all notes" drawer.
+  const [notesListOpen, setNotesListOpen] = useState(false);
 
   // ── PGN editor ───────────────────────────────────────────────────────────
   const [editorVisible, setEditorVisible] = useState(false);
@@ -926,6 +928,22 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
     }
     return out;
   }, [renderLines, positions, moveEvals, nodeEvals]);
+
+  // Every annotated move, in reading order — mainline first, then variations as
+  // the walk emits them. Built from the rendered lines rather than from the
+  // notes map alone, because a note only means something next to the move it is
+  // about: its number, its SAN, and whether it sits on a variation.
+  const notedMoves = useMemo(() => {
+    if (!notes || Object.keys(notes).length === 0) return [];
+    const out: { move: TreeMove; text: string }[] = [];
+    for (const line of renderLines) {
+      for (const m of line.moves) {
+        const text = notes[m.key];
+        if (text) out.push({ move: m, text });
+      }
+    }
+    return out;
+  }, [renderLines, notes]);
 
   // pathKey -> this move has a note. Derived rather than passed as the notes map
   // itself, so MoveList's memo compares a small object of booleans instead of
@@ -1778,21 +1796,41 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
             style={({ pressed }) => [
               styles.depthBtn,
               styles.notesBtn,
-              index === 0 && styles.notesBtnDisabled,
+              index === 0 && notedMoves.length === 0 && styles.notesBtnDisabled,
               pressed && styles.depthBtnPressed,
             ]}
-            disabled={index === 0}
+            // Only truly dead at the start position with nothing written yet:
+            // the start isn't a move and can't be annotated, but the notes you
+            // already have must stay reachable from there.
+            disabled={index === 0 && notedMoves.length === 0}
             onPress={() => {
+              if (index === 0) {
+                setNotesListOpen(true);
+                return;
+              }
               setNoteDraft(notes?.[activeKey] ?? '');
               setNotesOpen(true);
             }}
-            accessibilityLabel={notes?.[activeKey] ? 'Edit note on this move' : 'Add a note to this move'}
+            // Straight to the list, for when you want to read rather than write.
+            onLongPress={() => notedMoves.length > 0 && setNotesListOpen(true)}
+            delayLongPress={350}
+            accessibilityLabel={
+              index === 0
+                ? 'View all notes'
+                : notes?.[activeKey]
+                  ? 'Edit note on this move'
+                  : 'Add a note to this move'
+            }
           >
             <Ionicons
               name={notes?.[activeKey] ? 'document-text' : 'document-text-outline'}
               size={14}
               color={notes?.[activeKey] ? C.accent : C.subtext}
             />
+            {/* The count doubles as the hint that a list exists at all. */}
+            {notedMoves.length > 0 ? (
+              <Text style={styles.notesCount}>{notedMoves.length}</Text>
+            ) : null}
           </Pressable>
         ) : null}
 
@@ -1849,6 +1887,26 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
                 autoFocus
                 textAlignVertical="top"
               />
+              {/* The way into the full list. Lives here rather than as a second
+                  toolbar button: adding a note to the move you're on is the
+                  common action and stays one tap, and this is where you already
+                  are when you start thinking about your other notes. */}
+              {notedMoves.length > 0 ? (
+                <Pressable
+                  style={({ pressed }) => [styles.allNotesRow, pressed && styles.settingRowPressed]}
+                  onPress={() => {
+                    setNotesOpen(false);
+                    setNotesListOpen(true);
+                  }}
+                >
+                  <Ionicons name="list-outline" size={16} color={C.accent} />
+                  <Text style={styles.allNotesText}>
+                    All notes ({notedMoves.length})
+                  </Text>
+                  <Ionicons name="chevron-forward" size={14} color={C.subtext} />
+                </Pressable>
+              ) : null}
+
               <View style={styles.noteActions}>
                 <Pressable
                   style={styles.noteCancelBtn}
@@ -1869,6 +1927,76 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
                   </Text>
                 </Pressable>
               </View>
+            </View>
+          </View>
+        </Modal>
+      ) : null}
+
+      {/* Every note for this game, as a scrollable stack of cards. Slides in from
+          the side rather than up from the bottom: it's a place you browse, not a
+          single decision, and it wants the full height. */}
+      {notesListOpen && onSaveNote ? (
+        <Modal
+          visible
+          transparent
+          animationType="slide"
+          onRequestClose={() => setNotesListOpen(false)}
+        >
+          <View style={styles.drawerRoot}>
+            <Pressable style={styles.backdrop} onPress={() => setNotesListOpen(false)} />
+            <View style={styles.drawer}>
+              <View style={styles.drawerHeader}>
+                <Text style={styles.drawerTitle}>Notes</Text>
+                <Text style={styles.drawerCount}>{notedMoves.length}</Text>
+                <View style={{ flex: 1 }} />
+                <Pressable hitSlop={10} onPress={() => setNotesListOpen(false)}>
+                  <Ionicons name="close" size={22} color={C.subtext} />
+                </Pressable>
+              </View>
+
+              <ScrollView
+                style={styles.drawerScroll}
+                contentContainerStyle={styles.drawerContent}
+                showsVerticalScrollIndicator
+              >
+                {notedMoves.length === 0 ? (
+                  <Text style={styles.drawerEmpty}>
+                    No notes yet. Step to a move and tap the notes button to add one.
+                  </Text>
+                ) : (
+                  notedMoves.map(({ move, text }) => (
+                    <Pressable
+                      key={move.key}
+                      style={({ pressed }) => [styles.noteCard, pressed && styles.noteCardPressed]}
+                      // Tapping a card takes you to the move it's about, which is
+                      // the only reason to be reading it.
+                      onPress={() => {
+                        setNotesListOpen(false);
+                        handleSelectMove(move.path);
+                      }}
+                    >
+                      <View style={styles.noteCardHead}>
+                        <Text style={styles.noteCardMove}>
+                          {move.moveNumber}
+                          {move.whiteToMove ? '.' : '…'} {move.san}
+                        </Text>
+                        {move.isVariation ? (
+                          <Text style={styles.noteCardTag}>variation</Text>
+                        ) : null}
+                        <View style={{ flex: 1 }} />
+                        <Pressable
+                          hitSlop={8}
+                          onPress={() => onSaveNote(move.path, '')}
+                          accessibilityLabel={`Delete note on ${move.san}`}
+                        >
+                          <Ionicons name="trash-outline" size={15} color={C.subtext} />
+                        </Pressable>
+                      </View>
+                      <Text style={styles.noteCardText}>{text}</Text>
+                    </Pressable>
+                  ))
+                )}
+              </ScrollView>
             </View>
           </View>
         </Modal>
@@ -2496,6 +2624,7 @@ const styles = StyleSheet.create({
   // number, and shouldn't read as a second badge.
   notesBtn: { paddingHorizontal: 8, marginRight: 6 },
   notesBtnDisabled: { opacity: 0.35 },
+  notesCount: { fontFamily: F.bold, fontSize: 11, color: C.subtext },
 
   noteInput: {
     minHeight: 110,
@@ -2527,6 +2656,79 @@ const styles = StyleSheet.create({
     backgroundColor: C.accent,
   },
   noteSaveText: { fontFamily: F.bold, fontSize: 14, color: '#1C1C1E' },
+  allNotesRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 12,
+    paddingVertical: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: C.border,
+  },
+  allNotesText: { fontFamily: F.semiBold, fontSize: 14, color: C.accent },
+
+  // ── all-notes drawer ───────────────────────────────────────────────────────
+  // Anchored right and short of the full width, so the board stays visible
+  // behind it and the drawer reads as sitting ON the screen rather than
+  // replacing it.
+  drawerRoot: { flex: 1, flexDirection: 'row', justifyContent: 'flex-end' },
+  drawer: {
+    width: '86%',
+    maxWidth: 420,
+    flex: 1,
+    backgroundColor: C.sheet,
+    borderTopLeftRadius: 16,
+    borderBottomLeftRadius: 16,
+    paddingTop: 44,
+    paddingHorizontal: 14,
+  },
+  drawerHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingBottom: 10 },
+  drawerTitle: { fontFamily: F.bold, fontSize: 20, color: C.text },
+  drawerCount: {
+    fontFamily: F.bold,
+    fontSize: 12,
+    color: C.accent,
+    backgroundColor: C.accentMuted,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 9,
+    overflow: 'hidden',
+  },
+  drawerScroll: { flex: 1 },
+  drawerContent: { paddingBottom: 32, gap: 10 },
+  drawerEmpty: {
+    fontFamily: F.regular,
+    fontSize: 13,
+    color: C.placeholder,
+    lineHeight: 19,
+    paddingTop: 24,
+    textAlign: 'center',
+  },
+  // Warm-tinted card with a heavier left edge — a sticky note, legible against
+  // the dark board rather than a literal yellow square pasted onto it.
+  noteCard: {
+    backgroundColor: '#2A2318',
+    borderRadius: 10,
+    borderLeftWidth: 3,
+    borderLeftColor: C.accent,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 6,
+  },
+  noteCardPressed: { opacity: 0.75 },
+  noteCardHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  noteCardMove: { fontFamily: F.bold, fontSize: 14, color: C.text },
+  noteCardTag: {
+    fontFamily: F.semiBold,
+    fontSize: 10,
+    color: C.subtext,
+    backgroundColor: C.card,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 8,
+    overflow: 'hidden',
+  },
+  noteCardText: { fontFamily: F.regular, fontSize: 13.5, color: C.text, lineHeight: 19 },
   // A tick above the move's baseline, so an annotated move can be spotted
   // without opening anything.
   moveNoteMark: { fontSize: 9, color: C.accent },
