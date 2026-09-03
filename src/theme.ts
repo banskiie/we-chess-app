@@ -16,6 +16,12 @@ export const C = {
   danger: "#FF6B6B",
   inputBg: "#252C35",
   placeholder: "#5A646F",
+  // Study copies. Blue rather than the orange accent so a scratch copy is
+  // distinguishable at a glance from a selected row, which is also tinted.
+  // Same 213° hue as the surfaces above, so it sits in the palette rather than
+  // on top of it.
+  study: "#6EA8DC",
+  studyMuted: "#1E2B3B",
 }
 
 export const F = {

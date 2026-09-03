@@ -1580,38 +1580,15 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
             <Ionicons name="chevron-back" size={20} color={C.text} />
             <Text style={styles.editorBackBtnText}>Back</Text>
           </Pressable>
-          <Text style={styles.editorTitle}>{pgnEditable ? 'Set PGN or FEN' : 'PGN'}</Text>
+          <Text style={styles.editorTitle}>{pgnEditable ? 'Set PGN' : 'PGN'}</Text>
           <View style={styles.editorBackBtn} />
         </View>
 
-        {/* FEN first, on its own line, with its own Load. A position and a game
-            are different things to paste, and one box for both made a pasted
-            FEN look like a malformed game. */}
-        {pgnEditable ? (
-          <View style={styles.fenRow}>
-            <TextInput
-              style={styles.fenInput}
-              value={draftFen}
-              onChangeText={(t) => {
-                setDraftFen(t);
-                if (draftError) setDraftError(null);
-              }}
-              placeholder="Position (FEN)"
-              placeholderTextColor={C.placeholder}
-              autoCapitalize="none"
-              autoCorrect={false}
-              returnKeyType="go"
-              onSubmitEditing={handleSetFen}
-            />
-            <Pressable
-              style={[styles.fenBtn, !draftFen.trim() && styles.editorSetBtnDisabled]}
-              onPress={handleSetFen}
-              disabled={!draftFen.trim()}
-            >
-              <Text style={styles.fenBtnText}>Load</Text>
-            </Pressable>
-          </View>
-        ) : null}
+        {/* The FEN field is hidden for now, pending a rework. The plumbing it
+            used (draftFen, handleSetFen, parseFenText, fenToPgn) is intact and
+            still exercised by loadFromText below, which accepts a bare FEN
+            pasted into the PGN box — so pasting a position still works, it just
+            has no field of its own. */}
 
         <TextInput
           style={styles.editorInput}

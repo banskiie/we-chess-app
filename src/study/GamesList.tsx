@@ -64,7 +64,10 @@ const FileRow = memo(function FileRow({
   const isPlayed = file.id === PLAYED_FILE_ID;
   const isReserved = isStudy || isPlayed;
   return (
-    <Pressable style={[s.fileRow, isReserved && s.fileRowStudy]} onPress={() => onToggle(file.id)}>
+    <Pressable
+      style={[s.fileRow, isStudy && s.fileRowStudy, isPlayed && s.fileRowPlayed]}
+      onPress={() => onToggle(file.id)}
+    >
       <Ionicons
         name={expanded ? 'chevron-down' : 'chevron-forward'}
         size={16}
@@ -73,7 +76,7 @@ const FileRow = memo(function FileRow({
       <Ionicons
         name={isStudy ? 'flask-outline' : isPlayed ? 'trophy-outline' : 'document-text-outline'}
         size={15}
-        color={isReserved ? C.accent : C.subtext}
+        color={isStudy ? C.study : isPlayed ? C.accent : C.subtext}
       />
       <View style={s.fileNameWrap}>
         <Text style={s.fileName} numberOfLines={1}>
@@ -130,7 +133,7 @@ const Row = memo(function Row({
           <Ionicons
             name={game.fileId === STUDY_FILE_ID ? 'flask-outline' : 'trophy-outline'}
             size={11}
-            color={C.accent}
+            color={game.fileId === STUDY_FILE_ID ? C.study : C.accent}
           />
         </View>
       ) : null}
@@ -321,7 +324,8 @@ const s = StyleSheet.create({
   scanStatus: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   scanText: { fontFamily: F.semiBold, fontSize: 12, color: C.subtext },
 
-  fileRowStudy: { backgroundColor: C.accentMuted },
+  fileRowStudy: { backgroundColor: C.studyMuted },
+  fileRowPlayed: { backgroundColor: C.accentMuted },
   fileRow: {
     flexDirection: 'row',
     alignItems: 'center',

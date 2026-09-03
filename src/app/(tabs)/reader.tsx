@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useIsFocused, useLocalSearchParams } from 'expo-router';
+import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import StudyBoard, { type StudyBoardHandle } from '@/components/chess/StudyBoard';
 import { GamesList, type GameRow } from '@/study/GamesList';
@@ -124,10 +124,9 @@ export default function Reader() {
   // Arriving from a game in your history, which has just been put in the
   // library. Waits for the library read so the selection is not overwritten by
   // the "open the first game" default below.
-  const openedGameRef = useRef<string | null>(null);
   const reloadedForRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!gameIdParam || openedGameRef.current === gameIdParam) return;
+    if (!gameIdParam) return;
     if (!games.some((g) => g.id === gameIdParam)) {
       // This tab stays mounted, so its library was read before the game was
       // added. Re-read once for this id rather than waiting for a relaunch.
@@ -136,9 +135,14 @@ export default function Reader() {
       void reloadLibrary();
       return;
     }
-    openedGameRef.current = gameIdParam;
     setSelectedId(gameIdParam);
     setTab('board');
+    // Consume the param rather than remembering which ids we have handled.
+    // Remembering meant opening a game, browsing to another, then tapping the
+    // FIRST one again did nothing — the id had already been "handled" and the
+    // effect skipped it.
+    reloadedForRef.current = null;
+    router.setParams({ gameId: undefined });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gameIdParam, games]);
 
