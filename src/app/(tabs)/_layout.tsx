@@ -8,17 +8,23 @@ import { C, F } from '@/theme';
 
 type IoniconsName = React.ComponentProps<typeof Ionicons>['name'];
 
-// Vertical space the icon+label row actually occupies, and the top padding that
-// lifts it off the bar's border. Named because the bar height is derived from them.
-const TAB_PADDING_TOP = 16;
-const TAB_CONTENT_HEIGHT = 44;
+// Icons only, no labels. Five destinations are distinct enough as glyphs, and
+// the text was the reason the bar needed two rows of height — dropping it hands
+// that space back to the board above.
+const TAB_PADDING_TOP = 6;
+const TAB_CONTENT_HEIGHT = 30;
+// One size for every tab now. The old per-tab sizes (28/26/24) existed to
+// balance glyphs of different visual weight against their labels; with no labels
+// they just read as an uneven row.
+const TAB_ICON = 21;
 
-// Icons are drawn at different sizes (28/26/24) per tab; without a common
-// box they align by their differently-sized tops instead of their centers,
-// making the row look uneven. Every tab's icon renders inside this so they
-// share one vertical center regardless of the glyph's own size.
+// A common box so icons align by their centres rather than their tops.
 function TabIcon({ children }: { children: React.ReactNode }) {
-  return <View style={{ height: 28, alignItems: 'center', justifyContent: 'center' }}>{children}</View>;
+  return (
+    <View style={{ height: TAB_ICON + 4, alignItems: 'center', justifyContent: 'center' }}>
+      {children}
+    </View>
+  );
 }
 
 export default function TabsLayout() {
@@ -54,16 +60,18 @@ export default function TabsLayout() {
         ),
         tabBarStyle: {
           // height tracks paddingTop — bumping the top padding alone would just
-          // squeeze the icon/label row rather than lift it off the border.
-          height: TAB_CONTENT_HEIGHT + TAB_PADDING_TOP + bottomInset + 8,
-          paddingBottom: bottomInset + 8,
+          // squeeze the icon row rather than lift it off the border.
+          height: TAB_CONTENT_HEIGHT + TAB_PADDING_TOP + bottomInset,
+          paddingBottom: bottomInset,
           paddingTop: TAB_PADDING_TOP,
           backgroundColor: C.card,
           borderTopWidth: 1,
           borderTopColor: C.border,
         },
-        tabBarIconStyle: { marginBottom: 6 },
-        tabBarLabelStyle: { fontFamily: F.semiBold, fontSize: 12 },
+        tabBarShowLabel: false,
+        // marginBottom existed to sit the icon above its label; with no label it
+        // just pushes the glyph off centre.
+        tabBarIconStyle: { marginBottom: 0 },
         headerShown: false,
       }}
     >
@@ -73,7 +81,7 @@ export default function TabsLayout() {
           title: 'Games',
           tabBarIcon: ({ color }) => (
             <TabIcon>
-              <MaterialCommunityIcons name="chess-knight" size={28} color={color} />
+              <MaterialCommunityIcons name="chess-knight" size={TAB_ICON} color={color} />
             </TabIcon>
           ),
         }}
@@ -89,7 +97,7 @@ export default function TabsLayout() {
             <TabIcon>
               <Ionicons
                 name={focused ? 'book' : 'book-outline'}
-                size={24}
+                size={TAB_ICON}
                 color={color}
               />
             </TabIcon>
@@ -104,7 +112,7 @@ export default function TabsLayout() {
             <TabIcon>
               <Ionicons
                 name={focused ? 'person' : 'person-outline'}
-                size={24}
+                size={TAB_ICON}
                 color={color}
               />
             </TabIcon>
@@ -119,7 +127,7 @@ export default function TabsLayout() {
             <TabIcon>
               <Ionicons
                 name={focused ? 'settings' : 'settings-outline'}
-                size={24}
+                size={TAB_ICON}
                 color={color}
               />
             </TabIcon>

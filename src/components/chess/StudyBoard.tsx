@@ -78,6 +78,18 @@ const EVAL_TICK_MID_H = 3;
 // tuning. This floor just stops it collapsing to nothing on a short screen.
 const MOVE_LIST_MIN_HEIGHT = 68;
 
+// What the board must leave room for below and around it. Measured against the
+// styles they describe, and used to cap the board so the playback bar can never
+// be pushed off the bottom of the column.
+const PLAYER_ROWS_HEIGHT = 60; // two rows: 20px avatar + 5px padding each side
+const PANEL_TOGGLE_HEIGHT = 30;
+const CONTROLS_HEIGHT = 48;
+// Engine lines plus a usable stub of move list, when the panels are open.
+const PANELS_MIN_HEIGHT = 150;
+// Past this the board stops giving ground: a board too small to read is worse
+// than a scrollable column, and a screen this short is out of scope anyway.
+const MIN_BOARD_SIZE = 200;
+
 // Engine move arrows, drawn as single translucent polygons — one shape means
 // one uniform wash of colour, so the pieces underneath stay readable through it.
 const ARROW_OPACITY = 0.55;
@@ -585,7 +597,7 @@ function PlayerRow({ label, color }: { label: string; color: Color }) {
   return (
     <View style={styles.playerRow}>
       <View style={[styles.playerAvatar, isWhite ? styles.avatarWhite : styles.avatarBlack]}>
-        <Ionicons name="person" size={15} color={isWhite ? '#1C1C1E' : '#F2F2F7'} />
+        <Ionicons name="person" size={12} color={isWhite ? '#1C1C1E' : '#F2F2F7'} />
       </View>
       <Text style={styles.playerName} numberOfLines={1}>{label}</Text>
     </View>
@@ -748,11 +760,27 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
   // Initial values are a screen estimate that onLayout corrects on mount.
   const evalBarSpace = EVAL_BAR_WIDTH + EVAL_BAR_GAP;
   const [sectionSize, setSectionSize] = useState({ width: screenWidth, height: screenHeight });
-  // WIDTH-DRIVEN: the board always spans the screen (less the eval bar), rather
-  // than shrinking to whatever height the panels leave over — which is what used
-  // to make it narrower than the phone. The panels below are sized to leave room
-  // for that on a phone in portrait; tablets/landscape are not handled yet.
-  const boardSize = Math.floor(Math.max(0, sectionSize.width - evalBarSpace));
+  // Width-driven, but never at the cost of the playback bar.
+  //
+  // The board spanning the screen is the point, so width leads. What it cannot
+  // do is push the step controls off the bottom: on a short screen with the
+  // panels open, board + rows + panels + controls exceeded the column and the
+  // controls — the one thing you always need — were the part that went. So the
+  // board is also capped by what height is actually left after reserving for
+  // everything below it. In portrait with the panels closed, width still wins
+  // and nothing changes.
+  const [availableHeight, setAvailableHeight] = useState(0);
+  const heightBudget =
+    availableHeight > 0
+      ? availableHeight -
+        PLAYER_ROWS_HEIGHT -
+        PANEL_TOGGLE_HEIGHT -
+        CONTROLS_HEIGHT -
+        (panelsOpen ? PANELS_MIN_HEIGHT : 0)
+      : Infinity;
+  const boardSize = Math.floor(
+    Math.max(MIN_BOARD_SIZE, Math.min(sectionSize.width - evalBarSpace, heightBudget)),
+  );
   const boardSizeRef = useRef(boardSize);
   useEffect(() => {
     boardSizeRef.current = boardSize;
@@ -1630,7 +1658,14 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
   }
 
   return (
-    <View style={styles.container}>
+    <View
+      style={styles.container}
+      // The whole column's height, which is what the board is budgeted against.
+      // Measured here rather than on the board section: that section is
+      // content-sized whenever a move list is present, so asking IT how much
+      // room there is would just be asking how big it already made itself.
+      onLayout={(e) => setAvailableHeight(e.nativeEvent.layout.height)}
+    >
       {/* Player rows + board (with eval bar), centered in the space above the
           bottom controls toolbar. */}
       <View
@@ -2372,24 +2407,26 @@ function CtrlBtn({
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: C.bg },
 
+  // Deliberately slight: these rows exist to say whose game this is, and every
+  // pixel they take is a pixel off the board.
   playerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
+    gap: 7,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
   },
   playerAvatar: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
   avatarWhite: { backgroundColor: '#F2F2F7', borderColor: '#8E8E93' },
   avatarBlack: { backgroundColor: '#1C1C1E', borderColor: '#8E8E93' },
-  playerName: { fontFamily: F.bold, fontSize: 15, color: C.text, flexShrink: 1 },
+  playerName: { fontFamily: F.bold, fontSize: 13, color: C.text, flexShrink: 1 },
 
   // Sized to its contents (two player rows + the square board) rather than
   // flex:1 — claiming the leftover space here is what left the move list with
@@ -2436,8 +2473,11 @@ const styles = StyleSheet.create({
 
   // ── move list ──────────────────────────────────────────────────────────────
   moveList: {
-    // Grows into the leftover column space; see MOVE_LIST_MIN_HEIGHT.
+    // Grows into the leftover column space, and is the FIRST thing to give it
+    // back when there is not enough — minHeight: 0 is what lets it actually
+    // shrink inside a flex column rather than forcing an overflow.
     flex: 1,
+    flexShrink: 1,
     minHeight: MOVE_LIST_MIN_HEIGHT,
     backgroundColor: C.card,
     borderTopWidth: 1,
@@ -2502,6 +2542,7 @@ const styles = StyleSheet.create({
   // The collapsed strip between board and playback bar. Reads as a seam rather
   // than a button: it is a disclosure, not an action.
   panelToggle: {
+    flexShrink: 0,
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
@@ -2650,6 +2691,9 @@ const styles = StyleSheet.create({
   enginePvAlt: { color: C.placeholder, fontSize: 12 },
 
   controls: {
+    // Never yields: if the column is over budget, the move list gives ground,
+    // not the one bar you always need.
+    flexShrink: 0,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
