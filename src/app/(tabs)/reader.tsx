@@ -514,34 +514,62 @@ export default function Reader() {
         if (known && known.depth >= scanDepth) continue;
 
         // The scored position: normally the game's last one, but if it ended in
-        // checkmate/stalemate the engine has nothing to search there, so back up
-        // one ply to the last real position.
+        // checkmate or stalemate the engine has nothing to search there, so back
+        // up one ply to the last real position.
         //
-        // Prefer the stored final position. Deriving it means parsing the game's
-        // MOVES, which is by far the most expensive part of the scan — with it
-        // stored, a library that has been scanned once costs nothing to revisit,
-        // even when the evals themselves are cached.
+        // Prefer the stored final position — deriving it means parsing the
+        // game's MOVES, by far the most expensive part of the scan. Parsing is
+        // therefore lazy: only when there is no stored position, or when the
+        // stored one turns out to be terminal and we need the previous ply.
+        let parsed: PgnLoadResult | null | undefined;
+        const parseOnce = () => {
+          if (parsed === undefined) {
+            try {
+              parsed = parsePgnText(g.pgn);
+            } catch {
+              parsed = null;
+            }
+          }
+          return parsed;
+        };
+
         let fen = g.finalFen ?? null;
         let ply = 0;
         if (!fen) {
-          let parsed;
-          try {
-            parsed = parsePgnText(g.pgn);
-          } catch {
-            continue;
-          }
-          fen = parsed.finalFen;
-          ply = parsed.moves.length;
-          try {
-            if (new Chess(fen).moves().length === 0 && parsed.moves.length > 0) {
-              fen = fenAfterMoves(parsed.initialFen, parsed.moves, parsed.moves.length - 1);
-            }
-          } catch {
-            // keep finalFen
-          }
-          // Bank it so the next scan can skip the parse entirely.
-          void setGameFinalFen(g.id, fen);
+          const p = parseOnce();
+          if (!p) continue;
+          fen = p.finalFen;
+          ply = p.moves.length;
         }
+
+        // The terminal check runs for a STORED position too, which it did not
+        // used to. Games added by addPlayedGame / addStudyCopy bank the raw
+        // final position, and when that is a mate the engine returns nothing —
+        // so those games sat at "–" permanently, no matter how often the scan
+        // ran over them. Checking here fixes them on the next pass and banks the
+        // corrected position, so it is self-healing for rows already stored.
+        let terminal = false;
+        try {
+          terminal = new Chess(fen).moves().length === 0;
+        } catch {
+          terminal = true; // unparseable position — treat as unsearchable
+        }
+        if (terminal) {
+          const p = parseOnce();
+          if (p && p.moves.length > 0) {
+            try {
+              fen = fenAfterMoves(p.initialFen, p.moves, p.moves.length - 1);
+              ply = p.moves.length;
+            } catch {
+              // keep what we had; the search below simply won't find anything
+            }
+          }
+        }
+
+        // Bank the ADJUSTED position, so the next scan skips both the parse and
+        // the back-up. Only on a change — otherwise this is a write per game per
+        // pass for a library that is already correct.
+        if (fen !== g.finalFen) void setGameFinalFen(g.id, fen);
 
         // Anything cached from a previous session shows straight away, whatever
         // depth it was searched at — a shallower number beats a dash while the
