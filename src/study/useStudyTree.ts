@@ -42,6 +42,10 @@ export type StudyTreeApi = {
   lines: TreeLine[];
   /** True once this game's stored tree has been read back. */
   ready: boolean;
+  /** WHICH game the loaded tree belongs to. `ready` alone is not enough: it is
+   *  still true for the previous game during the render in which gameId changes,
+   *  so a caller acting on "ready" can act against the game it just left. */
+  loadedGameId: string | null;
   /** True when the viewer has branched at all — the move list only needs its
    *  nested rendering when this is set. */
   hasVariations: boolean;
@@ -51,6 +55,8 @@ export type StudyTreeApi = {
    * refused for hitting the per-position variation cap.
    */
   playMove: (uci: string, atPly: number) => { ply: number; atLimit: boolean };
+  /** The moves available at `path` — used to tell authoring from navigation. */
+  childrenAt: (path: string[]) => string[];
   /** Every position visible in the move list, for on-demand analysis. */
   nodeFens: string[];
   /** Switch to the line through `path`, extended to its end. */
@@ -86,6 +92,7 @@ export function useStudyTree({
   // note can hang off a MAINLINE move, which the tree deliberately never holds.
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [ready, setReady] = useState(false);
+  const [loadedGameId, setLoadedGameId] = useState<string | null>(null);
   // The full line on the board, from the game's start to the end of whatever
   // branch is selected — NOT the current position, which StudyBoard owns.
   const [line, setLine] = useState<string[]>(mainline);
@@ -111,6 +118,7 @@ export function useStudyTree({
   useEffect(() => {
     let cancelled = false;
     setReady(false);
+    setLoadedGameId(null);
     setTree({});
     setNotes({});
     setLine(mainline);
@@ -125,6 +133,7 @@ export function useStudyTree({
       setNotes(parseNotes(rawNotes));
       // Open on the mainline, extended through any branches promoted onto it.
       setLine(extend(parsed, []));
+      setLoadedGameId(gameId);
       setReady(true);
     });
     return () => {
@@ -201,6 +210,11 @@ export function useStudyTree({
       return { ply: atPly + 1, atLimit: false };
     },
     [line, tree, mainline, extend],
+  );
+
+  const childrenAt = useCallback(
+    (path: string[]) => childrenOf(tree, mainline, path),
+    [tree, mainline],
   );
 
   const selectPath = useCallback(
@@ -300,7 +314,9 @@ export function useStudyTree({
     line,
     lines,
     nodeFens,
+    childrenAt,
     ready,
+    loadedGameId,
     hasVariations: Object.keys(tree).length > 0,
     playMove,
     selectPath,

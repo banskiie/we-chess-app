@@ -19,6 +19,7 @@ import {
 import { type StoredEval } from '@/study/analysisCache';
 import {
   addPgnFile,
+  addStudyCopy,
   getEval,
   getEvals,
   listFiles,
@@ -27,6 +28,8 @@ import {
   putEval,
   removePgnFile,
   setGameFinalFen,
+  STUDY_FILE_ID,
+  STUDY_FILE_NAME,
   type LibraryFile,
 } from '@/study/db';
 import { StudySettingsSheet } from '@/study/StudySettingsSheet';
@@ -63,6 +66,9 @@ type StudyGame = {
   // Stored final position, so the games scan can look up an eval without
   // parsing the game's moves (by far its most expensive step).
   finalFen: string | null;
+  // Carried so a study copy inherits whatever work was already on the original.
+  tree: string | null;
+  notes: string | null;
 };
 type StudyTab = 'board' | 'games';
 
@@ -137,6 +143,8 @@ export default function Reader() {
         pgn: row.pgn,
         headers: row.headers as PgnHeaders,
         finalFen: row.finalFen,
+        tree: row.tree,
+        notes: row.notes,
       })),
     );
 
@@ -172,6 +180,13 @@ export default function Reader() {
       cancelled = true;
     };
   }, [reloadLibrary]);
+
+  // The library row for the open game — needed whole (not just its moves) so a
+  // study copy can inherit its tree and notes.
+  const selectedGame = useMemo(
+    () => games.find((x) => x.id === selectedId) ?? null,
+    [games, selectedId],
+  );
 
   // The currently-open game, fully parsed for the board.
   const current = useMemo<PgnLoadResult | null>(() => {
@@ -225,12 +240,42 @@ export default function Reader() {
     return fens;
   }, [current?.initialFen, line]);
 
-  // Playing a move re-projects the line. StudyBoard has already advanced its own
-  // index (the gesture moved the piece), so on success there is nothing to tell
-  // it. On REFUSAL there is: the piece is sitting on a move we didn't keep, so
-  // the board has to be sent back to where it was.
+  // A move played on an IMPORTED game is applied to a study copy, never to the
+  // game itself — see handleBranchOffOriginal. Once we're on a copy, or the move
+  // is just navigation along a line that already exists, it goes straight in.
+  const onStudyCopy = selectedGame?.fileId === STUDY_FILE_ID;
+
+  // Set while waiting for a freshly created copy's tree to load, so the move
+  // that triggered the copy can be applied to it.
+  const pendingCopyMoveRef = useRef<{ gameId: string; uci: string; atPly: number } | null>(
+    null,
+  );
+
   const handlePlayMove = useCallback(
     (uci: string, atPly: number) => {
+      // Replaying a move that already exists here is navigation, not authoring —
+      // it changes nothing, so it must not prompt to make a copy.
+      const isExisting =
+        tree.line[atPly] === uci ||
+        tree.childrenAt(tree.line.slice(0, atPly)).includes(uci);
+
+      if (!onStudyCopy && !isExisting) {
+        if (!selectedGame) return;
+        boardRef.current?.goToPly(atPly); // undo the gesture until they decide
+        Alert.alert(
+          'Save to a study copy?',
+          `Your imported game stays exactly as it is. The variation goes into a copy under "${STUDY_FILE_NAME}" in the Games tab, where you can branch as much as you like.`,
+          [
+            { text: 'Cancel', style: 'cancel' },
+            {
+              text: 'Create copy',
+              onPress: () => void handleBranchOffOriginal(uci, atPly),
+            },
+          ],
+        );
+        return;
+      }
+
       const { ply, atLimit } = tree.playMove(uci, atPly);
       if (!atLimit) return;
       boardRef.current?.goToPly(ply);
@@ -239,8 +284,50 @@ export default function Reader() {
         `A position can hold ${MAX_VARIATIONS_PER_NODE} variations. Long-press one in the move list to delete it, then try again.`,
       );
     },
-    [tree],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [tree, onStudyCopy, selectedGame],
   );
+
+  // Clone the game, switch to the copy, and re-play the move there once its tree
+  // has loaded. The move can't be applied before the switch: playMove writes to
+  // the tree of whichever game is currently open, which is the one we're
+  // deliberately leaving alone.
+  const handleBranchOffOriginal = useCallback(
+    async (uci: string, atPly: number) => {
+      const g = selectedGame;
+      if (!g) return;
+      try {
+        const copyId = await addStudyCopy({
+          id: g.id,
+          headers: g.headers,
+          pgn: g.pgn,
+          finalFen: g.finalFen,
+          tree: g.tree,
+          notes: g.notes,
+        });
+        pendingCopyMoveRef.current = { gameId: copyId, uci, atPly };
+        await reloadLibrary();
+        setSelectedId(copyId);
+      } catch {
+        Alert.alert(
+          'Could not create the copy',
+          'Your game is unchanged. If this keeps happening, the study database may not be writable.',
+        );
+      }
+    },
+    [selectedGame, reloadLibrary],
+  );
+
+  useEffect(() => {
+    const p = pendingCopyMoveRef.current;
+    // loadedGameId, not `ready`: `ready` is still true for the PREVIOUS game
+    // during the render in which selectedId changes, so gating on it would apply
+    // the move to the very game the copy exists to protect.
+    if (!p || tree.loadedGameId !== p.gameId) return;
+    pendingCopyMoveRef.current = null;
+    const { ply } = tree.playMove(p.uci, p.atPly);
+    pendingPlyRef.current = ply;
+  }, [tree]);
 
   // Tapping a move on a DIFFERENT line: re-project, then jump the board to that
   // move. The jump has to wait for the new `moves` prop to land, so it runs in
@@ -328,6 +415,8 @@ export default function Reader() {
               headers: r.headers as PgnHeaders,
               // Not yet derived — the scan fills it the first time it runs.
               finalFen: null,
+              tree: null,
+              notes: null,
             }));
           return [...prev, ...added];
         });
@@ -582,6 +671,8 @@ export default function Reader() {
             nodeEvals={nodeEvals}
             pendingFens={pendingFens}
             onIndexChange={setBoardIndex}
+            panelsOpen={settings.panelsOpen}
+            onTogglePanels={settings.setPanelsOpen}
             notes={tree.notes}
             onSaveNote={tree.setNote}
             onVariationLine={!onMainline}

@@ -529,6 +529,10 @@ export type LibraryGame = {
   headers: Record<string, string | undefined>;
   pgn: string;
   finalFen: string | null;
+  // Carried so a study copy can inherit whatever work was already done on the
+  // original at the moment of branching.
+  tree: string | null;
+  notes: string | null;
 };
 
 /**
@@ -572,6 +576,85 @@ export async function addPgnFile(
   });
 }
 
+/**
+ * The reserved file that study copies live in. A fixed id rather than a flag
+ * column: "is this a study copy?" is then just `fileId === STUDY_FILE_ID`, it
+ * groups itself in the library for free, and it needs no migration.
+ */
+export const STUDY_FILE_ID = '__study__';
+export const STUDY_FILE_NAME = 'For Study';
+
+/** The id a study copy of `gameId` gets. Deterministic, so copying twice reuses
+ *  the same one rather than piling up duplicates of the same game. */
+export function studyCopyId(gameId: string): string {
+  return `${gameId}-study`;
+}
+
+/**
+ * Clone a game into the "For Study" file so variations have somewhere to live
+ * that isn't the imported PGN.
+ *
+ * The imported game stays exactly as it came off disk — re-importing the file,
+ * or reading it back later, can never be contradicted by moves someone tried
+ * out. The copy carries over whatever tree and notes the original had, so
+ * nothing is lost at the moment of branching.
+ *
+ * Idempotent: cloning a game that already has a copy returns the existing one
+ * untouched, rather than resetting the work in it.
+ */
+export async function addStudyCopy(game: {
+  id: string;
+  headers: unknown;
+  pgn: string;
+  finalFen: string | null;
+  tree: string | null;
+  notes: string | null;
+}): Promise<string> {
+  const copyId = studyCopyId(game.id);
+  const db = await getDb(); // let the caller see a hard failure — this is a user action
+  const now = Date.now();
+
+  const existing = await db.getFirstAsync<{ id: string }>(
+    'SELECT id FROM game WHERE id = ?;',
+    copyId,
+  );
+  if (existing) return copyId;
+
+  await db.withTransactionAsync(async () => {
+    await db.runAsync(
+      `INSERT INTO pgn_file (id, name, added_at, game_count) VALUES (?, ?, ?, 0)
+       ON CONFLICT(id) DO NOTHING;`,
+      STUDY_FILE_ID,
+      STUDY_FILE_NAME,
+      now,
+    );
+    const row = await db.getFirstAsync<{ n: number }>(
+      'SELECT COUNT(*) AS n FROM game WHERE file_id = ?;',
+      STUDY_FILE_ID,
+    );
+    await db.runAsync(
+      `INSERT INTO game (id, file_id, idx, headers, pgn, final_fen, tree, notes, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+      copyId,
+      STUDY_FILE_ID,
+      row?.n ?? 0,
+      JSON.stringify(game.headers ?? {}),
+      game.pgn,
+      game.finalFen,
+      game.tree,
+      game.notes,
+      now,
+    );
+    await db.runAsync(
+      `UPDATE pgn_file SET game_count = (SELECT COUNT(*) FROM game WHERE file_id = ?)
+       WHERE id = ?;`,
+      STUDY_FILE_ID,
+      STUDY_FILE_ID,
+    );
+  });
+  return copyId;
+}
+
 export async function listFiles(): Promise<LibraryFile[]> {
   try {
     const db = await getDb();
@@ -602,7 +685,11 @@ export async function listGames(): Promise<LibraryGame[]> {
       headers: string | null;
       pgn: string;
       final_fen: string | null;
-    }>('SELECT id, file_id, idx, headers, pgn, final_fen FROM game ORDER BY file_id, idx;');
+      tree: string | null;
+      notes: string | null;
+    }>(
+      'SELECT id, file_id, idx, headers, pgn, final_fen, tree, notes FROM game ORDER BY file_id, idx;',
+    );
     return rows.map((r) => ({
       id: r.id,
       fileId: r.file_id,
@@ -610,6 +697,8 @@ export async function listGames(): Promise<LibraryGame[]> {
       headers: safeJson(r.headers),
       pgn: r.pgn,
       finalFen: r.final_fen,
+      tree: r.tree,
+      notes: r.notes,
     }));
   } catch {
     return [];

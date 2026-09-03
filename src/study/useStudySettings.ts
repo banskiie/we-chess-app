@@ -26,6 +26,7 @@ export const MAX_BEST_LINES = 3;
 
 // Persisted settings keys.
 const SETTING_BEST_LINES = 'study.bestLines';
+const SETTING_PANELS_OPEN = 'study.panelsOpen';
 const SETTING_MOVE_DEPTH = 'study.moveDepth';
 const SETTING_SCAN_DEPTH = 'study.scanDepth';
 
@@ -34,6 +35,11 @@ export type StudySettings = {
   // setting (rather than just display it) must wait for this, or they'll act on
   // the default in the moment before the real value arrives.
   ready: boolean;
+  // Whether the analysis panels under the board are expanded. Persisted so the
+  // choice survives switching games and relaunching — someone who wants the
+  // detail every time shouldn't have to ask for it every time.
+  panelsOpen: boolean;
+  setPanelsOpen: (open: boolean) => void;
   showArrows: boolean;
   setShowArrows: (v: boolean) => void;
   bestLines: number;
@@ -53,6 +59,7 @@ export type StudySettings = {
  */
 export function useStudySettings(): StudySettings {
   const [ready, setReady] = useState(false);
+  const [panelsOpen, setPanelsOpenState] = useState(false);
   const [showArrows, setShowArrows] = useState(true);
   const [bestLines, setBestLines] = useState(1);
   const [moveDepth, setMoveDepth] = useState(DEFAULT_MOVE_DEPTH);
@@ -70,12 +77,14 @@ export function useStudySettings(): StudySettings {
       getSetting(SETTING_BEST_LINES),
       getSetting(SETTING_MOVE_DEPTH),
       getSetting(SETTING_SCAN_DEPTH),
-    ]).then(([lines, move, scan]) => {
+      getSetting(SETTING_PANELS_OPEN),
+    ]).then(([lines, move, scan, panels]) => {
       if (cancelled) return;
       const n = Number(lines);
       if (n >= 1 && n <= MAX_BEST_LINES) setBestLines(n);
       setMoveDepth(readDepth(move, DEFAULT_MOVE_DEPTH));
       setScanDepth(readDepth(scan, DEFAULT_SCAN_DEPTH));
+      setPanelsOpenState(panels === '1');
       // Also reached when nothing was stored (getSetting resolves null rather
       // than rejecting), which is the correct moment: the defaults are final.
       setReady(true);
@@ -106,8 +115,15 @@ export function useStudySettings(): StudySettings {
     void setSetting(SETTING_BEST_LINES, String(n));
   }, []);
 
+  const setPanelsOpen = useCallback((open: boolean) => {
+    setPanelsOpenState(open);
+    void setSetting(SETTING_PANELS_OPEN, open ? '1' : '0');
+  }, []);
+
   return {
     ready,
+    panelsOpen,
+    setPanelsOpen,
     showArrows,
     setShowArrows,
     bestLines,

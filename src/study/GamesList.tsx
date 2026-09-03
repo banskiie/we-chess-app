@@ -3,6 +3,7 @@ import { ActivityIndicator, Alert, FlatList, Pressable, StyleSheet, Text, View }
 import Ionicons from '@expo/vector-icons/Ionicons';
 import type { PgnHeaders } from '@/chess/pgn';
 import type { StoredEval } from '@/study/analysisCache';
+import { STUDY_FILE_ID } from '@/study/db';
 import { C, F } from '@/theme';
 
 export type GameRow = {
@@ -56,13 +57,21 @@ const FileRow = memo(function FileRow({
       { text: 'Remove', style: 'destructive', onPress: () => onRemove(file.id) },
     ]);
 
+  // The study group is not an imported file — it holds copies the viewer made
+  // by branching — so it gets its own mark and no delete affordance.
+  const isStudy = file.id === STUDY_FILE_ID;
   return (
-    <Pressable style={s.fileRow} onPress={() => onToggle(file.id)}>
+    <Pressable style={[s.fileRow, isStudy && s.fileRowStudy]} onPress={() => onToggle(file.id)}>
       <Ionicons
         name={expanded ? 'chevron-down' : 'chevron-forward'}
         size={16}
         color={C.subtext}
       />
+      {isStudy ? (
+        <Ionicons name="flask-outline" size={15} color={C.accent} />
+      ) : (
+        <Ionicons name="document-text-outline" size={15} color={C.subtext} />
+      )}
       <View style={s.fileNameWrap}>
         <Text style={s.fileName} numberOfLines={1}>
           {file.name}
@@ -113,6 +122,11 @@ const Row = memo(function Row({
           </Text>
         ) : null}
       </View>
+      {game.fileId === STUDY_FILE_ID ? (
+        <View style={s.copyTag}>
+          <Ionicons name="flask-outline" size={11} color={C.accent} />
+        </View>
+      ) : null}
       {h.result && h.result !== '*' ? (
         <Text style={[s.result, { color: RESULT_TINT[h.result] ?? C.subtext }]}>{h.result}</Text>
       ) : null}
@@ -300,6 +314,7 @@ const s = StyleSheet.create({
   scanStatus: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   scanText: { fontFamily: F.semiBold, fontSize: 12, color: C.subtext },
 
+  fileRowStudy: { backgroundColor: C.accentMuted },
   fileRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -324,6 +339,15 @@ const s = StyleSheet.create({
     borderBottomColor: C.border,
   },
   rowSelected: { backgroundColor: C.accentMuted },
+  // Marks a row as a branchable copy rather than the game as imported.
+  copyTag: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: C.accentMuted,
+  },
   num: { fontFamily: F.semiBold, fontSize: 12, color: C.placeholder, width: 34 },
   namesWrap: { flex: 1 },
   names: { fontFamily: F.semiBold, fontSize: 14, color: C.text },

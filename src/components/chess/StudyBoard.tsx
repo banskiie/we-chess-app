@@ -676,6 +676,10 @@ export type StudyBoardProps = {
   // onSaveNote hides the notes button entirely.
   notes?: Record<string, string>;
   onSaveNote?: (path: string[], text: string) => void;
+  // Whether the analysis panels below the board are expanded. Owned by the host
+  // so the choice persists across games rather than resetting on every open.
+  panelsOpen?: boolean;
+  onTogglePanels?: (open: boolean) => void;
   nodeEvals?: Record<string, number | null>;
   // positionKey -> being searched right now. Shows a loading marker on the move
   // that produced it.
@@ -728,6 +732,8 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
     onExitVariation,
     notes,
     onSaveNote,
+    panelsOpen = false,
+    onTogglePanels,
     nodeEvals,
     pendingFens,
   },
@@ -1480,9 +1486,11 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
 
   const atStart = index === 0;
   const atEnd = index === parsedMoves.length;
-  // Whether the flexible move list is on screen — decides who absorbs the
-  // leftover column space (see boardSectionGrow).
-  const hasMoveList = parsedMoves.length > 0;
+  // Whether the move list is actually ON SCREEN — not merely whether the game
+  // has moves. The board section grows to absorb leftover height when the list
+  // is absent, and with the panels collapsed it IS absent, so keying this on
+  // move count alone left dead space under a collapsed board.
+  const showsMoveList = panelsOpen && parsedMoves.length > 0;
 
   // Whoever's at the bottom sees their own back rank — matches Flip.
   const topLabel = flipped ? whiteLabel : blackLabel;
@@ -1493,6 +1501,19 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
   // Eval bar fill: the current position's eval (white-POV centipawns), read from
   // the precomputed per-move array. null → neutral 50/50 (not analyzed yet).
   const evalCp = moveEvals?.[index] ?? null;
+
+
+  // What the collapsed strip says instead of showing the panels. Enough to know
+  // whether it's worth opening: where you are, and the current evaluation.
+  const collapsedSummary = useMemo(() => {
+    const bits: string[] = [];
+    if (parsedMoves.length > 0) bits.push(`Move ${index}/${parsedMoves.length}`);
+    if (evalCp != null) bits.push(formatEval(evalCp));
+    if (opening) bits.push(opening.name);
+    return bits.length > 0 ? bits.join('  ·  ') : 'Details';
+  }, [index, parsedMoves.length, evalCp, opening]);
+  // Whether the flexible move list is on screen — decides who absorbs the
+  // leftover column space (see boardSectionGrow).
 
   // Arrows for the current position. Prefer the host's live MultiPV lines; fall
   // back to the sweep's single best move so an arrow shows while that search is
@@ -1613,7 +1634,7 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
       {/* Player rows + board (with eval bar), centered in the space above the
           bottom controls toolbar. */}
       <View
-        style={[styles.boardSection, !hasMoveList && styles.boardSectionGrow]}
+        style={[styles.boardSection, !showsMoveList && styles.boardSectionGrow]}
         onLayout={onBoardSectionLayout}
       >
         {measured ? (
@@ -1673,10 +1694,34 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
         )}
       </View>
 
+      {/* Everything between the board and the playback bar is collapsible, and
+          starts COLLAPSED. Opening a game should be a board, not a briefing —
+          the eval numbers, candidate lines and move list are all things you go
+          looking for, not things to be thrown at you before you have even
+          looked at the position. */}
+      <Pressable
+        style={({ pressed }) => [styles.panelToggle, pressed && styles.panelTogglePressed]}
+        onPress={() => onTogglePanels?.(!panelsOpen)}
+        accessibilityLabel={panelsOpen ? 'Hide analysis panels' : 'Show analysis panels'}
+      >
+        <Ionicons
+          name={panelsOpen ? 'chevron-down' : 'chevron-up'}
+          size={14}
+          color={C.subtext}
+        />
+        <Text style={styles.panelToggleText} numberOfLines={1}>
+          {panelsOpen ? 'Hide details' : collapsedSummary}
+        </Text>
+        <View style={{ flex: 1 }} />
+        {analyzing ? (
+          <ActivityIndicator size="small" color={C.subtext} style={styles.moveSpinner} />
+        ) : null}
+      </Pressable>
+
       {/* Engine's best line for the current position (best move + PV). Shown
           whenever a position is loaded — including a bare FEN import, which has
           no moves but is exactly the case you want analyzed. */}
-      {moveLines !== undefined && (parsedMoves.length > 0 || !!initialFen) && (
+      {panelsOpen && moveLines !== undefined && (parsedMoves.length > 0 || !!initialFen) && (
         <View style={styles.engineLines}>
           {enginePending ? (
             // One placeholder per line the viewer has asked for, so the panel is
@@ -1731,7 +1776,7 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
           This is the column's flexible element: it absorbs whatever height the
           board and the fixed panels don't use, so a taller phone shows more
           moves rather than more empty space. */}
-      {hasMoveList && (
+      {showsMoveList && (
         <MoveList
           lines={renderLines}
           activeKey={activeKey}
@@ -2454,6 +2499,20 @@ const styles = StyleSheet.create({
     paddingBottom: 6,
   },
   moveLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' },
+  // The collapsed strip between board and playback bar. Reads as a seam rather
+  // than a button: it is a disclosure, not an action.
+  panelToggle: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    backgroundColor: C.card,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: C.border,
+  },
+  panelTogglePressed: { backgroundColor: C.border },
+  panelToggleText: { fontFamily: F.semiBold, fontSize: 12, color: C.subtext, flexShrink: 1 },
   // A rule down the left edge reads as "this hangs off the move above" far more
   // clearly than indentation alone, especially once two variations sit adjacent.
   moveLineVariation: {
