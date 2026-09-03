@@ -1,6 +1,7 @@
-import { useCallback } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
   Pressable,
   RefreshControl,
@@ -13,7 +14,9 @@ import { router, useFocusEffect } from 'expo-router';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { getProfile } from '@/api/auth';
-import { getLibrary } from '@/api/games';
+import { getLibrary, getPgnText } from '@/api/games';
+import { parsePgnHeaders, parsePgnText } from '@/chess/pgn';
+import { addPlayedGame } from '@/study/db';
 import { C, F } from '@/theme';
 import type { Game } from '@/types/api';
 
@@ -74,12 +77,49 @@ function GameCard({ game, userId }: { game: Game; userId?: string }) {
   const black = game.blackPlayer?.username || game.blackPlayerName || 'Black';
   const { text: resultText, color: resultColor } = resolveResult(game, userId);
   const analysis = ANALYSIS_BADGE[game.analysisStatus];
+  const [opening, setOpening] = useState(false);
+
+  // Opening one of your games takes it INTO the study library rather than to a
+  // replay screen of its own. The old screen reimplemented a thinner version of
+  // the Study board and was always one feature behind it; putting the game in
+  // the library means it gets variations, notes, per-depth analysis and the
+  // rest for free, and keeps them next time.
+  async function openInStudy() {
+    if (opening) return;
+    setOpening(true);
+    try {
+      const pgn = await getPgnText(game.id);
+      const parsed = parsePgnText(pgn);
+      await addPlayedGame({
+        // Keyed on the SERVER id, so re-opening finds the copy that already
+        // carries its analysis and notes instead of making another.
+        id: game.id,
+        headers: parsePgnHeaders(pgn),
+        pgn,
+        finalFen: parsed.finalFen,
+      });
+      router.push(`/reader?gameId=${game.id}`);
+    } catch {
+      Alert.alert(
+        'Could not open that game',
+        'Its moves could not be fetched. Check your connection and try again.',
+      );
+    } finally {
+      setOpening(false);
+    }
+  }
 
   return (
     <Pressable
       style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
-      onPress={() => router.push(`/analysis/${game.id}`)}
+      onPress={openInStudy}
+      disabled={opening}
     >
+      {opening ? (
+        <View style={styles.cardBusy}>
+          <ActivityIndicator size="small" color={C.accent} />
+        </View>
+      ) : null}
       <View style={styles.cardPlayers}>
         <View style={styles.playerRow}>
           <View style={[styles.dot, styles.dotWhite]} />
@@ -109,6 +149,8 @@ function GameCard({ game, userId }: { game: Game; userId?: string }) {
 }
 
 const PAGE_SIZE = 20;
+// How stale the list may be before returning to the tab re-reads it.
+const REFRESH_AFTER_MS = 30_000;
 
 export default function Profile() {
   const { data: profile } = useQuery({
@@ -138,8 +180,16 @@ export default function Profile() {
 
   const games = data?.pages.flat() ?? [];
 
+  // Refetching an infinite query re-requests EVERY page loaded so far, by
+  // design — it has to, or the pages could disagree with each other. That made
+  // returning to this tab after scrolling a burst of requests and a visible
+  // stall. Throttled so a quick round trip to a game and back costs nothing,
+  // while leaving the tab for a while still brings back new results.
+  const lastFetchedRef = useRef(0);
   useFocusEffect(
     useCallback(() => {
+      if (Date.now() - lastFetchedRef.current < REFRESH_AFTER_MS) return;
+      lastFetchedRef.current = Date.now();
       refetch();
     }, [refetch]),
   );
@@ -172,6 +222,11 @@ export default function Profile() {
           contentContainerStyle={styles.list}
           showsVerticalScrollIndicator={false}
           onEndReachedThreshold={0.5}
+          // Virtualisation hints: a long history is hundreds of cards, so
+          // render a screenful and let the rest mount as they approach.
+          initialNumToRender={8}
+          windowSize={7}
+          removeClippedSubviews
           onEndReached={() => {
             if (hasNextPage && !isFetchingNextPage) fetchNextPage();
           }}
@@ -251,6 +306,20 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     paddingHorizontal: 16,
     gap: 12,
+  },
+  // Covers the card while its PGN is fetched, so a slow network reads as busy
+  // rather than as a dead tap.
+  cardBusy: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(0,0,0,0.45)",
+    borderRadius: 12,
   },
   cardPressed: {
     opacity: 0.7,

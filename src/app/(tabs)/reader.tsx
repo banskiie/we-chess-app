@@ -113,13 +113,34 @@ export default function Reader() {
   // Arriving from the welcome screen’s "Study" choice, which means "I want to
   // load a game". Fires once per navigation: the ref stops a re-render from
   // reopening the editor after the viewer has closed it.
-  const { openEditor } = useLocalSearchParams<{ openEditor?: string }>();
+  const { openEditor, gameId: gameIdParam } = useLocalSearchParams<{ openEditor?: string; gameId?: string }>();
   const openedFromParamRef = useRef(false);
   useEffect(() => {
     if (!openEditor || openedFromParamRef.current) return;
     openedFromParamRef.current = true;
     handleOpenEditor();
   }, [openEditor, handleOpenEditor]);
+
+  // Arriving from a game in your history, which has just been put in the
+  // library. Waits for the library read so the selection is not overwritten by
+  // the "open the first game" default below.
+  const openedGameRef = useRef<string | null>(null);
+  const reloadedForRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!gameIdParam || openedGameRef.current === gameIdParam) return;
+    if (!games.some((g) => g.id === gameIdParam)) {
+      // This tab stays mounted, so its library was read before the game was
+      // added. Re-read once for this id rather than waiting for a relaunch.
+      if (reloadedForRef.current === gameIdParam) return;
+      reloadedForRef.current = gameIdParam;
+      void reloadLibrary();
+      return;
+    }
+    openedGameRef.current = gameIdParam;
+    setSelectedId(gameIdParam);
+    setTab('board');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gameIdParam, games]);
 
   // The app's single on-device engine, shared by the board (live eval), the
   // games scan and the post-game analysis screen.

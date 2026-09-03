@@ -584,6 +584,89 @@ export async function addPgnFile(
 export const STUDY_FILE_ID = '__study__';
 export const STUDY_FILE_NAME = 'For Study';
 
+/** Where games you actually played land once opened from your history. */
+export const PLAYED_FILE_ID = '__played__';
+export const PLAYED_FILE_NAME = 'My Games';
+
+/**
+ * Insert a game into a reserved file, creating the file on first use.
+ *
+ * Idempotent by id: a game already there is left exactly as it is, so opening
+ * it again never discards the variations, notes or analysis attached to it.
+ */
+async function addToReservedFile(
+  fileId: string,
+  fileName: string,
+  row: {
+    id: string;
+    headers: unknown;
+    pgn: string;
+    finalFen: string | null;
+    tree?: string | null;
+    notes?: string | null;
+  },
+): Promise<{ id: string; created: boolean }> {
+  const db = await getDb(); // let the caller see a hard failure — this is a user action
+  const now = Date.now();
+
+  const existing = await db.getFirstAsync<{ id: string }>(
+    'SELECT id FROM game WHERE id = ?;',
+    row.id,
+  );
+  if (existing) return { id: row.id, created: false };
+
+  await db.withTransactionAsync(async () => {
+    await db.runAsync(
+      `INSERT INTO pgn_file (id, name, added_at, game_count) VALUES (?, ?, ?, 0)
+       ON CONFLICT(id) DO NOTHING;`,
+      fileId,
+      fileName,
+      now,
+    );
+    const count = await db.getFirstAsync<{ n: number }>(
+      'SELECT COUNT(*) AS n FROM game WHERE file_id = ?;',
+      fileId,
+    );
+    await db.runAsync(
+      `INSERT INTO game (id, file_id, idx, headers, pgn, final_fen, tree, notes, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+      row.id,
+      fileId,
+      count?.n ?? 0,
+      JSON.stringify(row.headers ?? {}),
+      row.pgn,
+      row.finalFen,
+      row.tree ?? null,
+      row.notes ?? null,
+      now,
+    );
+    await db.runAsync(
+      `UPDATE pgn_file SET game_count = (SELECT COUNT(*) FROM game WHERE file_id = ?)
+       WHERE id = ?;`,
+      fileId,
+      fileId,
+    );
+  });
+  return { id: row.id, created: true };
+}
+
+/**
+ * Bring one of the viewer's own finished games into the library, so it can be
+ * studied with everything the Study board offers rather than a replay screen
+ * that reimplements a subset of it.
+ *
+ * Keyed on the SERVER game id, so re-opening the same game finds the copy that
+ * already carries its analysis and notes instead of making another.
+ */
+export async function addPlayedGame(row: {
+  id: string;
+  headers: unknown;
+  pgn: string;
+  finalFen: string | null;
+}): Promise<{ id: string; created: boolean }> {
+  return addToReservedFile(PLAYED_FILE_ID, PLAYED_FILE_NAME, row);
+}
+
 /** The id a study copy of `gameId` gets. Deterministic, so copying twice reuses
  *  the same one rather than piling up duplicates of the same game. */
 export function studyCopyId(gameId: string): string {
@@ -610,49 +693,15 @@ export async function addStudyCopy(game: {
   tree: string | null;
   notes: string | null;
 }): Promise<string> {
-  const copyId = studyCopyId(game.id);
-  const db = await getDb(); // let the caller see a hard failure — this is a user action
-  const now = Date.now();
-
-  const existing = await db.getFirstAsync<{ id: string }>(
-    'SELECT id FROM game WHERE id = ?;',
-    copyId,
-  );
-  if (existing) return copyId;
-
-  await db.withTransactionAsync(async () => {
-    await db.runAsync(
-      `INSERT INTO pgn_file (id, name, added_at, game_count) VALUES (?, ?, ?, 0)
-       ON CONFLICT(id) DO NOTHING;`,
-      STUDY_FILE_ID,
-      STUDY_FILE_NAME,
-      now,
-    );
-    const row = await db.getFirstAsync<{ n: number }>(
-      'SELECT COUNT(*) AS n FROM game WHERE file_id = ?;',
-      STUDY_FILE_ID,
-    );
-    await db.runAsync(
-      `INSERT INTO game (id, file_id, idx, headers, pgn, final_fen, tree, notes, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);`,
-      copyId,
-      STUDY_FILE_ID,
-      row?.n ?? 0,
-      JSON.stringify(game.headers ?? {}),
-      game.pgn,
-      game.finalFen,
-      game.tree,
-      game.notes,
-      now,
-    );
-    await db.runAsync(
-      `UPDATE pgn_file SET game_count = (SELECT COUNT(*) FROM game WHERE file_id = ?)
-       WHERE id = ?;`,
-      STUDY_FILE_ID,
-      STUDY_FILE_ID,
-    );
+  const { id } = await addToReservedFile(STUDY_FILE_ID, STUDY_FILE_NAME, {
+    id: studyCopyId(game.id),
+    headers: game.headers,
+    pgn: game.pgn,
+    finalFen: game.finalFen,
+    tree: game.tree,
+    notes: game.notes,
   });
-  return copyId;
+  return id;
 }
 
 export async function listFiles(): Promise<LibraryFile[]> {

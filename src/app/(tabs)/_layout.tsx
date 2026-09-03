@@ -134,15 +134,10 @@ export default function TabsLayout() {
           ),
         }}
       />
-      {/* Pushed from the User tab's game list, not a tab itself — href: null
-          keeps it out of the tab bar row while it stays part of the Tabs
-          navigator, so the bottom nav bar stays visible instead of being
-          replaced by a full-screen stack push. */}
-      <Tabs.Screen name="analysis/[id]" options={{ href: null }} />
     </Tabs>
   );
 
-  // One engine for every screen in this navigator. The Study tab and the
-  // analysis screen are mounted at the same time, so it can't live in either.
+  // One engine for the whole navigator, so the Study board and the games scan
+  // share a single Stockfish instead of each starting their own.
   return <StockfishProvider>{tabs}</StockfishProvider>;
 }

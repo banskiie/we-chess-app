@@ -3,7 +3,7 @@ import { ActivityIndicator, Alert, FlatList, Pressable, StyleSheet, Text, View }
 import Ionicons from '@expo/vector-icons/Ionicons';
 import type { PgnHeaders } from '@/chess/pgn';
 import type { StoredEval } from '@/study/analysisCache';
-import { STUDY_FILE_ID } from '@/study/db';
+import { PLAYED_FILE_ID, STUDY_FILE_ID } from '@/study/db';
 import { C, F } from '@/theme';
 
 export type GameRow = {
@@ -57,21 +57,24 @@ const FileRow = memo(function FileRow({
       { text: 'Remove', style: 'destructive', onPress: () => onRemove(file.id) },
     ]);
 
-  // The study group is not an imported file — it holds copies the viewer made
-  // by branching — so it gets its own mark and no delete affordance.
+  // Two groups aren't imported files: copies made by branching, and games the
+  // viewer actually played. Both get their own mark so the list says where a
+  // game came from at a glance.
   const isStudy = file.id === STUDY_FILE_ID;
+  const isPlayed = file.id === PLAYED_FILE_ID;
+  const isReserved = isStudy || isPlayed;
   return (
-    <Pressable style={[s.fileRow, isStudy && s.fileRowStudy]} onPress={() => onToggle(file.id)}>
+    <Pressable style={[s.fileRow, isReserved && s.fileRowStudy]} onPress={() => onToggle(file.id)}>
       <Ionicons
         name={expanded ? 'chevron-down' : 'chevron-forward'}
         size={16}
         color={C.subtext}
       />
-      {isStudy ? (
-        <Ionicons name="flask-outline" size={15} color={C.accent} />
-      ) : (
-        <Ionicons name="document-text-outline" size={15} color={C.subtext} />
-      )}
+      <Ionicons
+        name={isStudy ? 'flask-outline' : isPlayed ? 'trophy-outline' : 'document-text-outline'}
+        size={15}
+        color={isReserved ? C.accent : C.subtext}
+      />
       <View style={s.fileNameWrap}>
         <Text style={s.fileName} numberOfLines={1}>
           {file.name}
@@ -122,9 +125,13 @@ const Row = memo(function Row({
           </Text>
         ) : null}
       </View>
-      {game.fileId === STUDY_FILE_ID ? (
+      {game.fileId === STUDY_FILE_ID || game.fileId === PLAYED_FILE_ID ? (
         <View style={s.copyTag}>
-          <Ionicons name="flask-outline" size={11} color={C.accent} />
+          <Ionicons
+            name={game.fileId === STUDY_FILE_ID ? 'flask-outline' : 'trophy-outline'}
+            size={11}
+            color={C.accent}
+          />
         </View>
       ) : null}
       {h.result && h.result !== '*' ? (
