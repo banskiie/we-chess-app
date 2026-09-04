@@ -240,6 +240,10 @@ export function walk(
     // Once a line leaves the mainline it can never rejoin it, so this only ever
     // flips one way.
     let offMainline = depth > 0;
+    // A board started from scratch has no recorded game to be an aside to, so
+    // its first line IS the principal one. Without this every move played on a
+    // blank board would render as a variation of nothing.
+    const principal = depth === 0 && mainline.length === 0;
 
     for (;;) {
       const main = mainlineNext(mainline, path);
@@ -253,7 +257,7 @@ export function walk(
         for (const alt of kids.slice(1)) branches.push({ at: [...path], alt });
       }
       next = undefined;
-      if (head !== main) offMainline = true;
+      if (head !== main && !principal) offMainline = true;
 
       const fromFen = chess.fen();
       const fields = fromFen.split(' ');

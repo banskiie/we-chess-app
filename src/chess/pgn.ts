@@ -41,6 +41,30 @@ export function fenToPgn(fen: string): string {
   return `[SetUp "1"]\n[FEN "${fen}"]\n\n*`;
 }
 
+/**
+ * A game with no moves: the starting position, and nothing recorded after it.
+ *
+ * This is what a board someone starts from scratch is made of — the tree of
+ * moves they then play hangs off an empty mainline, so nothing they do can be
+ * contradicted by a game that was never imported. Headers are set so the
+ * library lists it as something recognisable; White/Black are deliberately left
+ * unset, so the board falls back to its own labels rather than showing a name
+ * nobody chose.
+ */
+export function blankGamePgn(now: Date = new Date()): string {
+  const d = [
+    now.getFullYear(),
+    String(now.getMonth() + 1).padStart(2, '0'),
+    String(now.getDate()).padStart(2, '0'),
+  ].join('.');
+  return `[Event "Blank board"]
+[Site "we-chess"]
+[Date "${d}"]
+[Result "*"]
+
+*`;
+}
+
 export type PgnLoadResult = {
   moves: string[];
   initialFen: string;

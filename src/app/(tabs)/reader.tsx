@@ -8,6 +8,7 @@ import { GamesList, type GameRow } from '@/study/GamesList';
 import { useEngine } from '@/engine/StockfishProvider';
 import { Chess } from 'chess.js';
 import {
+  blankGamePgn,
   fenAfterMoves,
   hashPgn,
   parsePgnHeaders,
@@ -18,10 +19,12 @@ import {
 } from '@/chess/pgn';
 import { type StoredEval } from '@/study/analysisCache';
 import {
+  addBlankGame,
   addPgnFile,
   addStudyCopy,
   getEval,
   getEvals,
+  isBlankBoardId,
   listFiles,
   positionKey,
   listGames,
@@ -491,6 +494,47 @@ export default function Reader() {
     [reloadLibrary],
   );
 
+  // Start a game from nothing: an empty board in "For Study", where every move
+  // is the viewer's own and no prompt about protecting an imported game gets in
+  // the way (handlePlayMove writes straight through for study-file games).
+  const handleNewBlankBoard = useCallback(async () => {
+    // Already sitting on an untouched one? That IS a new blank board — show it
+    // rather than adding a second identical empty row, since the library has no
+    // per-game delete and repeated taps would leave litter nobody can clear
+    // without removing the whole group.
+    //
+    // Deliberately a LIVE check, and only on the OPEN game: a stored tree lags
+    // behind by the save debounce, so judging some other board "untouched" from
+    // storage could hand back one full of moves to someone who asked for an
+    // empty one.
+    if (
+      selectedId &&
+      isBlankBoardId(selectedId) &&
+      tree.loadedGameId === selectedId &&
+      !tree.hasVariations
+    ) {
+      setTab('board');
+      return;
+    }
+
+    const pgn = blankGamePgn();
+    try {
+      const id = await addBlankGame({
+        headers: parsePgnHeaders(pgn),
+        pgn,
+        finalFen: STARTING_FEN,
+      });
+      await reloadLibrary();
+      setSelectedId(id);
+      setTab('board');
+    } catch {
+      Alert.alert(
+        'Could not create the board',
+        'Nothing was changed. If this keeps happening, the study database may not be writable.',
+      );
+    }
+  }, [selectedId, tree.loadedGameId, tree.hasVariations, reloadLibrary]);
+
   // ── games-list overview scan ─────────────────────────────────────────────
   // One quick eval per game (final position) for the Games list. Runs only while
   // the Games tab is open, so it never competes with the open game's per-move
@@ -728,13 +772,14 @@ export default function Reader() {
             onTogglePanels={settings.setPanelsOpen}
             notes={tree.notes}
             onSaveNote={tree.setNote}
-            onVariationLine={!onMainline}
+            onVariationLine={!onMainline && mainline.length > 0}
             onExitVariation={handleExitVariation}
             initialFen={current?.initialFen}
             whiteLabel={current?.whiteLabel}
             blackLabel={current?.blackLabel}
             onPgnLoad={handlePgnLoad}
             onGamesLoad={handleGamesLoad}
+            onNewBlankBoard={handleNewBlankBoard}
             moveEvals={moveEvals}
             moveLines={moveLines}
             analyzing={analyzingMoves}
@@ -760,6 +805,7 @@ export default function Reader() {
             engineStatus={engine.status}
             engineError={engine.errorMsg}
             onSelect={handleSelect}
+            onNewBlankBoard={handleNewBlankBoard}
           />
         </View>
 

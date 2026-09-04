@@ -704,6 +704,37 @@ export async function addStudyCopy(game: {
   return id;
 }
 
+/** Marks a game that was started from an empty board rather than imported. */
+const BLANK_ID_PREFIX = 'blank-';
+
+export function isBlankBoardId(gameId: string): boolean {
+  return gameId.startsWith(BLANK_ID_PREFIX);
+}
+
+/**
+ * Start a game from scratch: an empty mainline in "For Study", where every move
+ * played on it is the viewer's own.
+ *
+ * Unlike the other reserved-file writers this one is NOT idempotent — there is
+ * no source game to key it on, and two boards started from scratch are two
+ * different boards. The caller is responsible for not making a second one while
+ * an untouched one is already sitting there.
+ */
+export async function addBlankGame(row: {
+  headers: unknown;
+  pgn: string;
+  finalFen: string | null;
+}): Promise<string> {
+  const id = `${BLANK_ID_PREFIX}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  await addToReservedFile(STUDY_FILE_ID, STUDY_FILE_NAME, {
+    id,
+    headers: row.headers,
+    pgn: row.pgn,
+    finalFen: row.finalFen,
+  });
+  return id;
+}
+
 export async function listFiles(): Promise<LibraryFile[]> {
   try {
     const db = await getDb();

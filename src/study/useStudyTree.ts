@@ -298,17 +298,21 @@ export function useStudyTree({
   // parent, which the sweep will have covered anyway.
   //
   // Bounded by the per-node cap, so even a heavily branched game stays small.
+  //
+  // A board started from scratch is the exception: it has no mainline, so there
+  // is no sweep to defer to and every position in it is analysed on demand.
+  const noMainline = mainline.length === 0;
   const nodeFens = useMemo(() => {
     const seen = new Set<string>();
     for (const l of lines) {
       for (const m of l.moves) {
-        if (!m.isVariation) continue;
+        if (!noMainline && !m.isVariation) continue;
         seen.add(m.fromFen);
         seen.add(m.fen);
       }
     }
     return [...seen];
-  }, [lines]);
+  }, [lines, noMainline]);
 
   return {
     line,

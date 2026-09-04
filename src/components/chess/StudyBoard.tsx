@@ -619,6 +619,10 @@ export type StudyBoardProps = {
   // Called when a MULTI-game PGN database is loaded — the host lists the games
   // under the "Games" tab and picks which one to show (see reader.tsx).
   onGamesLoad?: (games: { pgn: string; headers: PgnHeaders }[], fileName?: string) => void;
+  // Called when the viewer asks for an empty board to play their own moves on.
+  // Offered from the PGN editor because that is where "where does a game come
+  // from" is already answered; the host makes the game and opens it.
+  onNewBlankBoard?: () => void;
   // Whether the PGN editor lets the viewer change the PGN (editable textarea +
   // "Choose File"/"Set") vs. just view/download it. Defaults to true.
   pgnEditable?: boolean;
@@ -721,6 +725,7 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
     pgnEditable = true,
     onPgnLoad,
     onGamesLoad,
+    onNewBlankBoard,
     moveEvals,
     moveLines,
     analyzing,
@@ -1607,6 +1612,22 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
         />
 
         {draftError ? <Text style={styles.editorErrorText}>{draftError}</Text> : null}
+
+        {/* The other way to get a game: don't bring one. Blue rather than the
+            orange "Set" beside it, because a board started from scratch lands in
+            the blue "For Study" group — the colour says where it goes. */}
+        {pgnEditable && onNewBlankBoard ? (
+          <Pressable
+            style={({ pressed }) => [styles.editorBlankBtn, pressed && styles.editorBlankBtnPressed]}
+            onPress={() => {
+              setEditorVisible(false);
+              onNewBlankBoard();
+            }}
+          >
+            <Ionicons name="add-circle-outline" size={17} color={C.study} />
+            <Text style={styles.editorBlankBtnText}>New Blank Board</Text>
+          </Pressable>
+        ) : null}
 
         {pgnEditable ? (
           <View style={styles.editorActions}>
@@ -2942,6 +2963,21 @@ const styles = StyleSheet.create({
     marginTop: -8,
     marginBottom: 8,
   },
+  editorBlankBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    marginHorizontal: 16,
+    marginBottom: 10,
+    paddingVertical: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: C.study,
+    backgroundColor: C.studyMuted,
+  },
+  editorBlankBtnPressed: { opacity: 0.7 },
+  editorBlankBtnText: { fontFamily: F.bold, fontSize: 15, color: C.study },
   editorActions: {
     flexDirection: 'row',
     gap: 10,

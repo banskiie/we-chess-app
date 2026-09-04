@@ -171,6 +171,7 @@ export function GamesList({
   engineError,
   onSelect,
   onRemoveFile,
+  onNewBlankBoard,
 }: {
   files: LibraryFileRow[];
   games: GameRow[];
@@ -182,6 +183,8 @@ export function GamesList({
   engineError?: string | null;
   onSelect: (id: string) => void;
   onRemoveFile: (fileId: string) => void;
+  /** Start a game from an empty board. Omitted in read-only contexts. */
+  onNewBlankBoard?: () => void;
 }) {
   // Expanded by default when there's only one file — collapsing a library of
   // one just hides everything behind an extra tap.
@@ -273,6 +276,18 @@ export function GamesList({
           )}
         </View>
       </View>
+      {/* Above the library rather than inside it: it is how you ADD a game, so
+          it must be reachable when the list below is still empty. Blue, matching
+          the "For Study" group the new board lands in. */}
+      {onNewBlankBoard ? (
+        <Pressable
+          style={({ pressed }) => [s.blankBtn, pressed && s.blankBtnPressed]}
+          onPress={onNewBlankBoard}
+        >
+          <Ionicons name="add-circle-outline" size={17} color={C.study} />
+          <Text style={s.blankBtnText}>New Blank Board</Text>
+        </Pressable>
+      ) : null}
       <FlatList
         data={items}
         renderItem={renderItem}
@@ -284,8 +299,8 @@ export function GamesList({
             <Ionicons name="folder-open-outline" size={28} color={C.placeholder} />
             <Text style={s.emptyText}>Your library is empty</Text>
             <Text style={s.emptyHint}>
-              Use the + button to add a PGN. Imported games stay here, so you
-              only add a file once.
+              Use the + button to add a PGN, or start from an empty board above.
+              Imported games stay here, so you only add a file once.
             </Text>
           </View>
         }
@@ -313,6 +328,21 @@ const s = StyleSheet.create({
     backgroundColor: C.card,
   },
   headerCount: { fontFamily: F.bold, fontSize: 14, color: C.text },
+  blankBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    marginHorizontal: 12,
+    marginTop: 10,
+    paddingVertical: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: C.study,
+    backgroundColor: C.studyMuted,
+  },
+  blankBtnPressed: { opacity: 0.7 },
+  blankBtnText: { fontFamily: F.bold, fontSize: 14, color: C.study },
   empty: { alignItems: 'center', paddingTop: 56, paddingHorizontal: 32, gap: 8 },
   emptyText: { fontFamily: F.semiBold, fontSize: 15, color: C.subtext },
   emptyHint: {
