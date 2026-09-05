@@ -13,7 +13,7 @@ import { router, useIsFocused } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useQuery } from '@tanstack/react-query';
 
-import { getLiveGames, type LiveGame } from '@/api/live';
+import { getLiveGamesWithOnline, type LiveGame } from '@/api/live';
 import { usePremium } from '@/hooks/usePremium';
 import { PremiumGate } from '@/components/PremiumGate';
 import { C, F } from '@/theme';
@@ -37,7 +37,10 @@ export default function Live() {
 
   const { data, isPending, isError, refetch, isRefetching } = useQuery({
     queryKey: ['live-games'],
-    queryFn: getLiveGames,
+    // The premium listing: online matches as well as local broadcasts. The tab
+    // is only reachable with the tier, so there is no free variant to fall back
+    // to — the gate below is what free accounts see instead.
+    queryFn: getLiveGamesWithOnline,
     // Only while the tier is granted AND the tab is actually being looked at —
     // a poll running behind four other screens is pure background traffic.
     enabled: isPremium && focused,
@@ -107,7 +110,7 @@ export default function Live() {
               <Text style={s.emptyHint}>
                 {isError
                   ? 'Pull down to try again.'
-                  : 'Games appear here while they are being played and their players have opened them up to watchers.'}
+                  : 'Games appear here while they are being played, if a player has switched on "Let others watch and save my games".'}
               </Text>
             </View>
           )
