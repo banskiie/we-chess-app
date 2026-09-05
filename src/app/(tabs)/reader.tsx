@@ -19,6 +19,9 @@ import {
   type PgnLoadResult,
 } from '@/chess/pgn';
 import { type StoredEval } from '@/study/analysisCache';
+import { getAnalysis, importPgn } from '@/api/analysis';
+import { isPremiumRequired } from '@/api/client';
+import type { AnalysisRow } from '@/types/api';
 import {
   addBlankGame,
   addPgnFile,
@@ -68,6 +71,27 @@ const ADD_GREEN_PRESSED = '#7AC594';
 // would remount (and visibly flash) the board each time this screen re-renders —
 // which it does repeatedly at startup as engine results arrive.
 const NO_MOVES: string[] = [];
+
+// Cloud analysis is a queue on the server, so the client waits rather than
+// streams. Bounded: a run that never finishes has to give the button back
+// instead of spinning for the rest of the session. ~2 minutes at these values.
+const CLOUD_POLL_MS = 2000;
+const CLOUD_POLL_ATTEMPTS = 60;
+
+// Every position of a line: index 0 is the start, i is after move i.
+function fensOf(initialFen: string | undefined, moves: readonly string[]): string[] {
+  const c = new Chess(initialFen ?? STARTING_FEN);
+  const fens = [c.fen()];
+  for (const uci of moves) {
+    try {
+      c.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci.slice(4) || undefined });
+      fens.push(c.fen());
+    } catch {
+      break;
+    }
+  }
+  return fens;
+}
 
 // A readable label for a single pasted game, since there's no filename to use.
 function pgnDisplayName(headers: PgnHeaders, fallback: string): string {
@@ -275,19 +299,10 @@ export default function Reader() {
   // per-move analysis evaluates each of these to fill the eval bar. With no game
   // loaded, this is just the starting position, so the empty-state board still
   // shows the start eval (matching move 0 of a loaded game) instead of a flat bar.
-  const positions = useMemo(() => {
-    const c = new Chess(current?.initialFen ?? STARTING_FEN);
-    const fens = [c.fen()];
-    for (const uci of line) {
-      try {
-        c.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci.slice(4) || undefined });
-        fens.push(c.fen());
-      } catch {
-        break;
-      }
-    }
-    return fens;
-  }, [current?.initialFen, line]);
+  const positions = useMemo(
+    () => fensOf(current?.initialFen, line),
+    [current?.initialFen, line],
+  );
 
   // Moves play straight onto the open board — nothing is copied, and nothing is
   // asked. The imported PGN is never rewritten (the tree is a column of its
@@ -803,6 +818,107 @@ export default function Reader() {
     [changeMoveDepth, showDepth],
   );
 
+  // ── cloud analysis ───────────────────────────────────────────────────────
+
+  // Non-null while a cloud run is in flight; the string is what the button says.
+  const [cloudStatus, setCloudStatus] = useState<string | null>(null);
+
+  // Hand the game to the server's Stockfish instead of the phone's.
+  //
+  // The results are written into the SAME position cache the on-device engine
+  // fills, so nothing downstream has to know where an eval came from — the move
+  // list, the eval bar and the glyphs read it exactly as they always did. The
+  // local sweep is then kicked off at the same depth: almost every position is
+  // a cache hit, so it costs a moment, fills the one position the server's rows
+  // don't cover (the start), and marks the game analysed through the usual path
+  // rather than a second way of claiming the same thing.
+  const handleCloudAnalyze = useCallback(async () => {
+    if (!settings.isPremium) {
+      Alert.alert(
+        'Cloud analysis is premium',
+        'The server analyses the whole game at a depth your phone would take a long while to reach. Your device can still analyse it here at any time.',
+      );
+      return;
+    }
+    if (cloudStatus) return;
+
+    setCloudStatus('Uploading…');
+    try {
+      const h = selectedGame?.headers ?? {};
+      const { nextMainline, pgn } = buildPgn({
+        Event: eventName,
+        Date: h.date,
+        White: h.white,
+        Black: h.black,
+        Result: h.result,
+      });
+      if (nextMainline.length === 0) {
+        setCloudStatus(null);
+        Alert.alert('Nothing to analyse', 'Play or load some moves first.');
+        return;
+      }
+
+      const { gameId, depth } = await importPgn(pgn);
+
+      // The worker is a queue, so this waits rather than streams. Bounded: a
+      // run that never finishes must give the button back rather than leave it
+      // spinning for the rest of the session.
+      let rows: AnalysisRow[] = [];
+      for (let i = 0; i < CLOUD_POLL_ATTEMPTS; i++) {
+        await new Promise((r) => setTimeout(r, CLOUD_POLL_MS));
+        rows = await getAnalysis(gameId);
+        if (rows.length >= nextMainline.length) break;
+        setCloudStatus(`Analysing ${rows.length}/${nextMainline.length}`);
+      }
+      if (rows.length === 0) {
+        setCloudStatus(null);
+        Alert.alert(
+          'Still working',
+          'The server has not finished this game yet. Its results are kept, so try again in a moment.',
+        );
+        return;
+      }
+
+      setCloudStatus('Saving…');
+      // Row `idx` holds the eval AFTER move idx and the best move BEFORE it, so
+      // position i takes its score from row i-1 and its best line from row i.
+      // Position 0 is left alone: its score is the one thing the rows don't
+      // carry, and inventing it would put a wrong number in a cache every other
+      // game reads.
+      const fens = fensOf(current?.initialFen, nextMainline);
+      for (let i = 1; i < fens.length && i <= rows.length; i++) {
+        const cp = rows[i - 1].evaluationCp;
+        if (cp == null) continue;
+        const best = rows[i]?.bestMove;
+        await putEval(fens[i], {
+          cp,
+          mate: null,
+          depth,
+          lines: best ? [{ pv: [best], cp, mate: null }] : [],
+        });
+      }
+
+      changeMoveDepth(depth);
+      analyze(depth);
+      setCloudStatus(null);
+    } catch (err) {
+      setCloudStatus(null);
+      Alert.alert(
+        isPremiumRequired(err) ? 'Cloud analysis is premium' : 'Could not analyse in the cloud',
+        err instanceof Error ? err.message : 'Please try again.',
+      );
+    }
+  }, [
+    settings.isPremium,
+    cloudStatus,
+    selectedGame,
+    eventName,
+    buildPgn,
+    current?.initialFen,
+    changeMoveDepth,
+    analyze,
+  ]);
+
   const gameRows = useMemo<GameRow[]>(
     () =>
       games.map((g) => ({
@@ -885,6 +1001,9 @@ export default function Reader() {
             analysisProgress={analysisProgress}
             onChangeAnalysisDepth={handleChangeDepth}
             onAnalyze={handleAnalyze}
+            onCloudAnalyze={handleCloudAnalyze}
+            cloudStatus={cloudStatus}
+            cloudLocked={!settings.isPremium}
           />
         </View>
 

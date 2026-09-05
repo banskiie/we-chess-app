@@ -619,6 +619,11 @@ export type StudyBoardProps = {
   // Called when a MULTI-game PGN database is loaded — the host lists the games
   // under the "Games" tab and picks which one to show (see reader.tsx).
   onGamesLoad?: (games: { pgn: string; headers: PgnHeaders }[], fileName?: string) => void;
+  // Hand the game to the server's engine instead of this phone's. Shown locked
+  // rather than hidden when the tier is missing — the host explains it.
+  onCloudAnalyze?: () => void;
+  cloudStatus?: string | null;
+  cloudLocked?: boolean;
   // The deepest search this account may ask for. Below MAX_DEPTH on the free
   // tier, where the popover's "+" turns into a lock rather than just greying
   // out — the difference between "that's the limit" and "that's the tier".
@@ -735,6 +740,9 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
     onPgnLoad,
     onGamesLoad,
     maxAnalysisDepth = MAX_DEPTH,
+    onCloudAnalyze,
+    cloudStatus,
+    cloudLocked,
     onRequestSave,
     onShare,
     onNewBlankBoard,
@@ -2263,6 +2271,33 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
                 </Text>
               </Pressable>
             )}
+
+            {/* The other engine. Offered even when locked, because "your phone
+                can do this, or the server can do it deeper" is the whole pitch
+                and it cannot be made by an option nobody sees. */}
+            {onCloudAnalyze ? (
+              <Pressable
+                style={({ pressed }) => [styles.cloudBtn, pressed && styles.cloudBtnPressed]}
+                disabled={!!cloudStatus || !!analysisProgress}
+                onPress={() => {
+                  if (!cloudLocked) setDepthOpen(false);
+                  onCloudAnalyze();
+                }}
+              >
+                {cloudStatus ? (
+                  <ActivityIndicator size="small" color={C.subtext} />
+                ) : (
+                  <Ionicons
+                    name={cloudLocked ? 'lock-closed' : 'cloud-upload-outline'}
+                    size={14}
+                    color={C.subtext}
+                  />
+                )}
+                <Text style={styles.cloudBtnText} numberOfLines={1}>
+                  {cloudStatus ?? 'Analyse in the cloud'}
+                </Text>
+              </Pressable>
+            ) : null}
           </View>
         </>
       ) : null}
@@ -3027,6 +3062,19 @@ const styles = StyleSheet.create({
     marginTop: -8,
     marginBottom: 8,
   },
+  cloudBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    marginTop: 8,
+    paddingVertical: 9,
+    borderRadius: 9,
+    borderWidth: 1,
+    borderColor: C.border,
+  },
+  cloudBtnPressed: { backgroundColor: C.card },
+  cloudBtnText: { fontFamily: F.semiBold, fontSize: 13, color: C.subtext },
   editorBlankBtn: {
     flexDirection: 'row',
     alignItems: 'center',
