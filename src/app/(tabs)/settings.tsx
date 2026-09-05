@@ -53,10 +53,11 @@ export default function Settings() {
       <View style={styles.section}>
         <View style={styles.switchRow}>
           <View style={styles.switchText}>
-            <Text style={styles.rowTitle}>Let my games be watched live</Text>
+            <Text style={styles.rowTitle}>Let others watch and save my games</Text>
             <Text style={styles.rowSubtitle}>
               Your pass-and-play games appear on the spectator website while you play, and
-              you can share a link to them. Online matches aren’t watchable for now.
+              you can share a link to them. Your finished online matches can also be
+              downloaded as PGN by other players. Turn this off and neither happens.
             </Text>
           </View>
           {profile ? (

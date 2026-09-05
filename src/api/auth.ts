@@ -27,9 +27,11 @@ export type Profile = {
   username: string
   email: string
   rating: number
-  // Consent: allow games this user plays to be watched live on the website. A
-  // game goes live if EITHER player has this on, so it can be turned on without
-  // the opponent — which is what hideBroadcastName below is for.
+  // Consent, covering two things that travel together: games this user plays
+  // may be watched live on the website, and their FINISHED online games may be
+  // downloaded as PGN by other players. A game is covered if EITHER player has
+  // this on, so it can be turned on without the opponent — which is what
+  // hideBroadcastName below is for.
   allowLiveSpectate: boolean
   // Privacy: withhold this user's name from live views. Under the either-player
   // rule they may still be watched, but they appear as "Anonymous".
