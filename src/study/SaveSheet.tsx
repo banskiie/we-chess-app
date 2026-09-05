@@ -1,11 +1,8 @@
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
   Modal,
-  Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -32,7 +29,7 @@ const RESULTS: { value: string; label: string }[] = [
   { value: '1-0', label: '1–0' },
   { value: '0-1', label: '0–1' },
   { value: '1/2-1/2', label: '½–½' },
-  { value: '*', label: 'Ongoing' },
+  { value: '*', label: '·' },
 ];
 
 /** Today as PGN writes dates: YYYY.MM.DD. */
@@ -69,6 +66,13 @@ type Stage = 'choose' | 'game' | 'study';
  * named piece of work. Either way it gets an identity of its own — without one
  * every row in the library reads the same, which is exactly what makes a shared
  * PGN useless to whoever receives it.
+ *
+ * Structurally this mirrors the notes sheet in StudyBoard, which is the pattern
+ * in this app that is known to take typing inside a Modal. It deliberately has
+ * NO ScrollView and no KeyboardAvoidingView: on Android those swallow the
+ * keyboard resize, so the sheet stops lifting and the field — and the Save
+ * button under it — end up beneath the keyboard, unreachable. Every stage is
+ * therefore kept short enough to need neither.
  */
 export function SaveSheet({
   visible,
@@ -112,14 +116,27 @@ export function SaveSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
 
-  const submitGame = () => {
-    if (!white.trim() && !black.trim()) {
-      setError('Give at least one player a name, so you can tell this game from the others.');
+  // What a stage still needs before it can be saved. Drives the DISABLED state
+  // of the button rather than only an error after the fact: a button that is
+  // visibly not ready says "type a name" far better than one that silently
+  // does nothing when you press it.
+  const missing =
+    stage === 'study'
+      ? !name.trim()
+      : stage === 'game'
+        ? !white.trim() && !black.trim()
+        : false;
+
+  const submit = () => {
+    if (stage === 'study') {
+      if (!name.trim()) return;
+      setError(null);
+      onSave({ kind: 'study', name: name.trim() });
       return;
     }
     const d = normalizeDate(date);
     if (!d) {
-      setError('That date needs to look like 2026.09.05.');
+      setError('That date needs to look like 2026.09.06.');
       return;
     }
     setError(null);
@@ -132,142 +149,168 @@ export function SaveSheet({
     });
   };
 
-  const submitStudy = () => {
-    if (!name.trim()) {
-      setError('A study needs a name — it is how you find it again, and what your coach sees.');
-      return;
-    }
-    setError(null);
-    onSave({ kind: 'study', name: name.trim() });
-  };
-
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <KeyboardAvoidingView
-        style={s.root}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
+      {/* Backdrop is a SIBLING of the sheet, not its parent, so a tap on a
+          field inside can't fall through and dismiss it mid-edit. */}
+      <View style={s.root}>
         <Pressable style={s.backdrop} onPress={busy ? undefined : onClose} />
         <View style={s.sheet}>
           <View style={s.handle} />
 
           <View style={s.header}>
-            {stage !== 'choose' ? (
+            {stage === 'choose' ? (
+              <View style={s.headerBtn} />
+            ) : (
               <Pressable
-                hitSlop={10}
+                style={s.headerBtn}
+                hitSlop={8}
+                disabled={busy}
                 onPress={() => {
                   setStage('choose');
                   setError(null);
                 }}
-                disabled={busy}
               >
                 <Ionicons name="chevron-back" size={20} color={C.text} />
               </Pressable>
-            ) : (
-              <View style={s.headerSpacer} />
             )}
             <Text style={s.title}>
               {stage === 'game' ? 'Save as game' : stage === 'study' ? 'Save as study' : 'Save'}
             </Text>
-            <Pressable hitSlop={10} onPress={onClose} disabled={busy}>
+            <Pressable style={s.headerBtn} hitSlop={8} onPress={onClose} disabled={busy}>
               <Ionicons name="close" size={20} color={C.subtext} />
             </Pressable>
           </View>
 
-          <ScrollView keyboardShouldPersistTaps="handled" style={s.body}>
-            {stage === 'choose' ? (
-              <>
-                <Choice
-                  icon="trophy-outline"
-                  tint={C.accent}
-                  label="Save as game"
-                  hint="Both players, the date and the result — a record of a game that was played."
-                  onPress={() => setStage('game')}
-                />
-                <Choice
-                  icon="flask-outline"
-                  tint={C.study}
-                  label="Save as study"
-                  hint="Give it a name. Lines you are working through, kept together under one title."
-                  onPress={() => setStage('study')}
-                />
-                {canShare && onShare ? (
-                  <Choice
-                    icon="share-social-outline"
-                    tint={C.subtext}
-                    label="Share PGN"
-                    hint="Send it as it stands — variations included — without saving it here."
-                    onPress={onShare}
-                  />
-                ) : null}
-              </>
-            ) : stage === 'game' ? (
-              <>
-                <Field
-                  label="White"
-                  value={white}
-                  onChangeText={setWhite}
-                  placeholder="White player"
-                />
-                <Field
-                  label="Black"
-                  value={black}
-                  onChangeText={setBlack}
-                  placeholder="Black player"
-                />
-                <Field
-                  label="Date"
-                  value={date}
-                  onChangeText={setDate}
-                  placeholder="2026.09.05"
-                  keyboardType="numbers-and-punctuation"
-                />
-                <Text style={s.fieldLabel}>Result</Text>
-                <View style={s.resultRow}>
-                  {RESULTS.map((r) => (
-                    <Pressable
-                      key={r.value}
-                      style={[s.resultBtn, result === r.value && s.resultBtnOn]}
-                      onPress={() => setResult(r.value)}
-                    >
-                      <Text style={[s.resultText, result === r.value && s.resultTextOn]}>
-                        {r.label}
-                      </Text>
-                    </Pressable>
-                  ))}
-                </View>
-              </>
-            ) : (
-              <Field
-                label="Study name"
-                value={name}
-                onChangeText={setName}
-                placeholder="Sicilian — my repertoire"
-                autoFocus
+          {stage === 'choose' ? (
+            <View style={s.choices}>
+              <Choice
+                icon="trophy-outline"
+                tint={C.accent}
+                label="Save as game"
+                hint="Players, date and result — a record of a game that was played."
+                onPress={() => setStage('game')}
               />
-            )}
-
-            {error ? <Text style={s.error}>{error}</Text> : null}
-          </ScrollView>
-
-          {stage !== 'choose' ? (
-            <Pressable
-              style={({ pressed }) => [s.saveBtn, (pressed || busy) && s.saveBtnPressed]}
-              onPress={stage === 'game' ? submitGame : submitStudy}
-              disabled={busy}
-            >
-              {busy ? (
-                <ActivityIndicator size="small" color="#1C1C1E" />
+              <Choice
+                icon="flask-outline"
+                tint={C.study}
+                label="Save as study"
+                hint="Give it a name. Lines you are working through, under one title."
+                onPress={() => setStage('study')}
+              />
+              {canShare && onShare ? (
+                <Choice
+                  icon="share-social-outline"
+                  tint={C.subtext}
+                  label="Share PGN"
+                  hint="Send it as it stands, variations included, without saving."
+                  onPress={onShare}
+                />
+              ) : null}
+            </View>
+          ) : (
+            <View style={s.form}>
+              {/* autoFocus only on the single-field stage. Opening the keyboard
+                  on the taller game form would push its own Save button against
+                  the keyboard edge before the viewer has typed anything. */}
+              {stage === 'study' ? (
+                <Field
+                  label="Study name"
+                  value={name}
+                  onChangeText={(t) => {
+                    setName(t);
+                    if (error) setError(null);
+                  }}
+                  placeholder="Sicilian — my repertoire"
+                  autoFocus
+                  returnKeyType="done"
+                  onSubmitEditing={submit}
+                />
               ) : (
                 <>
-                  <Ionicons name="checkmark" size={17} color="#1C1C1E" />
-                  <Text style={s.saveBtnText}>Save</Text>
+                  {/* Side by side: two short fields stacked would push the
+                      Result row under the keyboard on a small screen. */}
+                  <View style={s.pair}>
+                    <View style={s.pairHalf}>
+                      <Field
+                        label="White"
+                        value={white}
+                        onChangeText={setWhite}
+                        placeholder="White"
+                      />
+                    </View>
+                    <View style={s.pairHalf}>
+                      <Field
+                        label="Black"
+                        value={black}
+                        onChangeText={setBlack}
+                        placeholder="Black"
+                      />
+                    </View>
+                  </View>
+                  <Field
+                    label="Date"
+                    value={date}
+                    onChangeText={(t) => {
+                      setDate(t);
+                      if (error) setError(null);
+                    }}
+                    placeholder={todayPgnDate()}
+                  />
+                  <Text style={s.fieldLabel}>Result</Text>
+                  <View style={s.resultRow}>
+                    {RESULTS.map((r) => (
+                      <Pressable
+                        key={r.value}
+                        style={[s.resultBtn, result === r.value && s.resultBtnOn]}
+                        onPress={() => setResult(r.value)}
+                        accessibilityLabel={r.value === '*' ? 'Unfinished' : r.value}
+                      >
+                        <Text style={[s.resultText, result === r.value && s.resultTextOn]}>
+                          {r.label}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
                 </>
               )}
-            </Pressable>
-          ) : null}
+
+              {/* One line, always in the same place, so it can't push the
+                  buttons around as it appears and disappears. */}
+              <Text style={[s.hint, error ? s.hintError : null]} numberOfLines={2}>
+                {error ??
+                  (stage === 'study'
+                    ? 'The name is what you and your coach see in the list.'
+                    : 'Name at least one player, so you can tell this game from the others.')}
+              </Text>
+
+              <View style={s.actions}>
+                <Pressable style={s.cancelBtn} onPress={onClose} disabled={busy}>
+                  <Text style={s.cancelText}>Cancel</Text>
+                </Pressable>
+                <Pressable
+                  style={({ pressed }) => [
+                    s.saveBtn,
+                    (missing || busy) && s.saveBtnOff,
+                    pressed && s.saveBtnPressed,
+                  ]}
+                  onPress={submit}
+                  disabled={missing || busy}
+                >
+                  {busy ? (
+                    <ActivityIndicator size="small" color="#1C1C1E" />
+                  ) : (
+                    <>
+                      <Ionicons name="checkmark" size={17} color="#1C1C1E" />
+                      <Text style={s.saveText}>Save</Text>
+                    </>
+                  )}
+                </Pressable>
+              </View>
+            </View>
+          )}
         </View>
-      </KeyboardAvoidingView>
+      </View>
     </Modal>
   );
 }
@@ -334,7 +377,6 @@ const s = StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 8,
     paddingBottom: 24,
-    maxHeight: '85%',
   },
   handle: {
     alignSelf: 'center',
@@ -345,10 +387,10 @@ const s = StyleSheet.create({
     marginBottom: 10,
   },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  headerSpacer: { width: 20 },
+  headerBtn: { width: 28, alignItems: 'flex-start' },
   title: { fontFamily: F.bold, fontSize: 16, color: C.text },
-  body: { marginTop: 12 },
 
+  choices: { marginTop: 12 },
   choice: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -372,12 +414,17 @@ const s = StyleSheet.create({
   choiceLabel: { fontFamily: F.bold, fontSize: 15, color: C.text },
   choiceHint: { fontFamily: F.regular, fontSize: 12, color: C.subtext, marginTop: 2 },
 
-  field: { marginBottom: 12 },
+  form: { marginTop: 14 },
+  pair: { flexDirection: 'row', gap: 10 },
+  pairHalf: { flex: 1 },
+  field: { marginBottom: 10 },
   fieldLabel: {
     fontFamily: F.semiBold,
-    fontSize: 12,
+    fontSize: 11.5,
     color: C.subtext,
-    marginBottom: 6,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+    marginBottom: 5,
   },
   input: {
     backgroundColor: C.inputBg,
@@ -391,7 +438,7 @@ const s = StyleSheet.create({
     fontSize: 15,
   },
 
-  resultRow: { flexDirection: 'row', gap: 6, marginBottom: 4 },
+  resultRow: { flexDirection: 'row', gap: 6 },
   resultBtn: {
     flex: 1,
     alignItems: 'center',
@@ -405,18 +452,38 @@ const s = StyleSheet.create({
   resultText: { fontFamily: F.semiBold, fontSize: 13, color: C.subtext },
   resultTextOn: { color: '#1C1C1E' },
 
-  error: { fontFamily: F.semiBold, fontSize: 12.5, color: C.danger, marginTop: 4 },
+  hint: {
+    fontFamily: F.regular,
+    fontSize: 12,
+    color: C.placeholder,
+    marginTop: 10,
+    minHeight: 32,
+    lineHeight: 16,
+  },
+  hintError: { fontFamily: F.semiBold, color: C.danger },
 
+  actions: { flexDirection: 'row', gap: 10 },
+  cancelBtn: {
+    paddingVertical: 13,
+    paddingHorizontal: 20,
+    borderRadius: 11,
+    borderWidth: 1,
+    borderColor: C.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cancelText: { fontFamily: F.semiBold, fontSize: 15, color: C.subtext },
   saveBtn: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    marginTop: 14,
     paddingVertical: 13,
     borderRadius: 11,
     backgroundColor: C.accent,
   },
   saveBtnPressed: { opacity: 0.75 },
-  saveBtnText: { fontFamily: F.bold, fontSize: 15, color: '#1C1C1E' },
+  saveBtnOff: { opacity: 0.4 },
+  saveText: { fontFamily: F.bold, fontSize: 15, color: '#1C1C1E' },
 });
