@@ -8,7 +8,7 @@ import { C, F } from '@/theme';
 
 type IoniconsName = React.ComponentProps<typeof Ionicons>['name'];
 
-// Icons only, no labels. Five destinations are distinct enough as glyphs, and
+// Icons only, no labels. The destinations are distinct enough as glyphs, and
 // the text was the reason the bar needed two rows of height — dropping it hands
 // that space back to the board above.
 const TAB_PADDING_TOP = 6;
@@ -82,6 +82,25 @@ export default function TabsLayout() {
           tabBarIcon: ({ color }) => (
             <TabIcon>
               <MaterialCommunityIcons name="chess-knight" size={TAB_ICON} color={color} />
+            </TabIcon>
+          ),
+        }}
+      />
+      {/* Present for every account, premium or not. The screen behind it shows
+          the upsell when the tier is missing — hiding the tab instead would
+          change the shape of the app on sign-in, and nothing gets bought that
+          nobody can see. */}
+      <Tabs.Screen
+        name="live"
+        options={{
+          title: 'Live',
+          tabBarIcon: ({ focused, color }) => (
+            <TabIcon>
+              <Ionicons
+                name={focused ? 'radio' : 'radio-outline'}
+                size={TAB_ICON}
+                color={color}
+              />
             </TabIcon>
           ),
         }}
