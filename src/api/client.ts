@@ -24,6 +24,21 @@ api.interceptors.request.use(async (config) => {
   return config
 })
 
+/**
+ * What a rejected request throws.
+ *
+ * `code` is the server's machine-readable reason (e.g. "premium_required").
+ * The interceptor below used to flatten every failure to `new Error(detail)`,
+ * which threw that code away — leaving callers to match on the message text,
+ * which breaks the first time the copy is reworded. Both are carried now.
+ */
+export type ApiError = Error & { code?: string; status?: number }
+
+/** The server refused this because the account is not on the paid tier. */
+export function isPremiumRequired(err: unknown): boolean {
+  return (err as ApiError)?.code === "premium_required"
+}
+
 // Normalize the backend's { detail } error shape into a plain Error message.
 // A 401 on any authenticated call means our token is expired/revoked — trigger
 // the registered logout handler (but NOT for the login/register calls, where a
@@ -35,6 +50,10 @@ api.interceptors.response.use(
     const url: string = err.config?.url ?? ""
     const isAuthAttempt = url.includes("/auth/login") || url.includes("/auth/register")
     if (status === 401 && !isAuthAttempt) onUnauthorized?.()
-    return Promise.reject(new Error(err.response?.data?.detail ?? err.message))
+    const data = err.response?.data
+    const error: ApiError = new Error(data?.detail ?? err.message)
+    if (data?.code) error.code = data.code
+    error.status = status
+    return Promise.reject(error)
   },
 )

@@ -34,6 +34,10 @@ export type Profile = {
   // Privacy: withhold this user's name from live views. Under the either-player
   // rule they may still be watched, but they appear as "Anonymous".
   hideBroadcastName: boolean
+  // Paid tier. Read fresh from the server on every profile fetch rather than
+  // carried in the JWT, so granting or revoking it takes effect without a
+  // re-login — see requirePremium on the server.
+  isPremium: boolean
 }
 
 export const getProfile = () =>
