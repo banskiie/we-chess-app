@@ -3,11 +3,15 @@ import { ActivityIndicator, Alert, Pressable, StyleSheet, Switch, Text, View } f
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import CopyrightFooter from '@/components/CopyrightFooter';
+import { PREMIUM, PREMIUM_FEATURES } from '@/components/PremiumGate';
+import { usePremium } from '@/hooks/usePremium';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { C, F } from '@/theme';
 
 import { getProfile, logout, updateProfile, type Profile } from '@/api/auth';
 
 export default function Settings() {
+  const { isPremium } = usePremium();
   const queryClient = useQueryClient();
   const { data: profile } = useQuery({ queryKey: ['profile'], queryFn: getProfile });
 
@@ -47,6 +51,30 @@ export default function Settings() {
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <Text style={styles.title}>Settings</Text>
+
+      {/* Plan. Stated plainly rather than left to be inferred from which
+          controls happen to be locked — someone paying should be able to see
+          that they are. */}
+      <Text style={styles.sectionLabel}>Plan</Text>
+      <View style={styles.section}>
+        <View style={styles.planRow}>
+          <Ionicons
+            name={isPremium ? 'star' : 'star-outline'}
+            size={20}
+            color={isPremium ? PREMIUM : C.subtext}
+          />
+          <View style={styles.switchText}>
+            <Text style={[styles.rowTitle, isPremium && { color: PREMIUM }]}>
+              {isPremium ? 'We Chess Premium' : 'Free'}
+            </Text>
+            <Text style={styles.rowSubtitle}>
+              {isPremium
+                ? `Live games, downloads, deeper analysis and every board theme.`
+                : `${PREMIUM_FEATURES.length} extras are part of Premium, including watching live games and analysing in the cloud. There is nothing to buy yet.`}
+            </Text>
+          </View>
+        </View>
+      </View>
 
       {/* Privacy */}
       <Text style={styles.sectionLabel}>Privacy</Text>
@@ -131,6 +159,14 @@ const styles = StyleSheet.create({
   },
   row: {
     paddingVertical: 16,
+    paddingHorizontal: 16,
+    backgroundColor: C.card,
+  },
+  planRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    paddingVertical: 14,
     paddingHorizontal: 16,
     backgroundColor: C.card,
   },
