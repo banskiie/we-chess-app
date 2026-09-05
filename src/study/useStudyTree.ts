@@ -5,7 +5,7 @@ import {
   canAddVariation,
   childrenOf,
   deleteVariation,
-  MAX_VARIATIONS_PER_NODE,
+  FREE_VARIATIONS_PER_NODE,
   parseTree,
   pathKey,
   promoteVariation,
@@ -84,10 +84,13 @@ export function useStudyTree({
   gameId,
   mainline,
   initialFen,
+  maxVariations = FREE_VARIATIONS_PER_NODE,
 }: {
   gameId: string | null;
   mainline: string[];
   initialFen?: string;
+  /** Alternatives one position may hold — the account's tier decides it. */
+  maxVariations?: number;
 }): StudyTreeApi {
   const [tree, setTree] = useState<StudyTree>({});
   // pathKey -> note. Keyed the same way as the tree, but stored separately: a
@@ -198,20 +201,20 @@ export function useStudyTree({
         return { ply: atPly + 1, atLimit: false };
       }
 
-      if (!canAddVariation(tree, at)) {
+      if (!canAddVariation(tree, at, maxVariations)) {
         // Refused: the board has already moved the piece, so the caller has to
         // put it back rather than silently leaving it on a move we didn't keep.
         return { ply: atPly, atLimit: true };
       }
 
       setTree((prev) => {
-        const next = addMove(prev, mainline, at, uci);
+        const next = addMove(prev, mainline, at, uci, maxVariations);
         setLine(extend(next, [...at, uci]));
         return next;
       });
       return { ply: atPly + 1, atLimit: false };
     },
-    [line, tree, mainline, extend],
+    [line, tree, mainline, extend, maxVariations],
   );
 
   const childrenAt = useCallback(

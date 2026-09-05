@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getSetting, setSetting } from '@/study/db';
+import { usePremium } from '@/hooks/usePremium';
 
 // Analysis depth defaults, both user-configurable (see StudySettingsSheet).
 //   • move depth — the per-move sweep of the OPEN game, drives the eval bar.
@@ -23,6 +24,16 @@ export const DEPTH_STEP = 2;
 // already in hand rather than costing a search on arrival. Changing "best
 // lines" then only shows or hides what is already stored.
 export const MAX_BEST_LINES = 3;
+
+// What the free tier gets. The engine is the phone's own, so this costs nothing
+// to serve either way — which is exactly why it is a good thing to sell: a
+// deeper search and a wider view of the position, with no bill behind it.
+//
+// 14 is one step above the 12 default, so free analysis is still useful rather
+// than crippled; 22 is where a whole-game sweep stops being practical on a
+// phone at all, premium or not.
+export const FREE_MAX_DEPTH = 14;
+export const FREE_MAX_LINES = 1;
 
 // Persisted settings keys.
 const SETTING_BEST_LINES = 'study.bestLines';
@@ -48,6 +59,11 @@ export type StudySettings = {
   changeMoveDepth: (n: number) => void;
   scanDepth: number;
   changeScanDepth: (n: number) => void;
+  // Tier ceilings, so the UI can show what is locked instead of pretending the
+  // range simply ends there.
+  isPremium: boolean;
+  maxDepth: number;
+  maxLines: number;
 };
 
 /**
@@ -58,12 +74,19 @@ export type StudySettings = {
  * "quiet the board for a moment" toggle, not a preference.
  */
 export function useStudySettings(): StudySettings {
+  // Read here rather than passed in by every screen: this is the one place the
+  // depth and line count are decided, so it is the one place the ceiling on
+  // them belongs.
+  const { isPremium, ready: premiumReady } = usePremium();
   const [ready, setReady] = useState(false);
   const [panelsOpen, setPanelsOpenState] = useState(false);
   const [showArrows, setShowArrows] = useState(true);
   const [bestLines, setBestLines] = useState(1);
   const [moveDepth, setMoveDepth] = useState(DEFAULT_MOVE_DEPTH);
   const [scanDepth, setScanDepth] = useState(DEFAULT_SCAN_DEPTH);
+
+  const maxDepth = isPremium ? MAX_DEPTH : FREE_MAX_DEPTH;
+  const maxLines = isPremium ? MAX_BEST_LINES : FREE_MAX_LINES;
 
   // Restore saved settings. Degrades silently on a client without expo-sqlite —
   // getSetting returns null and the defaults stand.
@@ -97,23 +120,38 @@ export function useStudySettings(): StudySettings {
   // Changing depth doesn't clear anything: the cache stores the depth each row
   // was searched at, so a deeper request simply misses and re-analyses, while a
   // shallower one keeps serving the deeper work it already has.
-  const changeMoveDepth = useCallback((n: number) => {
-    setMoveDepth(n);
-    void setSetting(SETTING_MOVE_DEPTH, String(n));
-  }, []);
+  const changeMoveDepth = useCallback(
+    (n: number) => {
+      // Clamped at the SETTER as well as in the UI: the playback bar's depth
+      // stepper is a second way into this same value, and gating only the
+      // settings sheet would leave that one open.
+      const v = Math.min(n, maxDepth);
+      setMoveDepth(v);
+      void setSetting(SETTING_MOVE_DEPTH, String(v));
+    },
+    [maxDepth],
+  );
 
-  const changeScanDepth = useCallback((n: number) => {
-    setScanDepth(n);
-    void setSetting(SETTING_SCAN_DEPTH, String(n));
-  }, []);
+  const changeScanDepth = useCallback(
+    (n: number) => {
+      const v = Math.min(n, maxDepth);
+      setScanDepth(v);
+      void setSetting(SETTING_SCAN_DEPTH, String(v));
+    },
+    [maxDepth],
+  );
 
   // Purely presentational: the search always fetches and stores MAX_BEST_LINES,
   // so changing this shows or hides lines already in hand rather than
   // invalidating anything or triggering a re-search.
-  const changeBestLines = useCallback((n: number) => {
-    setBestLines(n);
-    void setSetting(SETTING_BEST_LINES, String(n));
-  }, []);
+  const changeBestLines = useCallback(
+    (n: number) => {
+      const v = Math.min(n, maxLines);
+      setBestLines(v);
+      void setSetting(SETTING_BEST_LINES, String(v));
+    },
+    [maxLines],
+  );
 
   const setPanelsOpen = useCallback((open: boolean) => {
     setPanelsOpenState(open);
@@ -121,16 +159,25 @@ export function useStudySettings(): StudySettings {
   }, []);
 
   return {
-    ready,
+    // Not ready until the TIER is known too. The stored depth may be above the
+    // free ceiling from a lapsed subscription, and clamping it before the tier
+    // arrives would quietly analyse a paying account's game at the free depth.
+    ready: ready && premiumReady,
     panelsOpen,
     setPanelsOpen,
     showArrows,
     setShowArrows,
-    bestLines,
+    // Clamped on the way OUT, not on the way in from storage: a subscription
+    // that lapses shouldn't erase the preference, so the stored 22 survives and
+    // comes back the moment the tier does.
+    bestLines: Math.min(bestLines, maxLines),
     changeBestLines,
-    moveDepth,
+    moveDepth: Math.min(moveDepth, maxDepth),
     changeMoveDepth,
-    scanDepth,
+    scanDepth: Math.min(scanDepth, maxDepth),
     changeScanDepth,
+    isPremium,
+    maxDepth,
+    maxLines,
   };
 }

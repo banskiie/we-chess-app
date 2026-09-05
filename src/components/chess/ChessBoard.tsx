@@ -2,16 +2,13 @@ import { forwardRef, memo } from 'react';
 import type { Square } from 'chess.js';
 import Chessboard, { ChessboardRef, MoveResult } from 'react-native-chessboard';
 import { SourceSansPro_600SemiBold } from '@expo-google-fonts/source-sans-pro';
+import { DEFAULT_THEME, useBoardTheme } from '@/stores/boardThemeStore';
 
-// Lichess "brown" board theme. Merged over the library defaults (partial colors
-// are supported), so only the squares + last-move tint need to be specified.
-// Exported so overlays drawn against the board (e.g. the eval bar's centre tick)
-// can key off the same values instead of duplicating the hex.
-export const LICHESS_BROWN = {
-  white: '#f0d9b5', // light squares
-  black: '#b58863', // dark squares
-  lastMoveHighlight: 'rgba(155, 199, 0, 0.41)',
-};
+// The default (free) board: Lichess "brown". Merged over the library defaults
+// (partial colors are supported), so only the squares + last-move tint need to
+// be specified. Still exported because overlays drawn against the board — the
+// eval bar's centre tick — key off these values rather than duplicating the hex.
+export const LICHESS_BROWN = DEFAULT_THEME.colors;
 
 // Explicit font for the Skia rank/file labels. Without it the library falls back
 // to a system font via matchFont, which silently fails to paint on some devices
@@ -51,9 +48,17 @@ const ChessBoard = memo(
       },
       ref,
     ) => {
+      const theme = useBoardTheme((s) => s.theme);
       return (
         <Chessboard
-          key={boardKey}
+          // The theme is part of the KEY, not just the colors prop. This board
+          // cannot be recoloured in place any more than it can be flipped in
+          // place — changing props after mount races the library's own FEN/reset
+          // effects (see patches/react-native-chessboard+0.2.0.patch) — so a
+          // theme change remounts it, exactly as a flip does. Handled here so no
+          // caller has to know: they already pass the current position as `fen`,
+          // which is what the remount re-initialises from.
+          key={`${boardKey ?? 0}:${theme.id}`}
           ref={ref}
           fen={fen}
           boardSize={boardSize}
@@ -61,7 +66,7 @@ const ChessBoard = memo(
           onMove={onMove}
           onIllegalMove={onIllegalMove}
           gestureEnabled={gestureEnabled}
-          colors={LICHESS_BROWN}
+          colors={theme.colors}
           withLetters={withLetters}
           withNumbers={withNumbers}
           fontSource={LABEL_FONT}

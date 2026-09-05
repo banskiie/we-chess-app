@@ -1,6 +1,8 @@
 import { Modal, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { C, F } from '@/theme';
+import { PremiumTag } from '@/components/PremiumGate';
+import { BOARD_THEMES, useBoardTheme } from '@/stores/boardThemeStore';
 import { DEPTH_STEP, MAX_DEPTH, MIN_DEPTH, type StudySettings } from './useStudySettings';
 
 export type StudySettingsSheetProps = {
@@ -34,7 +36,13 @@ export function StudySettingsSheet({
     changeMoveDepth,
     scanDepth,
     changeScanDepth,
+    isPremium,
+    maxDepth,
+    maxLines,
   } = settings;
+
+  const theme = useBoardTheme((s) => s.theme);
+  const setTheme = useBoardTheme((s) => s.setTheme);
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -54,6 +62,40 @@ export function StudySettingsSheet({
             <Text style={s.settingLabel}>Flip board</Text>
           </Pressable>
 
+          {/* Swatches rather than a list: the thing being chosen is a colour,
+              so showing the colour is the whole label. */}
+          <View style={s.settingRow}>
+            <Ionicons name="color-palette-outline" size={20} color={C.text} />
+            <Text style={s.settingLabel}>Board</Text>
+            {!isPremium ? <PremiumTag /> : null}
+            <View style={s.swatches}>
+              {BOARD_THEMES.map((t) => {
+                const locked = t.premium && !isPremium;
+                return (
+                  <Pressable
+                    key={t.id}
+                    disabled={locked}
+                    onPress={() => setTheme(t.id)}
+                    accessibilityLabel={`${t.name} board${locked ? ' (premium)' : ''}`}
+                    style={[
+                      s.swatch,
+                      theme.id === t.id && s.swatchActive,
+                      locked && s.swatchLocked,
+                    ]}
+                  >
+                    <View style={[s.swatchHalf, { backgroundColor: t.colors.white }]} />
+                    <View style={[s.swatchHalf, { backgroundColor: t.colors.black }]} />
+                    {locked ? (
+                      <View style={s.swatchLockWrap}>
+                        <Ionicons name="lock-closed" size={10} color="#FFFFFF" />
+                      </View>
+                    ) : null}
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+
           <View style={s.settingRow}>
             <Ionicons name="arrow-forward-outline" size={20} color={C.text} />
             <Text style={s.settingLabel}>Show move arrows</Text>
@@ -72,17 +114,34 @@ export function StudySettingsSheet({
           <View style={[s.settingRow, !showArrows && s.settingRowOff]}>
             <Ionicons name="git-branch-outline" size={20} color={C.text} />
             <Text style={s.settingLabel}>Best lines</Text>
+            {!isPremium ? <PremiumTag /> : null}
+            {/* Locked choices stay on screen, marked, rather than the control
+                quietly having fewer of them — a range that just ends looks
+                like the app's limit rather than the tier's. */}
             <View style={s.segmented}>
-              {[1, 2, 3].map((n) => (
-                <Pressable
-                  key={n}
-                  disabled={!showArrows}
-                  onPress={() => changeBestLines(n)}
-                  style={[s.segment, bestLines === n && s.segmentActive]}
-                >
-                  <Text style={[s.segmentText, bestLines === n && s.segmentTextActive]}>{n}</Text>
-                </Pressable>
-              ))}
+              {[1, 2, 3].map((n) => {
+                const locked = n > maxLines;
+                return (
+                  <Pressable
+                    key={n}
+                    disabled={!showArrows || locked}
+                    onPress={() => changeBestLines(n)}
+                    style={[
+                      s.segment,
+                      bestLines === n && s.segmentActive,
+                      locked && s.segmentLocked,
+                    ]}
+                  >
+                    {locked ? (
+                      <Ionicons name="lock-closed" size={11} color={C.placeholder} />
+                    ) : (
+                      <Text style={[s.segmentText, bestLines === n && s.segmentTextActive]}>
+                        {n}
+                      </Text>
+                    )}
+                  </Pressable>
+                );
+              })}
             </View>
           </View>
 
@@ -92,14 +151,16 @@ export function StudySettingsSheet({
           <View style={[s.settingRow, !showScanDepth && s.settingRowLast]}>
             <Ionicons name="pulse-outline" size={20} color={C.text} />
             <Text style={s.settingLabel}>Move analysis depth</Text>
-            <DepthStepper value={moveDepth} onChange={changeMoveDepth} />
+            {!isPremium && moveDepth >= maxDepth ? <PremiumTag /> : null}
+            <DepthStepper value={moveDepth} onChange={changeMoveDepth} max={maxDepth} />
           </View>
 
           {showScanDepth ? (
             <View style={[s.settingRow, s.settingRowLast]}>
               <Ionicons name="list-outline" size={20} color={C.text} />
               <Text style={s.settingLabel}>Games list depth</Text>
-              <DepthStepper value={scanDepth} onChange={changeScanDepth} />
+              {!isPremium && scanDepth >= maxDepth ? <PremiumTag /> : null}
+              <DepthStepper value={scanDepth} onChange={changeScanDepth} max={maxDepth} />
             </View>
           ) : null}
         </View>
@@ -110,8 +171,20 @@ export function StudySettingsSheet({
 
 // A compact -/+ stepper. Depth is a range rather than a handful of choices, so
 // a segmented control (as used for the line count) would be unwieldy here.
-function DepthStepper({ value, onChange }: { value: number; onChange: (n: number) => void }) {
-  const clamp = (n: number) => Math.max(MIN_DEPTH, Math.min(MAX_DEPTH, n));
+function DepthStepper({
+  value,
+  onChange,
+  max,
+}: {
+  value: number;
+  onChange: (n: number) => void;
+  // The tier's ceiling, which may be below MAX_DEPTH. The "+" shows a lock
+  // there rather than the usual grey, so it reads as something you could have
+  // rather than the end of the scale.
+  max: number;
+}) {
+  const clamp = (n: number) => Math.max(MIN_DEPTH, Math.min(max, n));
+  const atMax = value >= max;
   return (
     <View style={s.stepper}>
       <Pressable
@@ -123,11 +196,15 @@ function DepthStepper({ value, onChange }: { value: number; onChange: (n: number
       </Pressable>
       <Text style={s.stepValue}>{value}</Text>
       <Pressable
-        style={[s.stepBtn, value >= MAX_DEPTH && s.stepBtnDisabled]}
-        disabled={value >= MAX_DEPTH}
+        style={[s.stepBtn, atMax && s.stepBtnDisabled]}
+        disabled={atMax}
         onPress={() => onChange(clamp(value + DEPTH_STEP))}
       >
-        <Ionicons name="add" size={16} color={C.text} />
+        <Ionicons
+          name={atMax && max < MAX_DEPTH ? 'lock-closed' : 'add'}
+          size={atMax && max < MAX_DEPTH ? 13 : 16}
+          color={C.text}
+        />
       </Pressable>
     </View>
   );
@@ -187,7 +264,38 @@ const s = StyleSheet.create({
     backgroundColor: C.card,
     overflow: 'hidden',
   },
-  segment: { paddingHorizontal: 14, paddingVertical: 6 },
+  segment: {
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    minWidth: 34,
+  },
+  segmentLocked: { opacity: 0.5 },
+
+  swatches: { flexDirection: 'row', gap: 6 },
+  swatch: {
+    width: 26,
+    height: 26,
+    borderRadius: 6,
+    overflow: 'hidden',
+    flexDirection: 'row',
+    borderWidth: 2,
+    borderColor: 'transparent',
+  },
+  swatchActive: { borderColor: C.accent },
+  swatchLocked: { opacity: 0.55 },
+  swatchHalf: { flex: 1 },
+  swatchLockWrap: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.35)',
+  },
   segmentActive: { backgroundColor: C.accent },
   segmentText: { fontFamily: F.bold, fontSize: 14, color: C.subtext },
   segmentTextActive: { color: '#1C1C1E' },

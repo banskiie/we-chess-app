@@ -38,13 +38,22 @@ export const ROOT: PathKey = '';
  * Branching factor is what makes a tree expensive — in stored size, in engine
  * work, and in how much of the move list you have to read past to find the line
  * you meant. Three is enough to keep "what about this, or this?" while keeping
- * a studied game legible. The game's own move doesn't count against it.
+ * a studied game legible; eight is as far as the inline move list stays
+ * readable at all. The game's own move doesn't count against either.
+ *
+ * The limit is passed in rather than read here: this module is pure, and which
+ * ceiling applies is an account question the caller answers.
  */
-export const MAX_VARIATIONS_PER_NODE = 3;
+export const FREE_VARIATIONS_PER_NODE = 3;
+export const PREMIUM_VARIATIONS_PER_NODE = 8;
 
 /** Whether another alternative can still be recorded at `path`. */
-export function canAddVariation(tree: StudyTree, path: readonly string[]): boolean {
-  return (tree[pathKey(path)] ?? []).length < MAX_VARIATIONS_PER_NODE;
+export function canAddVariation(
+  tree: StudyTree,
+  path: readonly string[],
+  max: number = FREE_VARIATIONS_PER_NODE,
+): boolean {
+  return (tree[pathKey(path)] ?? []).length < max;
 }
 
 export function pathKey(path: readonly string[]): PathKey {
@@ -124,11 +133,12 @@ export function addMove(
   mainline: readonly string[],
   path: readonly string[],
   uci: string,
+  max: number = FREE_VARIATIONS_PER_NODE,
 ): StudyTree {
   if (childrenOf(tree, mainline, path).includes(uci)) return tree;
   // At the cap this also returns the same object, so the caller can tell
   // "nothing to do" from "refused" only by asking canAddVariation first.
-  if (!canAddVariation(tree, path)) return tree;
+  if (!canAddVariation(tree, path, max)) return tree;
   const key = pathKey(path);
   return { ...tree, [key]: [...(tree[key] ?? []), uci] };
 }

@@ -13,6 +13,7 @@ import {
 } from '@expo-google-fonts/source-sans-pro';
 
 import { useAuth } from '@/stores/authStore';
+import { useBoardTheme } from '@/stores/boardThemeStore';
 import { getCurrentGame } from '@/api/games';
 import { initSounds } from '@/audio/sounds';
 import { SessionGuard } from '@/components/SessionGuard';
@@ -46,6 +47,12 @@ export default function RootLayout() {
   // Preload the move sound effects once so playback is instant on first move.
   useEffect(() => {
     initSounds();
+  }, []);
+
+  // Read the saved board colours once, before any board mounts — a theme that
+  // arrived late would remount every board on screen to apply itself.
+  useEffect(() => {
+    void useBoardTheme.getState().hydrate();
   }, []);
 
   useEffect(() => {

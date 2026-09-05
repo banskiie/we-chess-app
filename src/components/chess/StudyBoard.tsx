@@ -619,6 +619,10 @@ export type StudyBoardProps = {
   // Called when a MULTI-game PGN database is loaded — the host lists the games
   // under the "Games" tab and picks which one to show (see reader.tsx).
   onGamesLoad?: (games: { pgn: string; headers: PgnHeaders }[], fileName?: string) => void;
+  // The deepest search this account may ask for. Below MAX_DEPTH on the free
+  // tier, where the popover's "+" turns into a lock rather than just greying
+  // out — the difference between "that's the limit" and "that's the tier".
+  maxAnalysisDepth?: number;
   // Opens the host's Save window — "keep this board, under a name". The host
   // owns it because saving is a library operation, not a board one.
   onRequestSave?: () => void;
@@ -730,6 +734,7 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
     pgnEditable = true,
     onPgnLoad,
     onGamesLoad,
+    maxAnalysisDepth = MAX_DEPTH,
     onRequestSave,
     onShare,
     onNewBlankBoard,
@@ -2206,14 +2211,29 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
                 <Pressable
                   style={[
                     styles.stepBtn,
-                    (analysisDepth >= MAX_DEPTH || !!analysisProgress) && styles.stepBtnDisabled,
+                    (analysisDepth >= maxAnalysisDepth || !!analysisProgress) &&
+                      styles.stepBtnDisabled,
                   ]}
-                  disabled={analysisDepth >= MAX_DEPTH || !!analysisProgress}
+                  disabled={analysisDepth >= maxAnalysisDepth || !!analysisProgress}
                   onPress={() =>
-                    onChangeAnalysisDepth?.(Math.min(MAX_DEPTH, analysisDepth + DEPTH_STEP))
+                    onChangeAnalysisDepth?.(
+                      Math.min(maxAnalysisDepth, analysisDepth + DEPTH_STEP),
+                    )
                   }
                 >
-                  <Ionicons name="add" size={16} color={C.text} />
+                  {/* A lock, not a greyed plus, when it is the TIER that stops
+                      here rather than the engine's practical ceiling. */}
+                  <Ionicons
+                    name={
+                      analysisDepth >= maxAnalysisDepth && maxAnalysisDepth < MAX_DEPTH
+                        ? 'lock-closed'
+                        : 'add'
+                    }
+                    size={
+                      analysisDepth >= maxAnalysisDepth && maxAnalysisDepth < MAX_DEPTH ? 13 : 16
+                    }
+                    color={C.text}
+                  />
                 </Pressable>
               </View>
             </View>

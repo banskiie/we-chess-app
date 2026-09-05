@@ -41,7 +41,12 @@ import {
 import { StudySettingsSheet } from '@/study/StudySettingsSheet';
 import { useStudyAnalysis } from '@/study/useStudyAnalysis';
 import { useStudyTree } from '@/study/useStudyTree';
-import { MAX_VARIATIONS_PER_NODE, pruneMainline, toPgn } from '@/study/tree';
+import {
+  FREE_VARIATIONS_PER_NODE,
+  PREMIUM_VARIATIONS_PER_NODE,
+  pruneMainline,
+  toPgn,
+} from '@/study/tree';
 import {
   SaveSheet,
   todayPgnDate,
@@ -242,10 +247,16 @@ export default function Reader() {
   // its positions, SAN, glyphs, navigation and board pump are untouched by any
   // of this.
   const mainline = current?.moves ?? NO_MOVES;
+  // How far a position may branch. Premium buys a wider tree, not a different
+  // one — the model, the storage and the move list are unchanged.
+  const maxVariations = settings.isPremium
+    ? PREMIUM_VARIATIONS_PER_NODE
+    : FREE_VARIATIONS_PER_NODE;
   const tree = useStudyTree({
     gameId: selectedId,
     mainline,
     initialFen: current?.initialFen,
+    maxVariations,
   });
   // Before the stored tree is read back, show the game as recorded rather than
   // an empty board for a frame.
@@ -289,10 +300,13 @@ export default function Reader() {
       boardRef.current?.goToPly(ply);
       Alert.alert(
         'Variation limit reached',
-        `A position can hold ${MAX_VARIATIONS_PER_NODE} variations. Long-press one in the move list to delete it, then try again.`,
+        `A position can hold ${maxVariations} variations. Long-press one in the move list to delete it, then try again.` +
+          (settings.isPremium
+            ? ''
+            : ` Premium raises this to ${PREMIUM_VARIATIONS_PER_NODE}.`),
       );
     },
-    [tree],
+    [tree, maxVariations, settings.isPremium],
   );
 
   // Tapping a move on a DIFFERENT line: re-project, then jump the board to that
@@ -865,6 +879,7 @@ export default function Reader() {
             analyzing={analyzingMoves}
             visibleLines={bestLines}
             analysisDepth={moveDepth}
+            maxAnalysisDepth={settings.maxDepth}
             analyzedDepth={analyzedDepth}
             analyzedDepths={analyzedDepths}
             analysisProgress={analysisProgress}
