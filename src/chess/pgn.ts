@@ -51,13 +51,17 @@ export function fenToPgn(fen: string): string {
  * unset, so the board falls back to its own labels rather than showing a name
  * nobody chose.
  */
+/** The Event tag a scratch board is created with — a placeholder, not a name
+ *  anyone chose, which is why the Save window never offers it back. */
+export const BLANK_EVENT = 'Blank board';
+
 export function blankGamePgn(now: Date = new Date()): string {
   const d = [
     now.getFullYear(),
     String(now.getMonth() + 1).padStart(2, '0'),
     String(now.getDate()).padStart(2, '0'),
   ].join('.');
-  return `[Event "Blank board"]
+  return `[Event "${BLANK_EVENT}"]
 [Site "we-chess"]
 [Date "${d}"]
 [Result "*"]
@@ -227,6 +231,13 @@ export function parsePgnHeaders(pgn: string): PgnHeaders {
   let m: RegExpExecArray | null;
   while ((m = re.exec(pgn))) {
     const val = m[2];
+    // The seven-tag roster must be PRESENT even when it is not known, and the
+    // standard spells "unknown" as "?" (or "????.??.??" for a date). Those are
+    // placeholders, not values: reading them back as names is how a saved study
+    // ends up listed as "? vs ?". parsePgnText already drops them for the
+    // board's player labels; this does the same for everything reading the
+    // library.
+    if (!val || val === '?' || val === '????.??.??') continue;
     switch (m[1].toLowerCase()) {
       case 'white': h.white = val; break;
       case 'black': h.black = val; break;

@@ -667,43 +667,6 @@ export async function addPlayedGame(row: {
   return addToReservedFile(PLAYED_FILE_ID, PLAYED_FILE_NAME, row);
 }
 
-/** The id a study copy of `gameId` gets. Deterministic, so copying twice reuses
- *  the same one rather than piling up duplicates of the same game. */
-export function studyCopyId(gameId: string): string {
-  return `${gameId}-study`;
-}
-
-/**
- * Clone a game into the "For Study" file so variations have somewhere to live
- * that isn't the imported PGN.
- *
- * The imported game stays exactly as it came off disk — re-importing the file,
- * or reading it back later, can never be contradicted by moves someone tried
- * out. The copy carries over whatever tree and notes the original had, so
- * nothing is lost at the moment of branching.
- *
- * Idempotent: cloning a game that already has a copy returns the existing one
- * untouched, rather than resetting the work in it.
- */
-export async function addStudyCopy(game: {
-  id: string;
-  headers: unknown;
-  pgn: string;
-  finalFen: string | null;
-  tree: string | null;
-  notes: string | null;
-}): Promise<string> {
-  const { id } = await addToReservedFile(STUDY_FILE_ID, STUDY_FILE_NAME, {
-    id: studyCopyId(game.id),
-    headers: game.headers,
-    pgn: game.pgn,
-    finalFen: game.finalFen,
-    tree: game.tree,
-    notes: game.notes,
-  });
-  return id;
-}
-
 /** Marks a game that was started from an empty board rather than imported. */
 const BLANK_ID_PREFIX = 'blank-';
 
@@ -731,6 +694,118 @@ export async function addBlankGame(row: {
     headers: row.headers,
     pgn: row.pgn,
     finalFen: row.finalFen,
+  });
+  return id;
+}
+
+/**
+ * Write the board to the library under a name the viewer chose — the "Save"
+ * action.
+ *
+ * Create OR update, because saving twice should not leave two copies: pass the
+ * id of the row being edited and it is rewritten in place, pass null and a new
+ * one is made. An updated row may also CHANGE FILE (a study saved as a game
+ * moves from "For Study" to "My Games"), which is why idx is recomputed and
+ * both files are recounted.
+ *
+ * The whole thing is one transaction: a half-applied save would leave a game
+ * counted in a file it is no longer in.
+ */
+export async function saveLibraryEntry(entry: {
+  /** Row to rewrite, or null to create one. */
+  id: string | null;
+  fileId: string;
+  fileName: string;
+  headers: unknown;
+  pgn: string;
+  finalFen: string | null;
+  tree: string | null;
+  notes: string | null;
+}): Promise<string> {
+  const db = await getDb(); // a user action — let a hard failure surface
+  const now = Date.now();
+  const id =
+    entry.id ??
+    `saved-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  const headers = JSON.stringify(entry.headers ?? {});
+
+  await db.withTransactionAsync(async () => {
+    const recount = (fileId: string) =>
+      db.runAsync(
+        `UPDATE pgn_file SET game_count = (SELECT COUNT(*) FROM game WHERE file_id = ?)
+         WHERE id = ?;`,
+        fileId,
+        fileId,
+      );
+
+    await db.runAsync(
+      `INSERT INTO pgn_file (id, name, added_at, game_count) VALUES (?, ?, ?, 0)
+       ON CONFLICT(id) DO NOTHING;`,
+      entry.fileId,
+      entry.fileName,
+      now,
+    );
+
+    const existing = await db.getFirstAsync<{ file_id: string }>(
+      'SELECT file_id FROM game WHERE id = ?;',
+      id,
+    );
+    const moved = !!existing && existing.file_id !== entry.fileId;
+    // Only recomputed when the row lands in a different file — keeping its
+    // place in the list is the point of an in-place save.
+    let idx: number | null = null;
+    if (!existing || moved) {
+      const c = await db.getFirstAsync<{ n: number }>(
+        'SELECT COUNT(*) AS n FROM game WHERE file_id = ?;',
+        entry.fileId,
+      );
+      idx = c?.n ?? 0;
+    }
+
+    if (existing) {
+      await db.runAsync(
+        `UPDATE game SET file_id = ?, idx = COALESCE(?, idx), headers = ?, pgn = ?,
+           final_fen = ?, tree = ?, notes = ?, updated_at = ?
+         WHERE id = ?;`,
+        entry.fileId,
+        idx,
+        headers,
+        entry.pgn,
+        entry.finalFen,
+        entry.tree,
+        entry.notes,
+        now,
+        id,
+      );
+    } else {
+      await db.runAsync(
+        `INSERT INTO game (id, file_id, idx, headers, pgn, final_fen, tree, notes, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        id,
+        entry.fileId,
+        idx ?? 0,
+        headers,
+        entry.pgn,
+        entry.finalFen,
+        entry.tree,
+        entry.notes,
+        now,
+      );
+    }
+
+    await recount(entry.fileId);
+    if (moved) {
+      await recount(existing.file_id);
+      // A reserved group that has just lost its last game is an empty header
+      // row nobody can act on. It is recreated the moment something goes back
+      // in, so dropping it costs nothing.
+      if (existing.file_id === STUDY_FILE_ID || existing.file_id === PLAYED_FILE_ID) {
+        await db.runAsync(
+          'DELETE FROM pgn_file WHERE id = ? AND game_count = 0;',
+          existing.file_id,
+        );
+      }
+    }
   });
   return id;
 }

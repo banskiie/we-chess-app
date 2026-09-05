@@ -1,5 +1,11 @@
 import { Chess } from 'chess.js';
 
+// Inlined rather than imported from '@/chess/pgn': that module is the PGN
+// READER and importing it here would make the tree model depend on it, when the
+// dependency that exists runs the other way.
+const STARTING_POSITION =
+  'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+
 // ─────────────────────────────────────────────────────────────────────────────
 // The variation tree — the moves a viewer has played off a studied game.
 //
@@ -289,6 +295,136 @@ export function walk(
 
   emit([], undefined, 0);
   return out;
+}
+
+/**
+ * Drop the edges that the mainline now covers.
+ *
+ * Saving promotes the line you built to the game's mainline, and those moves
+ * are then recorded in the PGN. Leaving them in the tree as well is invisible
+ * (childrenOf dedupes) but not harmless: they still count against the
+ * per-position variation cap, so a position could refuse a third alternative
+ * while showing only two.
+ */
+export function pruneMainline(tree: StudyTree, mainline: readonly string[]): StudyTree {
+  const out: StudyTree = {};
+  let changed = false;
+  for (const [k, moves] of Object.entries(tree)) {
+    const main = mainlineNext(mainline, k ? k.split(' ') : []);
+    const kept = main ? moves.filter((m) => m !== main) : moves;
+    if (kept.length !== moves.length) changed = true;
+    if (kept.length > 0) out[k] = kept;
+  }
+  return changed ? out : tree;
+}
+
+// ── PGN out ──────────────────────────────────────────────────────────────────
+
+/** The seven-tag roster, in the order the PGN standard prints it. */
+const TAG_ORDER = ['Event', 'Site', 'Date', 'Round', 'White', 'Black', 'Result'] as const;
+const TAG_DEFAULT: Record<string, string> = {
+  Event: '?',
+  Site: '?',
+  Date: '????.??.??',
+  Round: '?',
+  White: '?',
+  Black: '?',
+  Result: '*',
+};
+
+const PGN_WRAP = 80;
+
+/**
+ * Render the tree as PGN text, variations included.
+ *
+ * This is what leaves the app — shared with a coach, pasted into a chat, opened
+ * in any other chess program — so it emits real PGN rather than the flat move
+ * list the board renders: alternatives sit in parentheses after the move they
+ * replace, exactly where a reader expects them.
+ *
+ * chess.js can neither parse nor write variations, which is why this is written
+ * by hand against the same childrenOf() the move list walks. Recursion is capped
+ * for the same reason walk() caps its lines: a corrupt tree must not hang the JS
+ * thread.
+ */
+export function toPgn(
+  tree: StudyTree,
+  mainline: readonly string[],
+  initialFen: string | undefined,
+  headers: Record<string, string | undefined>,
+): string {
+  const tags: string[] = [];
+  for (const k of TAG_ORDER) {
+    const v = headers[k]?.trim();
+    // Quotes and backslashes are the only characters a tag value cannot hold.
+    tags.push(`[${k} "${(v || TAG_DEFAULT[k]).replace(/["\\]/g, '')}"]`);
+  }
+  // Only for a game that does NOT start from the initial array — a SetUp/FEN
+  // pair on a normal game makes some readers refuse it.
+  if (initialFen && initialFen !== STARTING_POSITION) {
+    tags.push('[SetUp "1"]', `[FEN "${initialFen}"]`);
+  }
+
+  const tokens: string[] = [];
+  const emit = (fen: string, path: string[], first: string | undefined, depth: number) => {
+    if (depth > 12) return;
+    const chess = new Chess(fen);
+    let cur = [...path];
+    let next = first;
+    // A black move needs its "12…" prefix at the head of a line and again after
+    // a parenthesised variation, where the reader has lost the thread.
+    let numberBlack = true;
+
+    for (let i = 0; i < 1000; i++) {
+      const kids = next ? [next] : childrenOf(tree, mainline, cur);
+      const head = kids[0];
+      if (!head) break;
+      const alts = next ? [] : kids.slice(1);
+      next = undefined;
+
+      const before = chess.fen();
+      const fields = before.split(' ');
+      const white = fields[1] !== 'b';
+      const num = parseInt(fields[5] || '1', 10);
+      let san: string;
+      try {
+        san = chess.move(uciToObj(head)).san;
+      } catch {
+        break; // illegal here — stop this line rather than write nonsense
+      }
+      if (white) tokens.push(`${num}.`);
+      else if (numberBlack) tokens.push(`${num}...`);
+      tokens.push(san);
+      numberBlack = false;
+      const parent = cur;
+      cur = [...cur, head];
+
+      for (const alt of alts) {
+        tokens.push('(');
+        emit(before, parent, alt, depth + 1);
+        tokens.push(')');
+        numberBlack = true;
+      }
+    }
+  };
+  emit(initialFen || STARTING_POSITION, [], undefined, 0);
+  tokens.push(headers.Result?.trim() || '*');
+
+  // Parens bind to the move beside them; everything else is space-separated.
+  const movetext = tokens.join(' ').replace(/\(\s+/g, '(').replace(/\s+\)/g, ')');
+  const lines: string[] = [];
+  let line = '';
+  for (const word of movetext.split(' ')) {
+    if (line && line.length + 1 + word.length > PGN_WRAP) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = line ? `${line} ${word}` : word;
+    }
+  }
+  if (line) lines.push(line);
+
+  return `${tags.join('\n')}\n\n${lines.join('\n')}`;
 }
 
 function uciToObj(uci: string) {

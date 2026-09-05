@@ -8,6 +8,7 @@ import { GamesList, type GameRow } from '@/study/GamesList';
 import { useEngine } from '@/engine/StockfishProvider';
 import { Chess } from 'chess.js';
 import {
+  BLANK_EVENT,
   blankGamePgn,
   fenAfterMoves,
   hashPgn,
@@ -21,15 +22,17 @@ import { type StoredEval } from '@/study/analysisCache';
 import {
   addBlankGame,
   addPgnFile,
-  addStudyCopy,
   getEval,
   getEvals,
   isBlankBoardId,
   listFiles,
   positionKey,
   listGames,
+  PLAYED_FILE_ID,
+  PLAYED_FILE_NAME,
   putEval,
   removePgnFile,
+  saveLibraryEntry,
   setGameFinalFen,
   STUDY_FILE_ID,
   STUDY_FILE_NAME,
@@ -38,7 +41,14 @@ import {
 import { StudySettingsSheet } from '@/study/StudySettingsSheet';
 import { useStudyAnalysis } from '@/study/useStudyAnalysis';
 import { useStudyTree } from '@/study/useStudyTree';
-import { MAX_VARIATIONS_PER_NODE } from '@/study/tree';
+import { MAX_VARIATIONS_PER_NODE, pruneMainline, toPgn } from '@/study/tree';
+import {
+  SaveSheet,
+  todayPgnDate,
+  type SaveDefaults,
+  type SavePayload,
+} from '@/study/SaveSheet';
+import { sharePgn } from '@/study/sharePgn';
 import { useStudySettings } from '@/study/useStudySettings';
 import { C, F } from '@/theme';
 
@@ -268,42 +278,12 @@ export default function Reader() {
     return fens;
   }, [current?.initialFen, line]);
 
-  // A move played on an IMPORTED game is applied to a study copy, never to the
-  // game itself — see handleBranchOffOriginal. Once we're on a copy, or the move
-  // is just navigation along a line that already exists, it goes straight in.
-  const onStudyCopy = selectedGame?.fileId === STUDY_FILE_ID;
-
-  // Set while waiting for a freshly created copy's tree to load, so the move
-  // that triggered the copy can be applied to it.
-  const pendingCopyMoveRef = useRef<{ gameId: string; uci: string; atPly: number } | null>(
-    null,
-  );
-
+  // Moves play straight onto the open board — nothing is copied, and nothing is
+  // asked. The imported PGN is never rewritten (the tree is a column of its
+  // own), so there is no decision to force at the moment a piece moves. Keeping
+  // what you played is the Save button's job, and the viewer's choice.
   const handlePlayMove = useCallback(
     (uci: string, atPly: number) => {
-      // Replaying a move that already exists here is navigation, not authoring —
-      // it changes nothing, so it must not prompt to make a copy.
-      const isExisting =
-        tree.line[atPly] === uci ||
-        tree.childrenAt(tree.line.slice(0, atPly)).includes(uci);
-
-      if (!onStudyCopy && !isExisting) {
-        if (!selectedGame) return;
-        boardRef.current?.goToPly(atPly); // undo the gesture until they decide
-        Alert.alert(
-          'Save to a study copy?',
-          `Your imported game stays exactly as it is. The variation goes into a copy under "${STUDY_FILE_NAME}" in the Games tab, where you can branch as much as you like.`,
-          [
-            { text: 'Cancel', style: 'cancel' },
-            {
-              text: 'Create copy',
-              onPress: () => void handleBranchOffOriginal(uci, atPly),
-            },
-          ],
-        );
-        return;
-      }
-
       const { ply, atLimit } = tree.playMove(uci, atPly);
       if (!atLimit) return;
       boardRef.current?.goToPly(ply);
@@ -312,50 +292,8 @@ export default function Reader() {
         `A position can hold ${MAX_VARIATIONS_PER_NODE} variations. Long-press one in the move list to delete it, then try again.`,
       );
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tree, onStudyCopy, selectedGame],
+    [tree],
   );
-
-  // Clone the game, switch to the copy, and re-play the move there once its tree
-  // has loaded. The move can't be applied before the switch: playMove writes to
-  // the tree of whichever game is currently open, which is the one we're
-  // deliberately leaving alone.
-  const handleBranchOffOriginal = useCallback(
-    async (uci: string, atPly: number) => {
-      const g = selectedGame;
-      if (!g) return;
-      try {
-        const copyId = await addStudyCopy({
-          id: g.id,
-          headers: g.headers,
-          pgn: g.pgn,
-          finalFen: g.finalFen,
-          tree: g.tree,
-          notes: g.notes,
-        });
-        pendingCopyMoveRef.current = { gameId: copyId, uci, atPly };
-        await reloadLibrary();
-        setSelectedId(copyId);
-      } catch {
-        Alert.alert(
-          'Could not create the copy',
-          'Your game is unchanged. If this keeps happening, the study database may not be writable.',
-        );
-      }
-    },
-    [selectedGame, reloadLibrary],
-  );
-
-  useEffect(() => {
-    const p = pendingCopyMoveRef.current;
-    // loadedGameId, not `ready`: `ready` is still true for the PREVIOUS game
-    // during the render in which selectedId changes, so gating on it would apply
-    // the move to the very game the copy exists to protect.
-    if (!p || tree.loadedGameId !== p.gameId) return;
-    pendingCopyMoveRef.current = null;
-    const { ply } = tree.playMove(p.uci, p.atPly);
-    pendingPlyRef.current = ply;
-  }, [tree]);
 
   // Tapping a move on a DIFFERENT line: re-project, then jump the board to that
   // move. The jump has to wait for the new `moves` prop to land, so it runs in
@@ -495,8 +433,7 @@ export default function Reader() {
   );
 
   // Start a game from nothing: an empty board in "For Study", where every move
-  // is the viewer's own and no prompt about protecting an imported game gets in
-  // the way (handlePlayMove writes straight through for study-file games).
+  // is the viewer's own and the Save button is what gives it a name.
   const handleNewBlankBoard = useCallback(async () => {
     // Already sitting on an untouched one? That IS a new blank board — show it
     // rather than adding a second identical empty row, since the library has no
@@ -534,6 +471,147 @@ export default function Reader() {
       );
     }
   }, [selectedId, tree.loadedGameId, tree.hasVariations, reloadLibrary]);
+
+  // ── save & share ─────────────────────────────────────────────────────────
+
+  const [saveOpen, setSaveOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  // "Blank board" is the placeholder a scratch board is created with, not a
+  // name anyone chose. Offering it back as the study name is exactly how every
+  // row in the library ends up called the same thing.
+  const eventName =
+    selectedGame?.headers.event && selectedGame.headers.event !== BLANK_EVENT
+      ? selectedGame.headers.event
+      : undefined;
+
+  const saveDefaults = useMemo<SaveDefaults>(() => {
+    const h = selectedGame?.headers ?? {};
+    return {
+      white: h.white,
+      black: h.black,
+      date: h.date,
+      result: h.result,
+      // Only a row that is already titled by its NAME gets that name offered
+      // back — matching how the Games list decides what to call it.
+      name:
+        selectedGame?.fileId === STUDY_FILE_ID || (!h.white && !h.black)
+          ? eventName
+          : undefined,
+    };
+  }, [selectedGame, eventName]);
+
+  // What goes into the file. A game that was IMPORTED keeps the mainline it
+  // came with — the headers you type describe that game, not the branch you
+  // happen to be standing in. A board with nothing recorded (one you started
+  // from scratch) has its current line promoted to the mainline instead, which
+  // is the only way what you played reaches the PGN at all.
+  const buildPgn = useCallback(
+    (headers: Record<string, string | undefined>) => {
+      const promote = mainline.length === 0;
+      const nextMainline = promote ? line : mainline;
+      // Promoted moves are recorded in the PGN now, so they must leave the
+      // tree — left there they are invisible but still count against the
+      // per-position variation cap.
+      const nextTree = promote ? pruneMainline(tree.tree, nextMainline) : tree.tree;
+      return {
+        nextMainline,
+        nextTree,
+        pgn: toPgn(nextTree, nextMainline, current?.initialFen, headers),
+      };
+    },
+    [mainline, line, tree.tree, current?.initialFen],
+  );
+
+  const handleSave = useCallback(
+    async (p: SavePayload) => {
+      setSaving(true);
+      try {
+        const h = selectedGame?.headers ?? {};
+        const { nextMainline, nextTree, pgn } = buildPgn(
+          p.kind === 'game'
+            ? {
+                Event: eventName ?? 'Saved game',
+                Site: h.site,
+                Date: p.date,
+                White: p.white,
+                Black: p.black,
+                Result: p.result,
+              }
+            : {
+                Event: p.name,
+                Site: h.site,
+                Date: h.date || todayPgnDate(),
+                White: h.white,
+                Black: h.black,
+                Result: h.result,
+              },
+        );
+        const initialFen = current?.initialFen ?? STARTING_FEN;
+        const target =
+          p.kind === 'game'
+            ? { id: PLAYED_FILE_ID, name: PLAYED_FILE_NAME }
+            : { id: STUDY_FILE_ID, name: STUDY_FILE_NAME };
+        // Rows in "For Study" are the ones you made, so a save rewrites them
+        // where they stand rather than leaving the old copy behind. Anything
+        // else — an imported file, a game off your history — is left exactly as
+        // it came, and the save lands as its own entry beside it.
+        const rewriteId = selectedGame?.fileId === STUDY_FILE_ID ? selectedGame.id : null;
+        const id = await saveLibraryEntry({
+          id: rewriteId,
+          fileId: target.id,
+          fileName: target.name,
+          // Read back off the PGN we just wrote, so the row and the file can
+          // never disagree about who played or how it ended.
+          headers: parsePgnHeaders(pgn),
+          pgn,
+          finalFen: fenAfterMoves(initialFen, nextMainline, nextMainline.length),
+          tree: Object.keys(nextTree).length > 0 ? JSON.stringify(nextTree) : null,
+          notes: Object.keys(tree.notes).length > 0 ? JSON.stringify(tree.notes) : null,
+        });
+        await reloadLibrary();
+        setSelectedId(id);
+        setTab('board');
+        setSaveOpen(false);
+      } catch {
+        Alert.alert(
+          'Could not save',
+          'Nothing was changed. If this keeps happening, the study database may not be writable.',
+        );
+      } finally {
+        setSaving(false);
+      }
+    },
+    [selectedGame, eventName, buildPgn, current?.initialFen, tree.notes, reloadLibrary],
+  );
+
+  // Send the board as it stands, saved or not — the point is to get it to a
+  // coach, and making that wait on a library write would be a second decision
+  // nobody asked for.
+  const handleShare = useCallback(async () => {
+    const h = selectedGame?.headers ?? {};
+    const { pgn } = buildPgn({
+      Event: eventName,
+      Site: h.site,
+      Date: h.date,
+      Round: h.round,
+      White: h.white,
+      Black: h.black,
+      Result: h.result,
+    });
+    const name =
+      eventName ??
+      (h.white || h.black ? `${h.white ?? 'White'} vs ${h.black ?? 'Black'}` : 'we-chess');
+    try {
+      await sharePgn(pgn, name);
+      setSaveOpen(false);
+    } catch {
+      Alert.alert(
+        'Could not share',
+        'The PGN could not be handed to the share sheet. Your game is unchanged.',
+      );
+    }
+  }, [selectedGame, eventName, buildPgn]);
 
   // ── games-list overview scan ─────────────────────────────────────────────
   // One quick eval per game (final position) for the Games list. Runs only while
@@ -587,7 +665,7 @@ export default function Reader() {
         }
 
         // The terminal check runs for a STORED position too, which it did not
-        // used to. Games added by addPlayedGame / addStudyCopy bank the raw
+        // used to. Games added by addPlayedGame / addBlankGame bank the raw
         // final position, and when that is a mate the engine returns nothing —
         // so those games sat at "–" permanently, no matter how often the scan
         // ran over them. Checking here fixes them on the next pass and banks the
@@ -779,6 +857,8 @@ export default function Reader() {
             blackLabel={current?.blackLabel}
             onPgnLoad={handlePgnLoad}
             onGamesLoad={handleGamesLoad}
+            onRequestSave={() => setSaveOpen(true)}
+            onShare={handleShare}
             onNewBlankBoard={handleNewBlankBoard}
             moveEvals={moveEvals}
             moveLines={moveLines}
@@ -808,6 +888,16 @@ export default function Reader() {
             onNewBlankBoard={handleNewBlankBoard}
           />
         </View>
+
+        <SaveSheet
+          visible={saveOpen}
+          defaults={saveDefaults}
+          busy={saving}
+          canShare
+          onSave={handleSave}
+          onShare={handleShare}
+          onClose={() => setSaveOpen(false)}
+        />
 
         <StudySettingsSheet
           visible={settingsOpen}

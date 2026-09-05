@@ -107,7 +107,20 @@ const Row = memo(function Row({
   onSelect: (id: string) => void;
 }) {
   const h = game.headers;
-  const sub = [h.event, h.date].filter(Boolean).join(' · ');
+  const players =
+    h.white || h.black
+      ? `${h.white ?? 'White'}${h.whiteElo ? ` (${h.whiteElo})` : ''}  vs  ` +
+        `${h.black ?? 'Black'}${h.blackElo ? ` (${h.blackElo})` : ''}`
+      : null;
+  // A study is titled by its NAME — the whole reason it is given one. "White vs
+  // Black" said nothing about which study it was, and told you even less when
+  // several came off the same game. The players are still worth showing, so
+  // they move to the second line rather than disappearing.
+  const named = !!h.event && (game.fileId === STUDY_FILE_ID || !players);
+  const title = named ? (h.event as string) : (players ?? 'White  vs  Black');
+  const sub = named
+    ? [players, h.date].filter(Boolean).join(' · ')
+    : [h.event, h.date].filter(Boolean).join(' · ');
   return (
     <Pressable
       style={[s.row, selected && s.rowSelected]}
@@ -116,11 +129,7 @@ const Row = memo(function Row({
       <Text style={s.num}>{index + 1}</Text>
       <View style={s.namesWrap}>
         <Text style={s.names} numberOfLines={1}>
-          {h.white || 'White'}
-          {h.whiteElo ? ` (${h.whiteElo})` : ''}
-          {'  vs  '}
-          {h.black || 'Black'}
-          {h.blackElo ? ` (${h.blackElo})` : ''}
+          {title}
         </Text>
         {sub ? (
           <Text style={s.sub} numberOfLines={1}>

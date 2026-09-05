@@ -40,6 +40,8 @@ export type StudyTreeApi = {
   line: string[];
   /** Every line in the tree, for the move list. */
   lines: TreeLine[];
+  /** The tree itself — what Save serialises to PGN. */
+  tree: StudyTree;
   /** True once this game's stored tree has been read back. */
   ready: boolean;
   /** WHICH game the loaded tree belongs to. `ready` alone is not enough: it is
@@ -317,6 +319,7 @@ export function useStudyTree({
   return {
     line,
     lines,
+    tree,
     nodeFens,
     childrenAt,
     ready,

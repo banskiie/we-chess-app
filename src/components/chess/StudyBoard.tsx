@@ -619,6 +619,11 @@ export type StudyBoardProps = {
   // Called when a MULTI-game PGN database is loaded — the host lists the games
   // under the "Games" tab and picks which one to show (see reader.tsx).
   onGamesLoad?: (games: { pgn: string; headers: PgnHeaders }[], fileName?: string) => void;
+  // Opens the host's Save window — "keep this board, under a name". The host
+  // owns it because saving is a library operation, not a board one.
+  onRequestSave?: () => void;
+  // Send the board out as PGN, variations included.
+  onShare?: () => void;
   // Called when the viewer asks for an empty board to play their own moves on.
   // Offered from the PGN editor because that is where "where does a game come
   // from" is already answered; the host makes the game and opens it.
@@ -725,6 +730,8 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
     pgnEditable = true,
     onPgnLoad,
     onGamesLoad,
+    onRequestSave,
+    onShare,
     onNewBlankBoard,
     moveEvals,
     moveLines,
@@ -1867,6 +1874,39 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
           />
         </View>
 
+        {/* Keep what's on the board — the only thing that writes it to the
+            library, so nothing has to be decided the moment a piece moves. */}
+        {onRequestSave ? (
+          <Pressable
+            style={({ pressed }) => [
+              styles.depthBtn,
+              styles.barBtn,
+              pressed && styles.depthBtnPressed,
+            ]}
+            onPress={onRequestSave}
+            accessibilityLabel="Save this board"
+          >
+            <Ionicons name="save-outline" size={15} color={C.subtext} />
+          </Pressable>
+        ) : null}
+
+        {/* Send it on. Dropped on a narrow screen rather than letting the bar
+            overflow — the Save window offers the same action, and this bar must
+            never be the thing that gets cut off. */}
+        {onShare && screenWidth >= 350 ? (
+          <Pressable
+            style={({ pressed }) => [
+              styles.depthBtn,
+              styles.barBtn,
+              pressed && styles.depthBtnPressed,
+            ]}
+            onPress={onShare}
+            accessibilityLabel="Share this game as PGN"
+          >
+            <Ionicons name="share-social-outline" size={15} color={C.subtext} />
+          </Pressable>
+        ) : null}
+
         {/* Notes on the move currently on the board. Disabled at the start
             position, which is not a move and so has nothing to annotate. */}
         {onSaveNote ? (
@@ -2697,6 +2737,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingVertical: 2,
     paddingHorizontal: 6,
+    gap: 4,
     backgroundColor: C.card,
     borderTopWidth: 1,
     borderTopColor: C.border,
@@ -2723,7 +2764,10 @@ const styles = StyleSheet.create({
   depthBtnPressed: { backgroundColor: C.border },
   // Square rather than the depth pill's wider shape — it holds an icon, not a
   // number, and shouldn't read as a second badge.
-  notesBtn: { paddingHorizontal: 8, marginRight: 6 },
+  notesBtn: { paddingHorizontal: 8 },
+  // Icon-only pills. Narrower than the depth badge beside them, so four
+  // controls still fit next to the 44pt transport on a 360dp phone.
+  barBtn: { paddingHorizontal: 7 },
   notesBtnDisabled: { opacity: 0.35 },
   notesCount: { fontFamily: F.bold, fontSize: 11, color: C.subtext },
 
