@@ -123,7 +123,20 @@ export default function Settings() {
       {/* Account */}
       <Text style={styles.sectionLabel}>Account</Text>
       <View style={styles.section}>
-        <Pressable style={styles.row} onPress={confirmLogout}>
+        <Pressable
+          style={({ pressed }) => [styles.linkRow, pressed && styles.linkRowPressed]}
+          onPress={() => router.push('/account')}
+        >
+          <Ionicons name="person-circle-outline" size={20} color={C.text} />
+          <View style={styles.switchText}>
+            <Text style={styles.rowTitle}>{profile?.username ?? 'Your account'}</Text>
+            <Text style={styles.rowSubtitle}>
+              Change your username, email or password — or delete your account.
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={16} color={C.placeholder} />
+        </Pressable>
+        <Pressable style={[styles.row, styles.rowDivided]} onPress={confirmLogout}>
           <Text style={styles.rowTextDanger}>Log Out</Text>
         </Pressable>
       </View>
@@ -158,6 +171,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     backgroundColor: C.card,
   },
+  linkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    backgroundColor: C.card,
+  },
+  linkRowPressed: { backgroundColor: C.border },
+  rowDivided: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border },
   planRow: {
     flexDirection: 'row',
     alignItems: 'center',

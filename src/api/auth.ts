@@ -45,6 +45,26 @@ export type Profile = {
 export const getProfile = () =>
   api.get<Profile>("/auth/profile").then((r) => r.data)
 
+/**
+ * Change the password. The CURRENT one is required even though we are already
+ * authenticated — see the server: a borrowed token must not be able to lock the
+ * real owner out. The session survives, so this does not log you out.
+ */
+export const changePassword = (currentPassword: string, newPassword: string) =>
+  api
+    .patch<{ detail: string }>("/auth/password", { currentPassword, newPassword })
+    .then((r) => r.data)
+
+/**
+ * Delete the account for good. Password-confirmed for the same reason, and more
+ * so: it cannot be undone. Games the account played in survive with the other
+ * player intact.
+ *
+ * Axios sends a DELETE body under `data`, not as the second argument.
+ */
+export const deleteAccount = (password: string) =>
+  api.delete("/auth/profile", { data: { password } }).then(() => undefined)
+
 export const updateProfile = (
   data: Partial<
     Pick<Profile, "username" | "email" | "hideBroadcastName" | "allowLiveSpectate">
