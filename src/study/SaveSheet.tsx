@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -69,10 +71,15 @@ type Stage = 'choose' | 'game' | 'study';
  *
  * Structurally this mirrors the notes sheet in StudyBoard, which is the pattern
  * in this app that is known to take typing inside a Modal. It deliberately has
- * NO ScrollView and no KeyboardAvoidingView: on Android those swallow the
- * keyboard resize, so the sheet stops lifting and the field — and the Save
- * button under it — end up beneath the keyboard, unreachable. Every stage is
- * therefore kept short enough to need neither.
+ * NO ScrollView: on Android that swallows the keyboard resize, so the sheet
+ * stops lifting and the field — and the Save button under it — end up beneath
+ * the keyboard, unreachable. Every stage is kept short enough not to need one.
+ *
+ * The two platforms then need OPPOSITE things, which is why the root is
+ * conditional. Android resizes the window when the keyboard opens, so a plain
+ * View is already lifted and a KeyboardAvoidingView on top of that fights it.
+ * iOS does not resize at all — the keyboard overlays the app — so without a
+ * KeyboardAvoidingView a bottom sheet simply ends up underneath it.
  */
 export function SaveSheet({
   visible,
@@ -149,11 +156,15 @@ export function SaveSheet({
     });
   };
 
+  // See the note above: iOS needs the sheet lifted, Android must be left alone.
+  const Root = Platform.OS === 'ios' ? KeyboardAvoidingView : View;
+  const rootProps = Platform.OS === 'ios' ? ({ behavior: 'padding' } as const) : {};
+
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       {/* Backdrop is a SIBLING of the sheet, not its parent, so a tap on a
           field inside can't fall through and dismiss it mid-edit. */}
-      <View style={s.root}>
+      <Root style={s.root} {...rootProps}>
         <Pressable style={s.backdrop} onPress={busy ? undefined : onClose} />
         <View style={s.sheet}>
           <View style={s.handle} />
@@ -310,7 +321,7 @@ export function SaveSheet({
             </View>
           )}
         </View>
-      </View>
+      </Root>
     </Modal>
   );
 }
