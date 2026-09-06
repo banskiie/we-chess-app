@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Linking, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import CopyrightFooter from '@/components/CopyrightFooter';
@@ -9,6 +9,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { C, F } from '@/theme';
 
 import { getProfile, logout, updateProfile, type Profile } from '@/api/auth';
+import { PRIVACY_URL } from '@/config/env';
 
 export default function Settings() {
   const { isPremium, previewing } = usePremium();
@@ -138,6 +139,25 @@ export default function Settings() {
         </Pressable>
         <Pressable style={[styles.row, styles.rowDivided]} onPress={confirmLogout}>
           <Text style={styles.rowTextDanger}>Log Out</Text>
+        </Pressable>
+      </View>
+
+      {/* About. The privacy policy has to be reachable from inside the app,
+          not just from the store listing — see PRIVACY_URL. */}
+      <Text style={styles.sectionLabel}>About</Text>
+      <View style={styles.section}>
+        <Pressable
+          style={({ pressed }) => [styles.linkRow, pressed && styles.linkRowPressed]}
+          onPress={() => Linking.openURL(PRIVACY_URL)}
+        >
+          <Ionicons name="shield-checkmark-outline" size={20} color={C.text} />
+          <View style={styles.switchText}>
+            <Text style={styles.rowTitle}>Privacy policy</Text>
+            <Text style={styles.rowSubtitle}>
+              What we collect, who sees it, and how to remove it.
+            </Text>
+          </View>
+          <Ionicons name="open-outline" size={16} color={C.placeholder} />
         </Pressable>
       </View>
 

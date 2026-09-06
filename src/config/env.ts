@@ -9,6 +9,18 @@ export const ENV = {
   WEB_URL: process.env.EXPO_PUBLIC_WEB_URL ?? "https://live.we-chess.com",
 }
 
+const site = (path: string) => `${ENV.WEB_URL.replace(/[/]+$/, "")}${path}`
+
+/**
+ * The legal pages, both of which the app stores require to be reachable.
+ *
+ * Apple wants the privacy policy linked from INSIDE the app, not only in the
+ * store listing (guideline 5.1.1). Google wants an account-deletion page on the
+ * open web, usable by someone who has already uninstalled.
+ */
+export const PRIVACY_URL = site("/privacy")
+export const DELETE_ACCOUNT_URL = site("/delete-account")
+
 /** Public link a spectator can open to follow a live game. */
 export function watchUrl(gameId: string): string {
   return `${ENV.WEB_URL.replace(/\/+$/, "")}/watch/${gameId}`
