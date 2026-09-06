@@ -31,6 +31,7 @@ import { uciToMove } from '@/chess/uci';
 import { findOpening } from '@/chess/openings';
 import { pathKey, type TreeLine, type TreeMove } from '@/study/tree';
 import { positionKey } from '@/study/db';
+import { PREMIUM } from '@/components/PremiumGate';
 import { DEPTH_STEP, MAX_DEPTH, MIN_DEPTH } from '@/study/useStudySettings';
 import {
   evalToWhitePct,
@@ -619,11 +620,12 @@ export type StudyBoardProps = {
   // Called when a MULTI-game PGN database is loaded — the host lists the games
   // under the "Games" tab and picks which one to show (see reader.tsx).
   onGamesLoad?: (games: { pgn: string; headers: PgnHeaders }[], fileName?: string) => void;
-  // Hand the game to the server's engine instead of this phone's. Shown locked
-  // rather than hidden when the tier is missing — the host explains it.
+  // Hand the game to the server's engine instead of this phone's.
   onCloudAnalyze?: () => void;
   cloudStatus?: string | null;
-  cloudLocked?: boolean;
+  // Marks it as a feature that becomes premium later. It stays USABLE — the
+  // mark says what it will cost, not that you can't have it.
+  cloudPremiumSoon?: boolean;
   // The deepest search this account may ask for. Below MAX_DEPTH on the free
   // tier, where the popover's "+" turns into a lock rather than just greying
   // out — the difference between "that's the limit" and "that's the tier".
@@ -742,7 +744,7 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
     maxAnalysisDepth = MAX_DEPTH,
     onCloudAnalyze,
     cloudStatus,
-    cloudLocked,
+    cloudPremiumSoon,
     onRequestSave,
     onShare,
     onNewBlankBoard,
@@ -2280,22 +2282,21 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
                 style={({ pressed }) => [styles.cloudBtn, pressed && styles.cloudBtnPressed]}
                 disabled={!!cloudStatus || !!analysisProgress}
                 onPress={() => {
-                  if (!cloudLocked) setDepthOpen(false);
+                  setDepthOpen(false);
                   onCloudAnalyze();
                 }}
               >
                 {cloudStatus ? (
                   <ActivityIndicator size="small" color={C.subtext} />
                 ) : (
-                  <Ionicons
-                    name={cloudLocked ? 'lock-closed' : 'cloud-upload-outline'}
-                    size={14}
-                    color={C.subtext}
-                  />
+                  <Ionicons name="cloud-upload-outline" size={14} color={C.subtext} />
                 )}
                 <Text style={styles.cloudBtnText} numberOfLines={1}>
                   {cloudStatus ?? 'Analyse in the cloud'}
                 </Text>
+                {!cloudStatus && cloudPremiumSoon ? (
+                  <Ionicons name="star" size={11} color={PREMIUM} />
+                ) : null}
               </Pressable>
             ) : null}
           </View>

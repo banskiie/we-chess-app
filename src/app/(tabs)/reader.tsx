@@ -1003,7 +1003,7 @@ export default function Reader() {
             onAnalyze={handleAnalyze}
             onCloudAnalyze={handleCloudAnalyze}
             cloudStatus={cloudStatus}
-            cloudLocked={!settings.isPremium}
+            cloudPremiumSoon={settings.previewing}
           />
         </View>
 

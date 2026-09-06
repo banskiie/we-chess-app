@@ -11,7 +11,7 @@ import { C, F } from '@/theme';
 import { getProfile, logout, updateProfile, type Profile } from '@/api/auth';
 
 export default function Settings() {
-  const { isPremium } = usePremium();
+  const { isPremium, previewing } = usePremium();
   const queryClient = useQueryClient();
   const { data: profile } = useQuery({ queryKey: ['profile'], queryFn: getProfile });
 
@@ -58,19 +58,15 @@ export default function Settings() {
       <Text style={styles.sectionLabel}>Plan</Text>
       <View style={styles.section}>
         <View style={styles.planRow}>
-          <Ionicons
-            name={isPremium ? 'star' : 'star-outline'}
-            size={20}
-            color={isPremium ? PREMIUM : C.subtext}
-          />
+          <Ionicons name="star" size={20} color={PREMIUM} />
           <View style={styles.switchText}>
-            <Text style={[styles.rowTitle, isPremium && { color: PREMIUM }]}>
-              {isPremium ? 'We Chess Premium' : 'Free'}
+            <Text style={[styles.rowTitle, { color: PREMIUM }]}>
+              {previewing ? 'Everything unlocked' : 'We Chess Premium'}
             </Text>
             <Text style={styles.rowSubtitle}>
-              {isPremium
-                ? `Live games, downloads, deeper analysis and every board theme.`
-                : `${PREMIUM_FEATURES.length} extras are part of Premium, including watching live games and analysing in the cloud. There is nothing to buy yet.`}
+              {previewing
+                ? `All ${PREMIUM_FEATURES.length} Premium features are switched on while the app is being built. Anything marked "Soon" is what will need a subscription later.`
+                : 'Live games, downloads, deeper analysis and every board theme.'}
             </Text>
           </View>
         </View>

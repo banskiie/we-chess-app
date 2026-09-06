@@ -62,6 +62,9 @@ export type StudySettings = {
   // Tier ceilings, so the UI can show what is locked instead of pretending the
   // range simply ends there.
   isPremium: boolean;
+  /** Unlocked by the demo preview rather than by the account — the controls
+   *  stay usable but keep their "coming soon" mark. */
+  previewing: boolean;
   maxDepth: number;
   maxLines: number;
 };
@@ -77,7 +80,7 @@ export function useStudySettings(): StudySettings {
   // Read here rather than passed in by every screen: this is the one place the
   // depth and line count are decided, so it is the one place the ceiling on
   // them belongs.
-  const { isPremium, ready: premiumReady } = usePremium();
+  const { isPremium, previewing, ready: premiumReady } = usePremium();
   const [ready, setReady] = useState(false);
   const [panelsOpen, setPanelsOpenState] = useState(false);
   const [showArrows, setShowArrows] = useState(true);
@@ -177,6 +180,7 @@ export function useStudySettings(): StudySettings {
     scanDepth: Math.min(scanDepth, maxDepth),
     changeScanDepth,
     isPremium,
+    previewing,
     maxDepth,
     maxLines,
   };

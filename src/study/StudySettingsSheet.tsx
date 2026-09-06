@@ -1,9 +1,16 @@
 import { Modal, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { C, F } from '@/theme';
-import { PremiumTag } from '@/components/PremiumGate';
+import { PREMIUM, PremiumTag } from '@/components/PremiumGate';
 import { BOARD_THEMES, useBoardTheme } from '@/stores/boardThemeStore';
-import { DEPTH_STEP, MAX_DEPTH, MIN_DEPTH, type StudySettings } from './useStudySettings';
+import {
+  DEFAULT_MOVE_DEPTH,
+  DEFAULT_SCAN_DEPTH,
+  DEPTH_STEP,
+  MAX_DEPTH,
+  MIN_DEPTH,
+  type StudySettings,
+} from './useStudySettings';
 
 export type StudySettingsSheetProps = {
   visible: boolean;
@@ -36,7 +43,7 @@ export function StudySettingsSheet({
     changeMoveDepth,
     scanDepth,
     changeScanDepth,
-    isPremium,
+    previewing,
     maxDepth,
     maxLines,
   } = settings;
@@ -67,29 +74,22 @@ export function StudySettingsSheet({
           <View style={s.settingRow}>
             <Ionicons name="color-palette-outline" size={20} color={C.text} />
             <Text style={s.settingLabel}>Board</Text>
-            {!isPremium ? <PremiumTag /> : null}
+            {previewing ? <PremiumTag /> : null}
             <View style={s.swatches}>
               {BOARD_THEMES.map((t) => {
-                const locked = t.premium && !isPremium;
+                const marked = t.premium && previewing;
                 return (
                   <Pressable
                     key={t.id}
-                    disabled={locked}
                     onPress={() => setTheme(t.id)}
-                    accessibilityLabel={`${t.name} board${locked ? ' (premium)' : ''}`}
-                    style={[
-                      s.swatch,
-                      theme.id === t.id && s.swatchActive,
-                      locked && s.swatchLocked,
-                    ]}
+                    accessibilityLabel={`${t.name} board${marked ? ' (premium later)' : ''}`}
+                    style={[s.swatch, theme.id === t.id && s.swatchActive]}
                   >
                     <View style={[s.swatchHalf, { backgroundColor: t.colors.white }]} />
                     <View style={[s.swatchHalf, { backgroundColor: t.colors.black }]} />
-                    {locked ? (
-                      <View style={s.swatchLockWrap}>
-                        <Ionicons name="lock-closed" size={10} color="#FFFFFF" />
-                      </View>
-                    ) : null}
+                    {/* A corner dot, not a padlock: it says "this one becomes
+                        premium" without implying you cannot have it today. */}
+                    {marked ? <View style={s.swatchMark} /> : null}
                   </Pressable>
                 );
               })}
@@ -114,7 +114,7 @@ export function StudySettingsSheet({
           <View style={[s.settingRow, !showArrows && s.settingRowOff]}>
             <Ionicons name="git-branch-outline" size={20} color={C.text} />
             <Text style={s.settingLabel}>Best lines</Text>
-            {!isPremium ? <PremiumTag /> : null}
+            {previewing ? <PremiumTag /> : null}
             {/* Locked choices stay on screen, marked, rather than the control
                 quietly having fewer of them — a range that just ends looks
                 like the app's limit rather than the tier's. */}
@@ -151,7 +151,7 @@ export function StudySettingsSheet({
           <View style={[s.settingRow, !showScanDepth && s.settingRowLast]}>
             <Ionicons name="pulse-outline" size={20} color={C.text} />
             <Text style={s.settingLabel}>Move analysis depth</Text>
-            {!isPremium && moveDepth >= maxDepth ? <PremiumTag /> : null}
+            {previewing && moveDepth > DEFAULT_MOVE_DEPTH ? <PremiumTag /> : null}
             <DepthStepper value={moveDepth} onChange={changeMoveDepth} max={maxDepth} />
           </View>
 
@@ -159,7 +159,7 @@ export function StudySettingsSheet({
             <View style={[s.settingRow, s.settingRowLast]}>
               <Ionicons name="list-outline" size={20} color={C.text} />
               <Text style={s.settingLabel}>Games list depth</Text>
-              {!isPremium && scanDepth >= maxDepth ? <PremiumTag /> : null}
+              {previewing && scanDepth > DEFAULT_SCAN_DEPTH ? <PremiumTag /> : null}
               <DepthStepper value={scanDepth} onChange={changeScanDepth} max={maxDepth} />
             </View>
           ) : null}
@@ -284,17 +284,15 @@ const s = StyleSheet.create({
     borderColor: 'transparent',
   },
   swatchActive: { borderColor: C.accent },
-  swatchLocked: { opacity: 0.55 },
   swatchHalf: { flex: 1 },
-  swatchLockWrap: {
+  swatchMark: {
     position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.35)',
+    top: 2,
+    right: 2,
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: PREMIUM,
   },
   segmentActive: { backgroundColor: C.accent },
   segmentText: { fontFamily: F.bold, fontSize: 14, color: C.subtext },

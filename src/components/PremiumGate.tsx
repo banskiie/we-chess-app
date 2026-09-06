@@ -68,15 +68,37 @@ export function PremiumGate({
         <Text style={s.ctaText}>Upgrade — coming soon</Text>
       </Pressable>
       <Text style={s.foot}>
-        There is nothing to buy yet. Ask an administrator to switch premium on
-        for your account while this is being built.
+        Nothing to buy yet — everything above is switched on while the app is
+        being built. These are the features that will need a subscription later.
       </Text>
     </ScrollView>
   );
 }
 
-/** A small "premium" mark for a locked row inside an otherwise usable screen. */
-export function PremiumTag({ label = 'Premium' }: { label?: string }) {
+/**
+ * A one-line strip for a whole screen that is free today and premium later.
+ * Sits above the content rather than in place of it — the feature works, this
+ * only says what it will cost.
+ */
+export function PremiumPreviewBar({ text }: { text: string }) {
+  return (
+    <View style={s.bar}>
+      <Ionicons name="star" size={12} color={PREMIUM} />
+      <Text style={s.barText} numberOfLines={1}>
+        {text}
+      </Text>
+    </View>
+  );
+}
+
+/**
+ * A small mark on a control that BECOMES premium later.
+ *
+ * "Soon" rather than "Premium" while the demo has everything unlocked: the
+ * point is to show where the tier will fall without implying the control is
+ * unavailable, which it isn't.
+ */
+export function PremiumTag({ label = 'Soon' }: { label?: string }) {
   return (
     <View style={s.tag}>
       <Ionicons name="star" size={10} color={PREMIUM} />
@@ -150,6 +172,17 @@ const s = StyleSheet.create({
     lineHeight: 17,
   },
 
+  bar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    backgroundColor: PREMIUM_MUTED,
+    borderBottomWidth: 1,
+    borderBottomColor: PREMIUM,
+  },
+  barText: { flex: 1, fontFamily: F.semiBold, fontSize: 11.5, color: PREMIUM },
   tag: {
     flexDirection: 'row',
     alignItems: 'center',

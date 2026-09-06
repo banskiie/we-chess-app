@@ -15,7 +15,7 @@ import { useQuery } from '@tanstack/react-query';
 
 import { getLiveGamesWithOnline, type LiveGame } from '@/api/live';
 import { usePremium } from '@/hooks/usePremium';
-import { PremiumGate } from '@/components/PremiumGate';
+import { PremiumGate, PremiumPreviewBar } from '@/components/PremiumGate';
 import { C, F } from '@/theme';
 
 // How often the list re-reads while it is on screen. Short enough that a game
@@ -32,7 +32,7 @@ const POLL_MS = 10_000;
  * buys.
  */
 export default function Live() {
-  const { isPremium, ready } = usePremium();
+  const { isPremium, previewing, ready } = usePremium();
   const focused = useIsFocused();
 
   const { data, isPending, isError, refetch, isRefetching } = useQuery({
@@ -75,6 +75,9 @@ export default function Live() {
 
   return (
     <SafeAreaView style={s.container} edges={['top']}>
+      {previewing ? (
+        <PremiumPreviewBar text="Watching live games will be a Premium feature" />
+      ) : null}
       <View style={s.header}>
         <Text style={s.title}>Live</Text>
         <Text style={s.count}>
