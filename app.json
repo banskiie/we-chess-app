@@ -7,6 +7,10 @@
     "icon": "./assets/images/icon.png",
     "scheme": "wechessapp",
     "userInterfaceStyle": "automatic",
+    "ios": {
+      "bundleIdentifier": "com.anonymous.wechessapp",
+      "supportsTablet": false
+    },
     "android": {
       "adaptiveIcon": {
         "backgroundColor": "#1B2026",
