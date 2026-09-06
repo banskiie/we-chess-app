@@ -669,9 +669,25 @@ export async function addPlayedGame(row: {
 
 /** Marks a game that was started from an empty board rather than imported. */
 const BLANK_ID_PREFIX = 'blank-';
+/** Marks a row the SAVE window created (see saveLibraryEntry). */
+const SAVED_ID_PREFIX = 'saved-';
 
 export function isBlankBoardId(gameId: string): boolean {
   return gameId.startsWith(BLANK_ID_PREFIX);
+}
+
+/**
+ * Whether this row is one the viewer MADE here — a board started from scratch,
+ * or an entry the Save window wrote — as opposed to one that arrived from
+ * somewhere: an imported PGN, or a game pulled from their online history.
+ *
+ * This is what decides whether Save rewrites a row or copies it. It cannot be
+ * the row's GROUP: saving as a game moves it into "My Games", which also holds
+ * real match history that a save must never overwrite. The id says where a row
+ * came from; the group only says where it sits now.
+ */
+export function isOwnEntryId(gameId: string): boolean {
+  return gameId.startsWith(BLANK_ID_PREFIX) || gameId.startsWith(SAVED_ID_PREFIX);
 }
 
 /**
@@ -726,7 +742,7 @@ export async function saveLibraryEntry(entry: {
   const now = Date.now();
   const id =
     entry.id ??
-    `saved-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    `${SAVED_ID_PREFIX}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   const headers = JSON.stringify(entry.headers ?? {});
 
   await db.withTransactionAsync(async () => {

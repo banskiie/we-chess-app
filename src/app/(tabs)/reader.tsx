@@ -28,6 +28,7 @@ import {
   getEval,
   getEvals,
   isBlankBoardId,
+  isOwnEntryId,
   listFiles,
   positionKey,
   listGames,
@@ -581,11 +582,20 @@ export default function Reader() {
           p.kind === 'game'
             ? { id: PLAYED_FILE_ID, name: PLAYED_FILE_NAME }
             : { id: STUDY_FILE_ID, name: STUDY_FILE_NAME };
-        // Rows in "For Study" are the ones you made, so a save rewrites them
-        // where they stand rather than leaving the old copy behind. Anything
-        // else — an imported file, a game off your history — is left exactly as
-        // it came, and the save lands as its own entry beside it.
-        const rewriteId = selectedGame?.fileId === STUDY_FILE_ID ? selectedGame.id : null;
+        // A row you MADE — a board started from scratch, or a previous save —
+        // is rewritten where it stands, so saving twice renames one entry
+        // rather than piling up copies of the same game. Anything that arrived
+        // from somewhere (an imported PGN, a game off your online history) is
+        // left exactly as it came and the save lands beside it.
+        //
+        // Decided by the ID, not the GROUP: saving as a game moves the row into
+        // "My Games", which also holds real match history — so a group check
+        // would either overwrite that history or, as it did, make every re-save
+        // a duplicate. The legacy "-study" copies are covered by the group.
+        const own =
+          !!selectedGame &&
+          (isOwnEntryId(selectedGame.id) || selectedGame.fileId === STUDY_FILE_ID);
+        const rewriteId = own ? selectedGame.id : null;
         const id = await saveLibraryEntry({
           id: rewriteId,
           fileId: target.id,
