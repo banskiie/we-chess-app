@@ -91,6 +91,12 @@ const PANELS_MIN_HEIGHT = 150;
 // than a scrollable column, and a screen this short is out of scope anyway.
 const MIN_BOARD_SIZE = 200;
 
+// One stable identity for "the host tracks games but has none open" — the
+// scratch board you get with an empty library. Any constant works; it only has
+// to be the same value on every render, so the board is not re-identified (and
+// reset) every time a piece moves. See gameIdentity below.
+const NO_GAME = '__no_game__';
+
 // Engine move arrows, drawn as single translucent polygons — one shape means
 // one uniform wash of colour, so the pieces underneath stay readable through it.
 const ARROW_OPACITY = 0.55;
@@ -1122,9 +1128,17 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
   // Keyed on gameKey, not on `moves`. Once a line can be re-projected — playing
   // a variation, switching branches — `moves` changes identity constantly
   // WITHIN one game, and resetting to ply 0 on each of those would throw the
-  // board back to the start every time you moved a piece. Hosts that never
-  // re-project pass no gameKey and fall back to the old identity check.
-  const gameIdentity = gameKey ?? moves;
+  // board back to the start every time you moved a piece.
+  //
+  // UNDEFINED and NULL mean different things here, and collapsing them was a
+  // bug: `gameKey ?? moves` sent both down the legacy path.
+  //   • undefined — the host does not track games at all (the view-only board).
+  //     Falling back to `moves` is right: it is the only identity available.
+  //   • null — the host DOES track games and simply has none open, which is the
+  //     scratch board you get with an empty library. That board is interactive,
+  //     so `moves` changes with every piece you move — and the fallback then
+  //     reset the board to the start on each one.
+  const gameIdentity = gameKey === undefined ? moves : (gameKey ?? NO_GAME);
   useEffect(() => {
     setBoardFen(initialFen);
     setBoardKey((k) => k + 1);
