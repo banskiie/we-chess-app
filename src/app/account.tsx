@@ -25,7 +25,7 @@ import {
   updateProfile,
   type Profile,
 } from '@/api/auth';
-import { C, F } from '@/theme';
+import { C, F, MAX_CONTENT_WIDTH } from '@/theme';
 
 /**
  * Account details: who you are, your password, and the way out.
@@ -330,7 +330,13 @@ const s = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingTop: 6 },
   back: { flexDirection: 'row', alignItems: 'center' },
   backText: { fontFamily: F.semiBold, fontSize: 15, color: C.text },
-  content: { paddingHorizontal: 24, paddingBottom: 48 },
+  content: {
+    paddingHorizontal: 24,
+    paddingBottom: 48,
+    width: '100%',
+    maxWidth: MAX_CONTENT_WIDTH,
+    alignSelf: 'center',
+  },
   title: { fontFamily: F.bold, fontSize: 28, color: C.text, marginTop: 14, marginBottom: 24 },
   loading: { marginTop: 40 },
 

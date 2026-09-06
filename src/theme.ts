@@ -24,6 +24,15 @@ export const C = {
   studyMuted: "#1E2B3B",
 }
 
+/**
+ * How wide a column of text or settings rows is allowed to get.
+ *
+ * A phone never reaches it. A tablet does, and without it every list row runs
+ * the full width of the screen with its label on the far left and its control
+ * on the far right — technically responsive, unreadable in practice.
+ */
+export const MAX_CONTENT_WIDTH = 760
+
 export const F = {
   regular: "SourceSansPro_400Regular",
   semiBold: "SourceSansPro_600SemiBold",

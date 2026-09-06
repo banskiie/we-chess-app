@@ -16,7 +16,7 @@ import { useQuery } from '@tanstack/react-query';
 import { getLiveGamesWithOnline, type LiveGame } from '@/api/live';
 import { usePremium } from '@/hooks/usePremium';
 import { PremiumGate, PremiumPreviewBar } from '@/components/PremiumGate';
-import { C, F } from '@/theme';
+import { C, F, MAX_CONTENT_WIDTH } from '@/theme';
 
 // How often the list re-reads while it is on screen. Short enough that a game
 // starting mid-session shows up without a pull, long enough that idling on this
@@ -89,7 +89,7 @@ export default function Live() {
         data={data ?? []}
         keyExtractor={(g) => g.id}
         renderItem={({ item }) => <LiveRow game={item} onPress={open} />}
-        contentContainerStyle={(data?.length ?? 0) === 0 && s.emptyWrap}
+        contentContainerStyle={[s.listContent, (data?.length ?? 0) === 0 && s.emptyWrap]}
         refreshControl={
           <RefreshControl
             refreshing={isRefetching}
@@ -148,6 +148,9 @@ function LiveRow({ game, onPress }: { game: LiveGame; onPress: (g: LiveGame) => 
 
 const s = StyleSheet.create({
   container: { flex: 1, backgroundColor: C.bg },
+  // The list is a column of rows, so it gets the same cap as the other columns
+  // rather than spreading two names across a tablet's whole width.
+  listContent: { width: '100%', maxWidth: MAX_CONTENT_WIDTH, alignSelf: 'center' },
   centre: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   header: {
     flexDirection: 'row',

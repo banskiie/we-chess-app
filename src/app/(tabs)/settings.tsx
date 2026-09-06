@@ -6,7 +6,7 @@ import CopyrightFooter from '@/components/CopyrightFooter';
 import { PREMIUM, PREMIUM_FEATURES } from '@/components/PremiumGate';
 import { usePremium } from '@/hooks/usePremium';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { C, F } from '@/theme';
+import { C, F, MAX_CONTENT_WIDTH } from '@/theme';
 
 import { getProfile, logout, updateProfile, type Profile } from '@/api/auth';
 import { PRIVACY_URL } from '@/config/env';
@@ -169,7 +169,17 @@ export default function Settings() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: C.bg, paddingHorizontal: 24, paddingTop: 32 },
+  container: {
+    flex: 1,
+    backgroundColor: C.bg,
+    paddingHorizontal: 24,
+    paddingTop: 32,
+    // Centred and capped, so a tablet reads as a column rather than stretching
+    // every row from edge to edge.
+    width: '100%',
+    maxWidth: MAX_CONTENT_WIDTH,
+    alignSelf: 'center',
+  },
   title: { fontFamily: F.bold, fontSize: 28, color: C.text, marginBottom: 28 },
   sectionLabel: {
     fontFamily: F.semiBold,

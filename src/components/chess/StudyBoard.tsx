@@ -10,7 +10,23 @@ import {
   useRef,
   useState,
 } from 'react';
-import { ActivityIndicator, Animated, Easing, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, ToastAndroid, useWindowDimensions, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Animated,
+  Easing,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  ToastAndroid,
+  useWindowDimensions,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
 import { Chess } from 'chess.js';
 import { ChessboardRef, type MoveResult } from 'react-native-chessboard';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -90,6 +106,16 @@ const PANELS_MIN_HEIGHT = 150;
 // Past this the board stops giving ground: a board too small to read is worse
 // than a scrollable column, and a screen this short is out of scope anyway.
 const MIN_BOARD_SIZE = 200;
+
+// Past this width the column layout stops making sense: the board grows to fill
+// a screen it does not need, and the move list is squeezed into a strip beneath
+// it. ~700dp is a small tablet in portrait, and a large phone in landscape —
+// both of which have room to put the detail BESIDE the board instead of under
+// it. Below it, nothing changes at all.
+const WIDE_MIN_WIDTH = 700;
+// How much of a wide screen the board column takes. The rest goes to the
+// panels, which need enough width for a PV line to be readable.
+const WIDE_BOARD_FRACTION = 0.55;
 
 // One stable identity for "the host tracks games but has none open" — the
 // scratch board you get with an empty library. Any constant works; it only has
@@ -803,16 +829,34 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
   // everything below it. In portrait with the panels closed, width still wins
   // and nothing changes.
   const [availableHeight, setAvailableHeight] = useState(0);
+
+  // On a wide screen the details sit BESIDE the board rather than under it, so
+  // they stop competing for the same vertical space. Only when they are open,
+  // though: with them closed there is nothing to put in a second column, and a
+  // board using the full width is the better use of the screen.
+  const isWide = screenWidth >= WIDE_MIN_WIDTH;
+  const twoColumn = isWide && panelsOpen;
+
   const heightBudget =
     availableHeight > 0
       ? availableHeight -
         PLAYER_ROWS_HEIGHT -
         PANEL_TOGGLE_HEIGHT -
         CONTROLS_HEIGHT -
-        (panelsOpen ? PANELS_MIN_HEIGHT : 0)
+        // Reserved only when the panels are stacked BELOW the board. Side by
+        // side they take no height from it.
+        (panelsOpen && !twoColumn ? PANELS_MIN_HEIGHT : 0)
       : Infinity;
+
+  // Two-column takes its width from the SCREEN, not from a measured section:
+  // the board column's width is derived from the board, so measuring it to size
+  // the board would be circular.
+  const boardColumnWidth = Math.floor(screenWidth * WIDE_BOARD_FRACTION);
+  const widthBudget = twoColumn
+    ? boardColumnWidth - evalBarSpace
+    : sectionSize.width - evalBarSpace;
   const boardSize = Math.floor(
-    Math.max(MIN_BOARD_SIZE, Math.min(sectionSize.width - evalBarSpace, heightBudget)),
+    Math.max(MIN_BOARD_SIZE, Math.min(widthBudget, heightBudget)),
   );
   const boardSizeRef = useRef(boardSize);
   useEffect(() => {
@@ -1700,6 +1744,11 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
       // room there is would just be asking how big it already made itself.
       onLayout={(e) => setAvailableHeight(e.nativeEvent.layout.height)}
     >
+      {/* On a wide screen these two panes sit side by side; on a phone Pane
+          renders nothing at all, so the column below is byte-for-byte what it
+          always was. */}
+      <Pane on={twoColumn} style={styles.wideRow}>
+        <Pane on={twoColumn} style={[styles.wideLeft, { width: boardColumnWidth }]}>
       {/* Player rows + board (with eval bar), centered in the space above the
           bottom controls toolbar. */}
       <View
@@ -1762,7 +1811,9 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
           </View>
         )}
       </View>
+        </Pane>
 
+        <Pane on={twoColumn} style={styles.wideRight}>
       {/* Everything between the board and the playback bar is collapsible, and
           starts COLLAPSED. Opening a game should be a board, not a briefing —
           the eval numbers, candidate lines and move list are all things you go
@@ -1866,6 +1917,9 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
       {/* The "playback board" — the step controls at the BOTTOM. Flip and the
           arrow toggle live in the host's settings menu; loading a PGN is in its
           header. */}
+        </Pane>
+      </Pane>
+
       <View style={styles.controls}>
         {/* The transport keeps its own evenly-spaced group so adding the depth
             button beside it doesn't re-space the four step controls. */}
@@ -2475,6 +2529,27 @@ const MoveList = memo(function MoveList({
 
 // ── CtrlBtn ────────────────────────────────────────────────────────────────
 
+/**
+ * A wrapper that only exists when it is needed.
+ *
+ * On a wide screen it is a View that makes a column; on a phone it renders its
+ * children directly, so the layout below is unchanged — no extra node, no extra
+ * flex context to reason about. Writing the two layouts as separate JSX would
+ * have meant two copies of everything between the board and the playback bar.
+ */
+function Pane({
+  on,
+  style,
+  children,
+}: {
+  on: boolean;
+  style: StyleProp<ViewStyle>;
+  children: React.ReactNode;
+}) {
+  if (!on) return <>{children}</>;
+  return <View style={style}>{children}</View>;
+}
+
 function CtrlBtn({
   icon,
   disabled,
@@ -2545,6 +2620,15 @@ const styles = StyleSheet.create({
   // ...except when there's no move list to absorb the slack, in which case the
   // board should still sit centred rather than clinging to the top.
   boardSectionGrow: { flex: 1 },
+
+  // ── wide layout ──────────────────────────────────────────────────────────
+  // Board on the left, details on the right, playback bar full width beneath
+  // both. Only mounted above WIDE_MIN_WIDTH; a phone never sees these.
+  wideRow: { flex: 1, flexDirection: 'row', gap: 12, paddingHorizontal: 8 },
+  wideLeft: { justifyContent: 'center' },
+  // minWidth stops the panels collapsing to nothing if the board column is
+  // wide; flex lets them take whatever is left over.
+  wideRight: { flex: 1, minWidth: 240 },
   boardRow: {
     flexDirection: 'row',
     alignItems: 'stretch',
