@@ -64,6 +64,22 @@ let dbPromise: Promise<SQLiteTypes.SQLiteDatabase> | null = null;
 // empty one: analysis silently re-runs forever with nothing in the logs. Warn
 // once, loudly, so that failure mode is visible.
 let openFailureLogged = false;
+// The last open failure, kept so the UI can SAY the library is broken rather
+// than drawing it as empty. A warning in a console nobody can read on a
+// released build is not a diagnosis.
+let openFailure: string | null = null;
+
+/**
+ * Why the library could not be opened, or null if it opened (or has not been
+ * tried yet). "Empty" and "unreadable" look identical in the data; this is what
+ * tells them apart.
+ */
+export function persistenceError(): string | null {
+  if (!isPersistenceAvailable()) {
+    return 'This build has no storage module, so nothing can be saved.';
+  }
+  return openFailure;
+}
 
 /**
  * Opens (and migrates) the database once, reusing the connection thereafter.
@@ -76,9 +92,11 @@ export function getDb(): Promise<SQLiteTypes.SQLiteDatabase> {
     dbPromise = SQLite.openDatabaseAsync(DB_NAME)
       .then(async (db) => {
         await migrate(db);
+        openFailure = null; // a later retry succeeded — stop reporting the old one
         return db;
       })
       .catch((err) => {
+        openFailure = err instanceof Error ? err.message : String(err);
         if (!openFailureLogged) {
           openFailureLogged = true;
           console.warn(

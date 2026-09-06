@@ -181,6 +181,7 @@ export function GamesList({
   onSelect,
   onRemoveFile,
   onNewBlankBoard,
+  storageError,
 }: {
   files: LibraryFileRow[];
   games: GameRow[];
@@ -194,6 +195,10 @@ export function GamesList({
   onRemoveFile: (fileId: string) => void;
   /** Start a game from an empty board. Omitted in read-only contexts. */
   onNewBlankBoard?: () => void;
+  /** Why the library could not be read, if it could not. An empty library and
+   *  an unreadable one are identical in the data, so this is what separates
+   *  "you have not added anything yet" from "nothing you add will be kept". */
+  storageError?: string | null;
 }) {
   // Expanded by default when there's only one file — collapsing a library of
   // one just hides everything behind an extra tap.
@@ -304,14 +309,33 @@ export function GamesList({
         // The tab is reachable before anything is loaded, so say what to do
         // rather than showing an empty pane.
         ListEmptyComponent={
-          <View style={s.empty}>
-            <Ionicons name="folder-open-outline" size={28} color={C.placeholder} />
-            <Text style={s.emptyText}>Your library is empty</Text>
-            <Text style={s.emptyHint}>
-              Use the + button to add a PGN, or start from an empty board above.
-              Imported games stay here, so you only add a file once.
-            </Text>
-          </View>
+          storageError ? (
+            <View style={s.empty}>
+              <Ionicons name="warning-outline" size={28} color={C.danger} />
+              <Text style={[s.emptyText, { color: C.danger }]}>
+                Your library could not be opened
+              </Text>
+              <Text style={s.emptyHint}>
+                Games and analysis cannot be saved on this device, so this list
+                stays empty however much you add. Reinstalling the app usually
+                clears it.
+              </Text>
+              {/* The raw reason. Ugly, and worth it: without it a bug report is
+                  "the list is empty", which is the one thing already known. */}
+              <Text style={s.emptyDetail} selectable>
+                {storageError}
+              </Text>
+            </View>
+          ) : (
+            <View style={s.empty}>
+              <Ionicons name="folder-open-outline" size={28} color={C.placeholder} />
+              <Text style={s.emptyText}>Your library is empty</Text>
+              <Text style={s.emptyHint}>
+                Use the + button to add a PGN, or start from an empty board above.
+                Imported games stay here, so you only add a file once.
+              </Text>
+            </View>
+          )
         }
         // No getItemLayout: rows are now two different heights, and a wrong
         // layout estimate scrolls to the wrong place. Virtualisation still
@@ -359,6 +383,14 @@ const s = StyleSheet.create({
     fontSize: 13,
     color: C.placeholder,
     textAlign: 'center',
+  },
+  emptyDetail: {
+    fontFamily: F.regular,
+    fontSize: 11,
+    color: C.subtext,
+    textAlign: 'center',
+    marginTop: 10,
+    paddingHorizontal: 8,
   },
   scanStatus: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   scanText: { fontFamily: F.semiBold, fontSize: 12, color: C.subtext },

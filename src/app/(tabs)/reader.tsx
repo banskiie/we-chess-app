@@ -35,6 +35,7 @@ import {
   PLAYED_FILE_ID,
   PLAYED_FILE_NAME,
   putEval,
+  persistenceError,
   removePgnFile,
   saveLibraryEntry,
   setGameFinalFen,
@@ -130,6 +131,10 @@ export default function Reader() {
   const [tab, setTab] = useState<StudyTab>('board');
   const [evals, setEvals] = useState<Record<string, StoredEval>>({});
   const [scanId, setScanId] = useState<string | null>(null); // game being analyzed
+  // Set when the study database could not be opened. Checked after each library
+  // read rather than once at startup: the first read is what actually tries to
+  // open it, so asking before that would always say "fine".
+  const [storageError, setStorageError] = useState<string | null>(null);
 
   // Board settings, reachable from the gear in the header. Shared with the
   // post-game analysis screen, so depth carries between the two.
@@ -203,6 +208,11 @@ export default function Reader() {
   // the tab simply starts blank, as it did before persistence existed.
   const reloadLibrary = useCallback(async () => {
     const [f, g] = await Promise.all([listFiles(), listGames()]);
+    // Both of those swallow their errors and return empty, which is right per
+    // call and misleading in aggregate — so ask why, and say so if there is a
+    // reason. Otherwise a device that cannot save anything looks like a device
+    // with nothing saved.
+    setStorageError(persistenceError());
     setFiles(f);
     setGames(
       g.map((row) => ({
@@ -1030,6 +1040,7 @@ export default function Reader() {
             engineError={engine.errorMsg}
             onSelect={handleSelect}
             onNewBlankBoard={handleNewBlankBoard}
+            storageError={storageError}
           />
         </View>
 
