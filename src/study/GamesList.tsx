@@ -4,6 +4,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import type { PgnHeaders } from '@/chess/pgn';
 import type { StoredEval } from '@/study/analysisCache';
 import { PLAYED_FILE_ID, STUDY_FILE_ID } from '@/study/db';
+import { gameTitle } from '@/study/gameTitle';
 import { C, F } from '@/theme';
 
 export type GameRow = {
@@ -117,7 +118,7 @@ const Row = memo(function Row({
   // several came off the same game. The players are still worth showing, so
   // they move to the second line rather than disappearing.
   const named = !!h.event && (game.fileId === STUDY_FILE_ID || !players);
-  const title = named ? (h.event as string) : (players ?? 'White  vs  Black');
+  const title = gameTitle(h, game.fileId);
   const sub = named
     ? [players, h.date].filter(Boolean).join(' · ')
     : [h.event, h.date].filter(Boolean).join(' · ');

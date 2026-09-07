@@ -12,7 +12,8 @@ import {
   SourceSansPro_700Bold,
 } from '@expo-google-fonts/source-sans-pro';
 
-import { useAuth } from '@/stores/authStore';
+import { markUnlocked, useAuth } from '@/stores/authStore';
+import { hasPin } from '@/auth/pin';
 import { useBoardTheme } from '@/stores/boardThemeStore';
 import { getCurrentGame } from '@/api/games';
 import { initSounds } from '@/audio/sounds';
@@ -31,6 +32,7 @@ export default function RootLayout() {
   const hydrate = useAuth((s) => s.hydrate);
   const ready = useAuth((s) => s.ready);
   const token = useAuth((s) => s.token);
+  const unlocked = useAuth((s) => s.unlocked);
   const navState = useRootNavigationState();
   const resumedRef = useRef(false);
 
@@ -78,6 +80,17 @@ export default function RootLayout() {
       return;
     }
 
+    // A stored session guarded by a PIN: ask for it before anything else. The
+    // check is async, so the resume below waits for it rather than racing it
+    // into a screen the viewer has not unlocked yet.
+    if (!unlocked) {
+      hasPin().then((locked) => {
+        if (locked) router.replace('/unlock');
+        else markUnlocked();
+      });
+      return;
+    }
+
     // Once per app session (not on every navigation), check for a game the
     // user left mid-play — matchmade, custom-room waiting, or ongoing — and
     // drop them straight back into it. The server already ignores stale
@@ -93,7 +106,7 @@ export default function RootLayout() {
       .catch(() => {
         router.replace('/welcome');
       });
-  }, [navState?.key, ready, token]);
+  }, [navState?.key, ready, token, unlocked]);
 
   if (!fontsLoaded) return null;
 

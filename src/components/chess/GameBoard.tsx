@@ -50,6 +50,10 @@ export type GameBoardProps = {
   blackPlayerName?: string;
 
   onFlip?: () => void;
+  // This game is being broadcast right now. Worth saying on the board itself
+  // rather than only in a share sheet: the people playing are the ones who need
+  // to know they are being watched, and they are looking at the board.
+  live?: boolean;
   // Supplied only when the game is live and therefore has something to share.
   onShare?: () => void;
   onFinish?: (outcome: 'white-resigns' | 'black-resigns' | 'draw') => void;
@@ -83,6 +87,7 @@ const GameBoard = forwardRef<ChessboardRef, GameBoardProps>(
       gameOverMessage,
       onNewGame,
       onFlip,
+      live,
       onShare,
       onFinish,
       onSaveAndClose,
@@ -135,6 +140,12 @@ const GameBoard = forwardRef<ChessboardRef, GameBoardProps>(
             History and game-over render as absolute overlays on top. */}
         <View style={styles.content}>
           <View style={styles.boardTab}>
+            {live ? (
+              <View style={styles.liveBadge}>
+                <View style={styles.liveDot} />
+                <Text style={styles.liveText}>LIVE · anyone can watch this game</Text>
+              </View>
+            ) : null}
             {flipped ? whiteClock : blackClock}
             <View style={styles.board}>
               <ChessBoard
@@ -457,6 +468,26 @@ function MoveList({ history }: { history: ReadonlyArray<Move> }) {
 // ---------------------------------------------------------------------------
 
 const styles = StyleSheet.create({
+  // Red, and it says what "live" MEANS. A dot alone reads as decoration; the
+  // people at the board need to know they are being watched, not that something
+  // somewhere is switched on.
+  liveBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    alignSelf: 'center',
+    marginBottom: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,107,107,0.14)',
+    borderWidth: 1,
+    borderColor: C.danger,
+  },
+  liveDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: C.danger },
+  liveText: { fontFamily: F.bold, fontSize: 10.5, color: C.danger, letterSpacing: 0.3 },
+
   container: { flex: 1, backgroundColor: C.bg },
 
   content: { flex: 1 },

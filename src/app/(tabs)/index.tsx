@@ -342,20 +342,23 @@ export default function Games() {
             </Text>
           </View>
 
+          {/* Local leads. It is the one that always works — no opponent to
+              wait for, no connection to depend on — so it gets the top slot and
+              the filled green treatment, and Find Match sits under it. */}
           <View style={styles.actionBarButtons}>
-            <Pressable style={styles.onlineBtn} onPress={handleOnline}>
-              <Text style={styles.onlineBtnText}>Find Match</Text>
-            </Pressable>
             <Pressable
-              style={styles.localBtn}
+              style={styles.primaryBtn}
               onPress={handleLocal}
               disabled={navigating}
             >
               {navigating ? (
-                <ActivityIndicator size="small" color={C.subtext} />
+                <ActivityIndicator size="small" color="#A8D5B5" />
               ) : (
-                <Text style={styles.localBtnText}>Local</Text>
+                <Text style={styles.primaryBtnText}>Local</Text>
               )}
+            </Pressable>
+            <Pressable style={styles.secondaryBtn} onPress={handleOnline}>
+              <Text style={styles.secondaryBtnText}>Find Match</Text>
             </Pressable>
           </View>
         </View>
@@ -502,14 +505,14 @@ export default function Games() {
 
             <View style={styles.modalActions}>
               <Pressable
-                style={styles.onlineBtn}
+                style={styles.primaryBtn}
                 onPress={handleCreateRoom}
                 disabled={creatingRoom}
               >
                 {creatingRoom ? (
                   <ActivityIndicator size="small" color="#A8D5B5" />
                 ) : (
-                  <Text style={styles.onlineBtnText}>Create Online Room</Text>
+                  <Text style={styles.primaryBtnText}>Create Online Room</Text>
                 )}
               </Pressable>
               <Pressable
@@ -709,7 +712,10 @@ const styles = StyleSheet.create({
   actionBarLabel: { fontFamily: F.bold, fontSize: 20, color: C.text },
   actionBarButtons: { flexDirection: "column", gap: 8 },
 
-  onlineBtn: {
+  // Named for their WEIGHT, not their action — the green used to belong to
+  // Find Match, and tying the style to the action is what made swapping them a
+  // rename rather than a reorder.
+  primaryBtn: {
     backgroundColor: "#2D5A3D",
     borderWidth: 1,
     borderColor: "#4A8C62",
@@ -717,16 +723,16 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     alignItems: "center",
   },
-  onlineBtnText: { fontFamily: F.bold, color: "#A8D5B5", fontSize: 16 },
+  primaryBtnText: { fontFamily: F.bold, color: "#A8D5B5", fontSize: 16 },
 
-  localBtn: {
+  secondaryBtn: {
     borderWidth: 1,
     borderColor: C.border,
     paddingVertical: 12,
     borderRadius: 10,
     alignItems: "center",
   },
-  localBtnText: { fontFamily: F.semiBold, color: C.subtext, fontSize: 15 },
+  secondaryBtnText: { fontFamily: F.semiBold, color: C.subtext, fontSize: 15 },
 
   modalBackdrop: {
     flex: 1,

@@ -10,7 +10,11 @@ import { usePremium } from '@/hooks/usePremium';
 //     about only re-searches what hasn't already been done at least that deep.
 //   • scan depth — one eval per game for the Games list (its final position).
 //     Stays at 12: this runs across a whole library, where cost multiplies.
-export const DEFAULT_MOVE_DEPTH = 12;
+// 14, matching the free tier's ceiling: the depth most analysis actually runs
+// at, so the default is the best a free account can have rather than a step
+// below it. The games-list scan stays at 12 — that one runs across a whole
+// library, where the cost multiplies.
+export const DEFAULT_MOVE_DEPTH = 14;
 export const DEFAULT_SCAN_DEPTH = 12;
 // Below ~6 the engine's verdicts are close to noise; above ~22 a whole-game
 // sweep on a phone takes long enough to be impractical.

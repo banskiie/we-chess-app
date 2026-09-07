@@ -25,6 +25,7 @@ import {
   updateProfile,
   type Profile,
 } from '@/api/auth';
+import { clearPin, hasPin, isValidPin, setPin, PIN_MAX_LENGTH } from '@/auth/pin';
 import { C, F, MAX_CONTENT_WIDTH } from '@/theme';
 
 /**
@@ -82,6 +83,28 @@ export default function Account() {
     onError: (err: Error) =>
       Alert.alert('Could not change password', err.message || 'Please try again.'),
   });
+
+  // ── quick unlock ─────────────────────────────────────────────────────────
+  const [pinSet, setPinSet] = useState(false);
+  const [pin, setPinValue] = useState('');
+
+  useEffect(() => {
+    void hasPin().then(setPinSet);
+  }, []);
+
+  async function savePin() {
+    if (!isValidPin(pin)) return;
+    await setPin(pin);
+    setPinValue('');
+    setPinSet(true);
+    Alert.alert('PIN set', 'Next time you open We Chess, your PIN gets you straight in.');
+  }
+
+  async function removePin() {
+    await clearPin();
+    setPinSet(false);
+    Alert.alert('PIN removed', 'You will sign in with your password from now on.');
+  }
 
   // ── delete ───────────────────────────────────────────────────────────────
   const [deletePassword, setDeletePassword] = useState('');
@@ -211,6 +234,50 @@ export default function Account() {
                 busy={passwordMutation.isPending}
                 onPress={() => passwordMutation.mutate()}
               />
+
+              {/* ── quick unlock ── */}
+              <Text style={s.sectionLabel}>Quick unlock</Text>
+              {pinSet ? (
+                <>
+                  <View style={s.section}>
+                    <View style={[s.row, s.rowLast]}>
+                      <Text style={s.rowLabel}>PIN</Text>
+                      <Text style={s.pinSetText}>Set — you can unlock without your password</Text>
+                    </View>
+                  </View>
+                  <Action
+                    label="Remove PIN"
+                    icon="lock-open-outline"
+                    disabled={busy}
+                    onPress={removePin}
+                  />
+                </>
+              ) : (
+                <>
+                  <View style={s.section}>
+                    <Field
+                      label={`New PIN (4-${PIN_MAX_LENGTH} digits)`}
+                      value={pin}
+                      onChangeText={(t) => setPinValue(t.replace(/[^0-9]/g, ''))}
+                      keyboardType="number-pad"
+                      maxLength={PIN_MAX_LENGTH}
+                      secureTextEntry
+                      placeholder="••••"
+                      last
+                    />
+                  </View>
+                  <Text style={s.hint}>
+                    A PIN unlocks the session already on this phone — it is not a
+                    second password, and it only works on this device.
+                  </Text>
+                  <Action
+                    label="Set PIN"
+                    icon="keypad-outline"
+                    disabled={!isValidPin(pin) || busy}
+                    onPress={savePin}
+                  />
+                </>
+              )}
 
               {/* ── delete ── */}
               <Text style={[s.sectionLabel, s.dangerLabel]}>Danger zone</Text>
@@ -373,6 +440,7 @@ const s = StyleSheet.create({
     paddingVertical: 2,
   },
 
+  pinSetText: { fontFamily: F.regular, fontSize: 15, color: C.text },
   hint: {
     fontFamily: F.regular,
     fontSize: 12,

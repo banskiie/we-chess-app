@@ -1,6 +1,14 @@
-import { Share } from 'react-native';
+import { Platform, Share, ToastAndroid } from 'react-native';
 import { File, Paths } from 'expo-file-system';
+// The legacy module has the only API that can write to a user-chosen device
+// folder (Storage Access Framework) rather than through the share sheet.
+import * as LegacyFileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
+import * as SecureStore from 'expo-secure-store';
+
+// The folder the viewer picked once, so every later save goes there without
+// asking again. Same key StudyBoard's own download used, so the two share it.
+const DOWNLOAD_DIR_KEY = 'pgn_download_dir_uri';
 
 /** Turn anything into a filename a phone will accept. */
 function safeName(s: string): string {
@@ -9,18 +17,73 @@ function safeName(s: string): string {
 }
 
 /**
- * Hand a PGN to whatever the phone can send it with.
+ * Keep a copy on the device, in a folder the viewer chose.
+ *
+ * Android has no writable "Downloads" an app can reach directly — SAF is the
+ * only route, and it means asking for a folder the first time. That choice is
+ * remembered, so it is one prompt ever rather than one per save.
+ *
+ * Best-effort by design: this runs alongside sharing, and a refused permission
+ * or a folder that has since been revoked must not take the share down with it.
+ */
+export async function savePgnToDevice(pgn: string, name: string): Promise<boolean> {
+  const filename = `${safeName(name)}.pgn`;
+
+  if (Platform.OS !== 'android') {
+    // iOS has no equivalent: the share sheet's own "Save to Files" is the way,
+    // and it is already offered by the share below.
+    return false;
+  }
+
+  const writeInto = (dirUri: string) =>
+    LegacyFileSystem.StorageAccessFramework.createFileAsync(
+      dirUri,
+      filename,
+      // MUST be octet-stream, or SAF appends ".txt" to the .pgn name.
+      'application/octet-stream',
+    ).then((fileUri) => LegacyFileSystem.StorageAccessFramework.writeAsStringAsync(fileUri, pgn));
+
+  try {
+    const saved = await SecureStore.getItemAsync(DOWNLOAD_DIR_KEY);
+    if (saved) {
+      try {
+        await writeInto(saved);
+        ToastAndroid.show(`Saved ${filename}`, ToastAndroid.SHORT);
+        return true;
+      } catch {
+        // The folder was revoked or removed — fall through and ask again.
+      }
+    }
+    const perm = await LegacyFileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync();
+    if (!perm.granted) return false;
+    await SecureStore.setItemAsync(DOWNLOAD_DIR_KEY, perm.directoryUri);
+    await writeInto(perm.directoryUri);
+    ToastAndroid.show(`Saved ${filename}`, ToastAndroid.SHORT);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Hand a PGN to whatever the phone can send it with, and keep a copy.
  *
  * A FILE rather than a wall of text: a coach who receives a .pgn can open it in
  * their own board, which is the whole point of sending it. The message fallback
  * exists because the share sheet isn't guaranteed to be available, and a PGN
  * pasted into a chat is still better than nothing.
  *
+ * The device copy is written FIRST. Sharing suspends the app while the sheet is
+ * up, and on some devices the return never resolves — doing the save after that
+ * means it sometimes never happens.
+ *
  * Returns false when the viewer dismissed the sheet without sending, so the
  * caller can tell "cancelled" from "failed" — only the latter is worth a dialog.
  */
 export async function sharePgn(pgn: string, name: string): Promise<boolean> {
   const filename = `${safeName(name)}.pgn`;
+
+  await savePgnToDevice(pgn, name);
 
   if (await Sharing.isAvailableAsync()) {
     const file = new File(Paths.cache, filename);

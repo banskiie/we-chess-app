@@ -59,6 +59,7 @@ import {
   type SavePayload,
 } from '@/study/SaveSheet';
 import { sharePgn } from '@/study/sharePgn';
+import { gameTitle } from '@/study/gameTitle';
 import { useStudySettings } from '@/study/useStudySettings';
 import { C, F } from '@/theme';
 
@@ -525,9 +526,18 @@ export default function Reader() {
       ? selectedGame.headers.event
       : undefined;
 
+  // Whether saving COULD update what is open, which is what decides whether the
+  // Save window offers the choice at all. Imported files are excluded on
+  // purpose: overwriting one would let an edit contradict the file it came
+  // from, and re-importing would then silently disagree with the library.
+  const overwritable =
+    !!selectedGame &&
+    (isOwnEntryId(selectedGame.id) || selectedGame.fileId === STUDY_FILE_ID);
+
   const saveDefaults = useMemo<SaveDefaults>(() => {
     const h = selectedGame?.headers ?? {};
     return {
+      existingName: overwritable && selectedGame ? gameTitle(h, selectedGame.fileId) : undefined,
       white: h.white,
       black: h.black,
       date: h.date,
@@ -539,7 +549,7 @@ export default function Reader() {
           ? eventName
           : undefined,
     };
-  }, [selectedGame, eventName]);
+  }, [selectedGame, eventName, overwritable]);
 
   // What goes into the file. A game that was IMPORTED keeps the mainline it
   // came with — the headers you type describe that game, not the branch you
@@ -592,20 +602,16 @@ export default function Reader() {
           p.kind === 'game'
             ? { id: PLAYED_FILE_ID, name: PLAYED_FILE_NAME }
             : { id: STUDY_FILE_ID, name: STUDY_FILE_NAME };
-        // A row you MADE — a board started from scratch, or a previous save —
-        // is rewritten where it stands, so saving twice renames one entry
-        // rather than piling up copies of the same game. Anything that arrived
-        // from somewhere (an imported PGN, a game off your online history) is
-        // left exactly as it came and the save lands beside it.
+        // The viewer's choice, but only where it was actually offered: an
+        // entry you MADE can be rewritten, anything that arrived from somewhere
+        // (an imported PGN, a game off your online history) never is, so a save
+        // there always lands beside it.
         //
-        // Decided by the ID, not the GROUP: saving as a game moves the row into
-        // "My Games", which also holds real match history — so a group check
-        // would either overwrite that history or, as it did, make every re-save
-        // a duplicate. The legacy "-study" copies are covered by the group.
-        const own =
-          !!selectedGame &&
-          (isOwnEntryId(selectedGame.id) || selectedGame.fileId === STUDY_FILE_ID);
-        const rewriteId = own ? selectedGame.id : null;
+        // "Could this be overwritten" is decided by the ID, not the GROUP:
+        // saving as a game moves the row into "My Games", which also holds real
+        // match history — a group check would either overwrite that history or,
+        // as it once did, make every re-save a duplicate.
+        const rewriteId = overwritable && p.overwrite ? selectedGame!.id : null;
         const id = await saveLibraryEntry({
           id: rewriteId,
           fileId: target.id,
@@ -631,7 +637,7 @@ export default function Reader() {
         setSaving(false);
       }
     },
-    [selectedGame, eventName, buildPgn, current?.initialFen, tree.notes, reloadLibrary],
+    [selectedGame, eventName, buildPgn, current?.initialFen, tree.notes, reloadLibrary, overwritable],
   );
 
   // Send the board as it stands, saved or not — the point is to get it to a
@@ -648,9 +654,9 @@ export default function Reader() {
       Black: h.black,
       Result: h.result,
     });
-    const name =
-      eventName ??
-      (h.white || h.black ? `${h.white ?? 'White'} vs ${h.black ?? 'Black'}` : 'we-chess');
+    // The same rule the Games list titles by, so the file that arrives is
+    // called what you saw on screen.
+    const name = gameTitle(h, selectedGame?.fileId);
     try {
       await sharePgn(pgn, name);
       setSaveOpen(false);

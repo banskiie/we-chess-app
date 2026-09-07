@@ -14,11 +14,19 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { C, F } from '@/theme';
 
 /** What the viewer chose to save, and under what identity. */
-export type SavePayload =
+export type SavePayload = (
   | { kind: 'game'; white: string; black: string; date: string; result: string }
-  | { kind: 'study'; name: string };
+  | { kind: 'study'; name: string }
+) & {
+  /** Write back into the open entry rather than creating another one. Only
+   *  offered when there IS an existing entry to write back into. */
+  overwrite: boolean;
+};
 
 export type SaveDefaults = {
+  /** What the open entry is called, when saving could update it in place.
+   *  Absent means there is nothing to overwrite and the choice is not shown. */
+  existingName?: string;
   white?: string;
   black?: string;
   date?: string;
@@ -106,6 +114,10 @@ export function SaveSheet({
   const [result, setResult] = useState('*');
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
+  // Defaults to updating: someone who opened Save on a game they already saved
+  // almost always means "keep working on this one", and the alternative is a
+  // library slowly filling with near-identical copies.
+  const [overwrite, setOverwrite] = useState(true);
 
   // Refill from the open game every time the sheet is opened, not once on
   // mount: the sheet outlives the game it was opened for.
@@ -118,6 +130,7 @@ export function SaveSheet({
     setDate(defaults.date || todayPgnDate());
     setResult(defaults.result || '*');
     setName(defaults.name ?? '');
+    setOverwrite(true);
     // Deliberately keyed on `visible` alone — reacting to `defaults` would
     // overwrite what the viewer has typed as the library reloads underneath.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -138,7 +151,7 @@ export function SaveSheet({
     if (stage === 'study') {
       if (!name.trim()) return;
       setError(null);
-      onSave({ kind: 'study', name: name.trim() });
+      onSave({ kind: 'study', name: name.trim(), overwrite });
       return;
     }
     const d = normalizeDate(date);
@@ -153,6 +166,7 @@ export function SaveSheet({
       black: black.trim() || 'Black',
       date: d,
       result,
+      overwrite,
     });
   };
 
@@ -286,6 +300,24 @@ export function SaveSheet({
                 </>
               )}
 
+              {/* Only when there is something to overwrite. With no existing
+                  entry there is no decision to make, and an inert toggle is
+                  worse than no toggle. */}
+              {defaults.existingName ? (
+                <View style={s.targetRow}>
+                  <TargetOption
+                    label={`Update "${defaults.existingName}"`}
+                    selected={overwrite}
+                    onPress={() => setOverwrite(true)}
+                  />
+                  <TargetOption
+                    label="Save as new"
+                    selected={!overwrite}
+                    onPress={() => setOverwrite(false)}
+                  />
+                </View>
+              ) : null}
+
               {/* One line, always in the same place, so it can't push the
                   buttons around as it appears and disappears. */}
               <Text style={[s.hint, error ? s.hintError : null]} numberOfLines={2}>
@@ -323,6 +355,35 @@ export function SaveSheet({
         </View>
       </Root>
     </Modal>
+  );
+}
+
+/** One half of the update/new choice. A segmented pair, not a switch: both
+ *  options are named, so neither is the unlabelled "other" one. */
+function TargetOption({
+  label,
+  selected,
+  onPress,
+}: {
+  label: string;
+  selected: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      style={[s.target, selected && s.targetOn]}
+      onPress={onPress}
+      accessibilityState={{ selected }}
+    >
+      <Ionicons
+        name={selected ? 'radio-button-on' : 'radio-button-off'}
+        size={14}
+        color={selected ? C.accent : C.placeholder}
+      />
+      <Text style={[s.targetText, selected && s.targetTextOn]} numberOfLines={1}>
+        {label}
+      </Text>
+    </Pressable>
   );
 }
 
@@ -462,6 +523,23 @@ const s = StyleSheet.create({
   resultBtnOn: { backgroundColor: C.accent, borderColor: C.accent },
   resultText: { fontFamily: F.semiBold, fontSize: 13, color: C.subtext },
   resultTextOn: { color: '#1C1C1E' },
+
+  targetRow: { flexDirection: 'row', gap: 8, marginTop: 2 },
+  target: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 9,
+    paddingHorizontal: 10,
+    borderRadius: 9,
+    borderWidth: 1,
+    borderColor: C.border,
+    backgroundColor: C.card,
+  },
+  targetOn: { borderColor: C.accent },
+  targetText: { flex: 1, fontFamily: F.semiBold, fontSize: 12.5, color: C.subtext },
+  targetTextOn: { color: C.text },
 
   hint: {
     fontFamily: F.regular,
