@@ -2420,6 +2420,99 @@ const MoveList = memo(function MoveList({
   onSelectMove: (path: string[]) => void;
   onLongPressMove: (move: TreeMove) => void;
 }) {
+  // ── shape the walk output into rows ───────────────────────────────────────
+  //
+  // The tree gives back LINES; this list shows ROWS, one per full move, the way
+  // a scoresheet does. So the mainline is paired up here, and each variation is
+  // filed under the row it branches from rather than trailing the whole game.
+  const { rows, blocksByRow, trailing } = useMemo(() => {
+    const mainline = lines.find((l) => l.depth === 0)?.moves ?? [];
+
+    // Built by walking rather than by chunking in twos, because a game can
+    // start on Black (a position loaded from a FEN), which would put every
+    // later pair on the wrong side of the row.
+    const rows: { number: number; white?: TreeMove; black?: TreeMove }[] = [];
+    const rowOfPly: number[] = [];
+    for (const m of mainline) {
+      const last = rows[rows.length - 1];
+      if (m.whiteToMove) {
+        rows.push({ number: m.moveNumber, white: m });
+      } else if (last && last.number === m.moveNumber && !last.black) {
+        last.black = m;
+      } else {
+        rows.push({ number: m.moveNumber, black: m });
+      }
+      rowOfPly[m.ply] = rows.length - 1;
+    }
+
+    // walk() emits a variation and then, immediately after it, anything nested
+    // inside it. So a depth-1 line opens a block and every deeper line until the
+    // next depth-1 line belongs to it — which keeps a sub-variation with its
+    // parent instead of filing it under an unrelated mainline row.
+    const blocks: TreeLine[][] = [];
+    for (const line of lines) {
+      if (line.depth === 0) continue;
+      if (line.depth === 1) blocks.push([line]);
+      else if (blocks.length > 0) blocks[blocks.length - 1].push(line);
+    }
+
+    const blocksByRow = new Map<number, TreeLine[][]>();
+    const trailing: TreeLine[][] = [];
+    for (const block of blocks) {
+      // A variation stands in for the mainline move at the same ply, so it
+      // belongs under whichever row holds that move.
+      const ply = block[0].moves[0]?.ply ?? 0;
+      const row = rowOfPly[ply];
+      if (row == null) {
+        // Branches from beyond the end of the recorded game — nothing above to
+        // sit under, so they go after everything.
+        trailing.push(block);
+        continue;
+      }
+      const at = blocksByRow.get(row);
+      if (at) at.push(block);
+      else blocksByRow.set(row, [block]);
+    }
+
+    return { rows, blocksByRow, trailing };
+  }, [lines]);
+
+  const renderBlock = (block: TreeLine[]) =>
+    block.map((line) => (
+      <View
+        key={line.key}
+        style={[
+          styles.moveLine,
+          styles.moveLineVariation,
+          // Indent is capped: past a few levels the runs get too narrow to
+          // read, and a deep tree would otherwise march off the screen.
+          { paddingLeft: Math.min(line.depth, MAX_VARIATION_INDENT) * VARIATION_INDENT },
+        ]}
+      >
+        {line.moves.map((m, i) => {
+          // Numbered the way a PGN prints a variation: before White's move, and
+          // once at the head of a line that opens on Black's.
+          const label = m.whiteToMove ? `${m.moveNumber}.` : i === 0 ? `${m.moveNumber}…` : null;
+          return (
+            <Fragment key={m.key}>
+              {label ? <Text style={styles.moveNumVariation}>{label}</Text> : null}
+              <MoveCell
+                move={m}
+                variation
+                active={m.key === activeKey}
+                glyph={glyphs[m.key] ?? null}
+                pending={!!pending[m.key]}
+                noted={!!noted[m.key]}
+                chipYs={chipYs}
+                onSelectMove={onSelectMove}
+                onLongPressMove={onLongPressMove}
+              />
+            </Fragment>
+          );
+        })}
+      </View>
+    ));
+
   return (
     <View style={styles.moveList}>
       <View style={styles.moveListHeader}>
@@ -2458,74 +2551,122 @@ const MoveList = memo(function MoveList({
         contentContainerStyle={styles.moveScrollContent}
         showsVerticalScrollIndicator
       >
-        {lines.map((line) => (
-          <View
-            key={line.key}
-            style={[
-              styles.moveLine,
-              // Indent is capped: past a few levels the runs get too narrow to
-              // read, and a deep tree would otherwise march off the screen.
-              line.depth > 0 && {
-                paddingLeft: Math.min(line.depth, MAX_VARIATION_INDENT) * VARIATION_INDENT,
-              },
-              line.depth > 0 && styles.moveLineVariation,
-            ]}
-          >
-            {line.moves.map((m, i) => {
-              const active = m.key === activeKey;
-              const glyph = glyphs[m.key] ?? null;
-              // Number the move where a PGN would: before White's move, and once
-              // at the head of a line that starts on Black's.
-              const label = m.whiteToMove
-                ? `${m.moveNumber}.`
-                : i === 0
-                  ? `${m.moveNumber}…`
-                  : null;
-              return (
-                <Fragment key={m.key}>
-                  {label ? (
-                    <Text style={[styles.moveNum, line.depth > 0 && styles.moveNumVariation]}>
-                      {label}
-                    </Text>
-                  ) : null}
-                  <Pressable
-                    onLayout={(e) => {
-                      chipYs.current[m.key] = e.nativeEvent.layout.y;
-                    }}
-                    onPress={() => onSelectMove(m.path)}
-                    // Long-press is where deleting and promoting live; the host
-                    // decides what's offered, since only IT knows whether this
-                    // move is the viewer's or the game's.
-                    onLongPress={() => onLongPressMove(m)}
-                    delayLongPress={350}
-                    style={[styles.moveChip, active && styles.moveChipActive]}
-                  >
-                    <Text
-                      style={[
-                        styles.moveSan,
-                        line.depth > 0 && styles.moveSanVariation,
-                        active && styles.moveSanActive,
-                      ]}
-                    >
-                      {m.san}
-                      {glyph ? (
-                        <Text style={{ color: GLYPH_COLOR[glyph] }}>{GLYPH_TEXT[glyph]}</Text>
-                      ) : null}
-                      {noted[m.key] ? <Text style={styles.moveNoteMark}>{"●"}</Text> : null}
-                    </Text>
-                    {/* Sits where the glyph would go, so a move being analysed
-                        reads as "verdict pending" rather than "verdict: fine". */}
-                    {pending[m.key] ? <MoveDot /> : null}
-                  </Pressable>
-                </Fragment>
-              );
-            })}
-          </View>
+        {rows.map((row, i) => (
+          <Fragment key={`${row.number}-${i}`}>
+            {/* One full move per row: number, White, Black. Zebra striping
+                rather than rules — at this row height a border per line reads
+                as a grid, and the eye only needs help tracking across. */}
+            <View style={[styles.moveRow, i % 2 === 1 && styles.moveRowAlt]}>
+              <Text style={styles.moveRowNum}>{row.number}.</Text>
+              {row.white ? (
+                <MoveCell
+                  move={row.white}
+                  active={row.white.key === activeKey}
+                  glyph={glyphs[row.white.key] ?? null}
+                  pending={!!pending[row.white.key]}
+                  noted={!!noted[row.white.key]}
+                  chipYs={chipYs}
+                  onSelectMove={onSelectMove}
+                  onLongPressMove={onLongPressMove}
+                />
+              ) : (
+                // Keeps Black in its own column when a line opens on Black.
+                <View style={styles.moveCell} />
+              )}
+              {row.black ? (
+                <MoveCell
+                  move={row.black}
+                  active={row.black.key === activeKey}
+                  glyph={glyphs[row.black.key] ?? null}
+                  pending={!!pending[row.black.key]}
+                  noted={!!noted[row.black.key]}
+                  chipYs={chipYs}
+                  onSelectMove={onSelectMove}
+                  onLongPressMove={onLongPressMove}
+                />
+              ) : (
+                <View style={styles.moveCell} />
+              )}
+            </View>
+            {(blocksByRow.get(i) ?? []).map((block, b) => (
+              <Fragment key={b}>{renderBlock(block)}</Fragment>
+            ))}
+          </Fragment>
+        ))}
+        {trailing.map((block, b) => (
+          <Fragment key={`t${b}`}>{renderBlock(block)}</Fragment>
         ))}
       </ScrollView>
     </View>
   );
 });
+
+/**
+ * One move, in a row or in a variation run.
+ *
+ * The same cell serves both so a move looks and behaves identically wherever it
+ * appears — tap to jump, long-press for the menu, glyph and note mark inline.
+ * In a row it flexes to fill its column; in a variation it sizes to its text so
+ * the run wraps like prose.
+ */
+function MoveCell({
+  move,
+  active,
+  glyph,
+  pending,
+  noted,
+  variation,
+  chipYs,
+  onSelectMove,
+  onLongPressMove,
+}: {
+  move: TreeMove;
+  active: boolean;
+  glyph: MoveGlyph | null;
+  pending: boolean;
+  noted: boolean;
+  variation?: boolean;
+  chipYs: { current: Record<string, number> };
+  onSelectMove: (path: string[]) => void;
+  onLongPressMove: (move: TreeMove) => void;
+}) {
+  return (
+    <Pressable
+      // Recorded per move so the list can scroll the current one into view.
+      // In a row both moves share the row's y, which is what we want: the row
+      // is the thing to bring on screen.
+      onLayout={(e) => {
+        chipYs.current[move.key] = e.nativeEvent.layout.y;
+      }}
+      onPress={() => onSelectMove(move.path)}
+      // Long-press is where deleting and promoting live; the host decides what
+      // is offered, since only IT knows whether this move is the viewer's or
+      // the game's.
+      onLongPress={() => onLongPressMove(move)}
+      delayLongPress={350}
+      style={[
+        variation ? styles.moveChip : styles.moveCell,
+        active && (variation ? styles.moveChipActive : styles.moveCellActive),
+      ]}
+    >
+      <Text
+        style={[
+          styles.moveSan,
+          variation && styles.moveSanVariation,
+          active && styles.moveSanActive,
+        ]}
+        numberOfLines={1}
+      >
+        {move.san}
+        {glyph ? <Text style={{ color: GLYPH_COLOR[glyph] }}>{GLYPH_TEXT[glyph]}</Text> : null}
+        {noted ? <Text style={styles.moveNoteMark}>{'●'}</Text> : null}
+      </Text>
+      {/* Sits where the glyph would go, so a move being analysed reads as
+          "verdict pending" rather than "verdict: fine". */}
+      {pending ? <MoveDot /> : null}
+    </Pressable>
+  );
+}
 
 // ── CtrlBtn ────────────────────────────────────────────────────────────────
 
@@ -2724,13 +2865,20 @@ const styles = StyleSheet.create({
   // A COLUMN of lines now, not one wrapping run: each line wraps within itself
   // so a variation stays visually its own block rather than flowing into the
   // mainline's text.
+  // No horizontal padding here: the move rows carry their own, so their zebra
+  // banding runs edge to edge instead of floating in an 8px gutter. Variation
+  // runs re-add it below.
   moveScrollContent: {
-    paddingHorizontal: 8,
     // Clears the header's divider so the first row of moves isn't sitting on it.
     paddingTop: 4,
     paddingBottom: 6,
   },
-  moveLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' },
+  moveLine: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    paddingHorizontal: 8,
+  },
   // The collapsed strip between board and playback bar. Reads as a seam rather
   // than a button: it is a disclosure, not an action.
   panelToggle: {
@@ -2755,6 +2903,37 @@ const styles = StyleSheet.create({
     marginVertical: 2,
     paddingVertical: 1,
   },
+  // ── move rows ────────────────────────────────────────────────────────────
+  // One full move per row — number, White, Black — the way a scoresheet reads.
+  moveRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 8,
+    minHeight: 30,
+  },
+  // Zebra rather than rules: at this row height a border on every line reads as
+  // a grid, and the eye only needs help tracking across a row.
+  moveRowAlt: { backgroundColor: C.sheet },
+  moveRowNum: {
+    width: 34,
+    paddingRight: 8,
+    textAlign: 'right',
+    fontFamily: F.semiBold,
+    fontSize: 12.5,
+    color: C.placeholder,
+  },
+  // Equal halves, so White and Black line up down the list however long the
+  // SAN is — the column edge is what makes a scoresheet scannable.
+  moveCell: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 5,
+    paddingHorizontal: 7,
+    borderRadius: 6,
+  },
+  moveCellActive: { backgroundColor: C.accentMuted },
   moveNumVariation: { fontSize: 11, color: C.placeholder },
   moveSanVariation: { fontSize: 13, color: C.subtext },
   // A dot in the glyph's position — same footprint, so the chip doesn't resize
