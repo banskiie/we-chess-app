@@ -54,16 +54,26 @@ export function todayPgnDate(now: Date = new Date()): string {
 // Accepts what people actually type — dots, dashes or slashes — and normalises
 // to the dots PGN uses. Returns null when it isn't a date at all, so the sheet
 // can say so rather than writing a tag no reader will understand.
+//
+// A field of "?" is part of the format, not a typo: PGN writes an unknown month
+// or day that way, so "1862.??.??" is an ordinary date in any historical
+// database. Refusing it made every such game impossible to re-save, since the
+// sheet pre-fills the date it read from the game itself.
 function normalizeDate(text: string): string | null {
   const t = text.trim();
   if (!t) return null;
-  const m = /^(\d{4})[.\-/](\d{1,2})[.\-/](\d{1,2})$/.exec(t);
+  const m = /^(\d{4}|\?{1,4})[.\-/](\d{1,2}|\?{1,2})[.\-/](\d{1,2}|\?{1,2})$/.exec(t);
   if (!m) return null;
-  const y = Number(m[1]);
-  const mo = Number(m[2]);
-  const d = Number(m[3]);
-  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
-  return `${y}.${String(mo).padStart(2, '0')}.${String(d).padStart(2, '0')}`;
+  const field = (raw: string, width: number, min: number, max: number) => {
+    if (raw.startsWith('?')) return '?'.repeat(width);
+    const n = Number(raw);
+    return n >= min && n <= max ? String(n).padStart(width, '0') : null;
+  };
+  const y = field(m[1], 4, 1, 9999);
+  const mo = field(m[2], 2, 1, 12);
+  const d = field(m[3], 2, 1, 31);
+  if (y == null || mo == null || d == null) return null;
+  return `${y}.${mo}.${d}`;
 }
 
 type Stage = 'choose' | 'game' | 'study';
@@ -156,7 +166,7 @@ export function SaveSheet({
     }
     const d = normalizeDate(date);
     if (!d) {
-      setError('That date needs to look like 2026.09.06.');
+      setError('That date needs to look like 2026.09.06, or 1862.??.?? if you only know the year.');
       return;
     }
     setError(null);
@@ -324,7 +334,13 @@ export function SaveSheet({
                 {error ??
                   (stage === 'study'
                     ? 'The name is what you and your coach see in the list.'
-                    : 'Name at least one player, so you can tell this game from the others.')}
+                    : missing
+                      ? 'Name at least one player, so you can tell this game from the others.'
+                      : // Once it CAN be saved, the useful thing to say is which
+                        // of the two things the button is about to do.
+                        overwrite && defaults.existingName
+                        ? 'Saving replaces the game you have open.'
+                        : 'Saving adds a new game to your library.')}
               </Text>
 
               <View style={s.actions}>
