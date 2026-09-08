@@ -148,6 +148,13 @@ export default function RootLayout() {
             }}
           />
           <Stack.Screen name="game/[id]" options={{ title: 'Game' }} />
+          {/* Both draw their own header, with a back link that names where it
+              goes. Unregistered they also got the navigator's default one,
+              which stacks a second back arrow above the page's own and titles
+              it from the route — a lowercase "account", and literally "[id]"
+              for the watch screen. */}
+          <Stack.Screen name="account" options={{ headerShown: false }} />
+          <Stack.Screen name="watch/[id]" options={{ headerShown: false }} />
         </Stack>
         {/* Session-expiry warning banner + auto-logout (only active while signed in). */}
         <SessionGuard />
