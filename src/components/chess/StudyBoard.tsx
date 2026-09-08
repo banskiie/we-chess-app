@@ -100,8 +100,29 @@ const MOVE_LIST_MIN_HEIGHT = 68;
 const PLAYER_ROWS_HEIGHT = 60; // two rows: 20px avatar + 5px padding each side
 const PANEL_TOGGLE_HEIGHT = 30;
 const CONTROLS_HEIGHT = 48;
-// Engine lines plus a usable stub of move list, when the panels are open.
-const PANELS_MIN_HEIGHT = 150;
+// One engine line, and the move list's own "Moves / opening" header. Measured
+// on a device rather than guessed at.
+const ENGINE_LINE_HEIGHT = 33;
+const MOVE_LIST_HEADER_HEIGHT = 34;
+
+/**
+ * What the panels need beneath the board when they are stacked under it.
+ *
+ * Scaled by the number of engine lines on show, rather than one constant. A
+ * fixed 150 was fine while the board's WIDTH was the binding constraint — a
+ * phone's board is capped well below the height budget, so the panels kept
+ * their room whatever this said. On a wider screen the HEIGHT budget binds
+ * instead, and 150 left the move list 48dp of viewport with its second row
+ * sliced in half and its variation row pushed out of sight entirely.
+ *
+ * Built on MOVE_LIST_MIN_HEIGHT so the board leaves at least the room the list
+ * already refuses to shrink below, instead of a second figure that could drift
+ * away from it.
+ */
+const panelsReserve = (visibleLines: number) =>
+  MOVE_LIST_MIN_HEIGHT +
+  MOVE_LIST_HEADER_HEIGHT +
+  Math.max(1, visibleLines) * ENGINE_LINE_HEIGHT;
 // Past this the board stops giving ground: a board too small to read is worse
 // than a scrollable column, and a screen this short is out of scope anyway.
 const MIN_BOARD_SIZE = 200;
@@ -824,7 +845,7 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
         CONTROLS_HEIGHT -
         // Reserved only when the panels are stacked BELOW the board. Side by
         // side they take no height from it.
-        (panelsOpen && !twoColumn ? PANELS_MIN_HEIGHT : 0)
+        (panelsOpen && !twoColumn ? panelsReserve(visibleLines) : 0)
       : Infinity;
 
   // Two-column takes its width from the SCREEN, not from a measured section:
@@ -2081,7 +2102,7 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
             <Pressable style={styles.backdrop} onPress={() => setNotesOpen(false)} />
             <View style={styles.sheet}>
               <View style={styles.sheetHandle} />
-              <Text style={styles.sheetTitle}>
+              <Text style={[styles.sheetTitle, styles.sheetTitleMove]}>
                 Note on {index > 0 ? sanList[index - 1] : ''}
               </Text>
               <TextInput
@@ -2217,7 +2238,7 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
             <Pressable style={styles.backdrop} onPress={() => setMoveMenu(null)} />
             <View style={styles.sheet}>
               <View style={styles.sheetHandle} />
-              <Text style={styles.sheetTitle}>
+              <Text style={[styles.sheetTitle, styles.sheetTitleMove]}>
                 {moveMenu.moveNumber}
                 {moveMenu.whiteToMove ? '.' : '…'} {moveMenu.san}
               </Text>
@@ -2967,6 +2988,11 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
     marginBottom: 4,
   },
+  // For a title that CONTAINS a move. Case is meaningful in chess notation —
+  // "Bc4" is a bishop, "bc4" a pawn capture — so folding it to "BC4" is wrong
+  // rather than merely loud. Bigger too, since the move is the subject here and
+  // not a section label.
+  sheetTitleMove: { textTransform: 'none', fontSize: 15, color: C.text, letterSpacing: 0 },
   settingRow: {
     flexDirection: 'row',
     alignItems: 'center',
