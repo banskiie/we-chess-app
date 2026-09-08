@@ -22,6 +22,12 @@ export const C = {
   // on top of it.
   study: "#6EA8DC",
   studyMuted: "#1E2B3B",
+  // Broadcast state. Green says this game is being watched right now; the
+  // danger red above is what says it is not — the two share one badge, so the
+  // colour is the whole signal and has to be readable without the words.
+  live: "#5BD68A",
+  liveMuted: "rgba(91,214,138,0.14)",
+  offAirMuted: "rgba(255,107,107,0.14)",
 }
 
 /**

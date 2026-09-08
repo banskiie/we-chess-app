@@ -86,10 +86,6 @@ export default function TabsLayout() {
           ),
         }}
       />
-      {/* Present for every account, premium or not. The screen behind it shows
-          the upsell when the tier is missing — hiding the tab instead would
-          change the shape of the app on sign-in, and nothing gets bought that
-          nobody can see. */}
       <Tabs.Screen
         name="live"
         options={{

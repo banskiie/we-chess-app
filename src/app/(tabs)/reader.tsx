@@ -19,16 +19,12 @@ import {
   type PgnLoadResult,
 } from '@/chess/pgn';
 import { type StoredEval } from '@/study/analysisCache';
-import { getAnalysis, importPgn } from '@/api/analysis';
-import { isPremiumRequired } from '@/api/client';
-import type { AnalysisRow } from '@/types/api';
 import {
   addBlankGame,
   addPgnFile,
   getEval,
   getEvals,
   isBlankBoardId,
-  isOwnEntryId,
   listFiles,
   positionKey,
   listGames,
@@ -46,12 +42,7 @@ import {
 import { StudySettingsSheet } from '@/study/StudySettingsSheet';
 import { useStudyAnalysis } from '@/study/useStudyAnalysis';
 import { useStudyTree } from '@/study/useStudyTree';
-import {
-  FREE_VARIATIONS_PER_NODE,
-  PREMIUM_VARIATIONS_PER_NODE,
-  pruneMainline,
-  toPgn,
-} from '@/study/tree';
+import { MAX_VARIATIONS_PER_NODE, pruneMainline, toPgn } from '@/study/tree';
 import {
   SaveSheet,
   todayPgnDate,
@@ -60,7 +51,7 @@ import {
 } from '@/study/SaveSheet';
 import { sharePgn } from '@/study/sharePgn';
 import { gameTitle } from '@/study/gameTitle';
-import { useStudySettings } from '@/study/useStudySettings';
+import { ANALYSIS_DEPTH, useStudySettings } from '@/study/useStudySettings';
 import { C, F } from '@/theme';
 
 // Pastel green for the "load a game" button — the one action that adds content,
@@ -74,12 +65,6 @@ const ADD_GREEN_PRESSED = '#7AC594';
 // would remount (and visibly flash) the board each time this screen re-renders —
 // which it does repeatedly at startup as engine results arrive.
 const NO_MOVES: string[] = [];
-
-// Cloud analysis is a queue on the server, so the client waits rather than
-// streams. Bounded: a run that never finishes has to give the button back
-// instead of spinning for the rest of the session. ~2 minutes at these values.
-const CLOUD_POLL_MS = 2000;
-const CLOUD_POLL_ATTEMPTS = 60;
 
 // Every position of a line: index 0 is the start, i is after move i.
 function fensOf(initialFen: string | undefined, moves: readonly string[]): string[] {
@@ -141,7 +126,7 @@ export default function Reader() {
   // post-game analysis screen, so depth carries between the two.
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settings = useStudySettings();
-  const { showArrows, bestLines, moveDepth, scanDepth, changeMoveDepth } = settings;
+  const { showArrows, bestLines } = settings;
   const boardRef = useRef<StudyBoardHandle>(null);
 
   // The sheet stays open so orientation can be toggled repeatedly (and other
@@ -283,29 +268,29 @@ export default function Reader() {
   // its positions, SAN, glyphs, navigation and board pump are untouched by any
   // of this.
   const mainline = current?.moves ?? NO_MOVES;
-  // How far a position may branch. Premium buys a wider tree, not a different
-  // one — the model, the storage and the move list are unchanged.
-  const maxVariations = settings.isPremium
-    ? PREMIUM_VARIATIONS_PER_NODE
-    : FREE_VARIATIONS_PER_NODE;
   const tree = useStudyTree({
     gameId: selectedId,
     mainline,
     initialFen: current?.initialFen,
-    maxVariations,
   });
   // Before the stored tree is read back, show the game as recorded rather than
   // an empty board for a frame.
   const line = tree.ready ? tree.line : mainline;
 
-  // Whether the board is showing the game as played. Compared by CONTENT, not by
-  // identity: the projection rebuilds the array even when it reproduces the
-  // mainline exactly, so a reference check here would report every game as a
-  // variation and nothing would ever be marked analysed.
-  const onMainline = useMemo(
-    () => line.length === mainline.length && line.every((m, i) => m === mainline[i]),
-    [line, mainline],
-  );
+  // Whether the board is showing the game itself rather than a branch off it.
+  //
+  // Compared by CONTENT, not by identity: the projection rebuilds the array even
+  // when it reproduces the game exactly, so a reference check would report every
+  // game as a variation and nothing would ever be marked analysed.
+  //
+  // A board started from scratch has no mainline to compare against — its game
+  // IS the principal line through the tree, so that is what it compares to.
+  // Without this such a board is permanently "in a variation": never swept,
+  // never marked, and reporting itself un-analysed however much work it holds.
+  const onMainline = useMemo(() => {
+    const game = mainline.length > 0 ? mainline : tree.principalLine;
+    return line.length === game.length && line.every((m, i) => m === game[i]);
+  }, [line, mainline, tree.principalLine]);
 
   // Every position of the CURRENT LINE (0 = initial, i = after move i) — the
   // per-move analysis evaluates each of these to fill the eval bar. With no game
@@ -327,13 +312,10 @@ export default function Reader() {
       boardRef.current?.goToPly(ply);
       Alert.alert(
         'Variation limit reached',
-        `A position can hold ${maxVariations} variations. Long-press one in the move list to delete it, then try again.` +
-          (settings.isPremium
-            ? ''
-            : ` Premium raises this to ${PREMIUM_VARIATIONS_PER_NODE}.`),
+        `A position can hold ${MAX_VARIATIONS_PER_NODE} variations. Long-press one in the move list to delete it, then try again.`,
       );
     },
-    [tree, maxVariations, settings.isPremium],
+    [tree],
   );
 
   // Tapping a move on a DIFFERENT line: re-project, then jump the board to that
@@ -527,12 +509,15 @@ export default function Reader() {
       : undefined;
 
   // Whether saving COULD update what is open, which is what decides whether the
-  // Save window offers the choice at all. Imported files are excluded on
-  // purpose: overwriting one would let an edit contradict the file it came
-  // from, and re-importing would then silently disagree with the library.
-  const overwritable =
-    !!selectedGame &&
-    (isOwnEntryId(selectedGame.id) || selectedGame.fileId === STUDY_FILE_ID);
+  // Save window offers the choice at all. Anything open can be: a board you
+  // started, a game you saved earlier, an imported PGN, or one off your online
+  // history. Working on a game and saving it should change THAT game, not leave
+  // a second copy beside it every time.
+  //
+  // Rewriting an imported game only touches the library's copy. The file it was
+  // read from is untouched, and re-importing it makes a fresh row rather than
+  // contradicting this one.
+  const overwritable = !!selectedGame;
 
   const saveDefaults = useMemo<SaveDefaults>(() => {
     const h = selectedGame?.headers ?? {};
@@ -598,20 +583,19 @@ export default function Reader() {
               },
         );
         const initialFen = current?.initialFen ?? STARTING_FEN;
-        const target =
-          p.kind === 'game'
-            ? { id: PLAYED_FILE_ID, name: PLAYED_FILE_NAME }
-            : { id: STUDY_FILE_ID, name: STUDY_FILE_NAME };
-        // The viewer's choice, but only where it was actually offered: an
-        // entry you MADE can be rewritten, anything that arrived from somewhere
-        // (an imported PGN, a game off your online history) never is, so a save
-        // there always lands beside it.
-        //
-        // "Could this be overwritten" is decided by the ID, not the GROUP:
-        // saving as a game moves the row into "My Games", which also holds real
-        // match history — a group check would either overwrite that history or,
-        // as it once did, make every re-save a duplicate.
         const rewriteId = overwritable && p.overwrite ? selectedGame!.id : null;
+        // Updating in place leaves the row in the file it already lives in, so
+        // an imported game stays under the PGN it came from instead of being
+        // pulled out into a reserved file by the act of editing it. Saving as a
+        // NEW entry is what files it by kind.
+        const existingFile = rewriteId
+          ? files.find((x) => x.id === selectedGame!.fileId)
+          : undefined;
+        const target =
+          existingFile ??
+          (p.kind === 'game'
+            ? { id: PLAYED_FILE_ID, name: PLAYED_FILE_NAME }
+            : { id: STUDY_FILE_ID, name: STUDY_FILE_NAME });
         const id = await saveLibraryEntry({
           id: rewriteId,
           fileId: target.id,
@@ -637,7 +621,16 @@ export default function Reader() {
         setSaving(false);
       }
     },
-    [selectedGame, eventName, buildPgn, current?.initialFen, tree.notes, reloadLibrary, overwritable],
+    [
+      selectedGame,
+      eventName,
+      buildPgn,
+      current?.initialFen,
+      tree.notes,
+      reloadLibrary,
+      overwritable,
+      files,
+    ],
   );
 
   // Send the board as it stands, saved or not — the point is to get it to a
@@ -688,7 +681,7 @@ export default function Reader() {
         // it was searched at least as deep as the current setting, otherwise
         // raising the depth would leave the list showing shallow numbers.
         const known = evalsRef.current[g.id];
-        if (known && known.depth >= scanDepth) continue;
+        if (known && known.depth >= ANALYSIS_DEPTH) continue;
 
         // The scored position: normally the game's last one, but if it ended in
         // checkmate or stalemate the engine has nothing to search there, so back
@@ -759,13 +752,13 @@ export default function Reader() {
             ...prev,
             [g.id]: { cp: hit.cp, mate: hit.mate, depth: hit.depth, ply },
           }));
-          if (hit.depth >= scanDepth) continue;
+          if (hit.depth >= ANALYSIS_DEPTH) continue;
         }
 
         // Only now does this game actually cost anything, so only now does the
         // header claim to be analysing it.
         setScanId(g.id);
-        const res = await engine.evaluate(fen, { depth: scanDepth });
+        const res = await engine.evaluate(fen, { depth: ANALYSIS_DEPTH });
         if (cancelled) return;
         if (res) {
           const stored: StoredEval = {
@@ -789,7 +782,7 @@ export default function Reader() {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, engine.ready, games, scanDepth]);
+  }, [tab, engine.ready, games]);
 
   // ── open-game per-move analysis ──────────────────────────────────────────
   // Explicit, not automatic: this loads a previously FINISHED analysis if the
@@ -801,149 +794,30 @@ export default function Reader() {
     moveLines,
     analyzing: analyzingMoves,
     progress: analysisProgress,
-    analyzedDepth,
-    analyzedDepths,
+    analyzed,
     nodeEvals,
     pendingFens,
-    showDepth,
     analyze,
   } = useStudyAnalysis({
     gameId: selectedId,
     positions,
     active: boardVisible && focused,
     engine,
-    // Null until the saved depth has been read back, so a game opened right
-    // after launch isn't analysed at the built-in default by mistake.
     // Only the game as played gets analysed unasked. Landing in a variation of
     // a never-analysed game would otherwise sweep the variation automatically,
     // which is not what "analyse this game on open" means.
-    autoDepth: settings.ready && onMainline ? moveDepth : null,
+    autoAnalyze: onMainline,
     // Sweeping a variation covers a different position set, so it must not flag
-    // the GAME analysed at that depth.
+    // the GAME analysed.
     isMainline: onMainline,
+    // What "analysed" is measured against, so the badge keeps reporting the
+    // game while you are standing in one of its variations.
+    gamePositionCount: (mainline.length > 0 ? mainline.length : tree.principalLine.length) + 1,
     // Keep every position the move list shows analysed, so variation moves get
     // quality glyphs and stepping into one has an eval bar waiting.
     ensureFens: tree.nodeFens,
     focusFen,
-    // Fallback only — the hook prefers the depth it is DISPLAYING, which it
-    // knows and this call site, being upstream of it, does not.
-    nodeDepth: settings.ready ? moveDepth : null,
   });
-
-  const handleAnalyze = useCallback(() => analyze(moveDepth), [analyze, moveDepth]);
-
-  // Stepping the depth records the preference AND, when that depth has already
-  // been analysed, swaps the move list to it straight from storage. showDepth
-  // ignores depths with no finished analysis, so a step onto one of those just
-  // leaves the current view up and offers the Analyse button.
-  const handleChangeDepth = useCallback(
-    (n: number) => {
-      changeMoveDepth(n);
-      showDepth(n);
-    },
-    [changeMoveDepth, showDepth],
-  );
-
-  // ── cloud analysis ───────────────────────────────────────────────────────
-
-  // Non-null while a cloud run is in flight; the string is what the button says.
-  const [cloudStatus, setCloudStatus] = useState<string | null>(null);
-
-  // Hand the game to the server's Stockfish instead of the phone's.
-  //
-  // The results are written into the SAME position cache the on-device engine
-  // fills, so nothing downstream has to know where an eval came from — the move
-  // list, the eval bar and the glyphs read it exactly as they always did. The
-  // local sweep is then kicked off at the same depth: almost every position is
-  // a cache hit, so it costs a moment, fills the one position the server's rows
-  // don't cover (the start), and marks the game analysed through the usual path
-  // rather than a second way of claiming the same thing.
-  const handleCloudAnalyze = useCallback(async () => {
-    if (!settings.isPremium) {
-      Alert.alert(
-        'Cloud analysis is premium',
-        'The server analyses the whole game at a depth your phone would take a long while to reach. Your device can still analyse it here at any time.',
-      );
-      return;
-    }
-    if (cloudStatus) return;
-
-    setCloudStatus('Uploading…');
-    try {
-      const h = selectedGame?.headers ?? {};
-      const { nextMainline, pgn } = buildPgn({
-        Event: eventName,
-        Date: h.date,
-        White: h.white,
-        Black: h.black,
-        Result: h.result,
-      });
-      if (nextMainline.length === 0) {
-        setCloudStatus(null);
-        Alert.alert('Nothing to analyse', 'Play or load some moves first.');
-        return;
-      }
-
-      const { gameId, depth } = await importPgn(pgn);
-
-      // The worker is a queue, so this waits rather than streams. Bounded: a
-      // run that never finishes must give the button back rather than leave it
-      // spinning for the rest of the session.
-      let rows: AnalysisRow[] = [];
-      for (let i = 0; i < CLOUD_POLL_ATTEMPTS; i++) {
-        await new Promise((r) => setTimeout(r, CLOUD_POLL_MS));
-        rows = await getAnalysis(gameId);
-        if (rows.length >= nextMainline.length) break;
-        setCloudStatus(`Analysing ${rows.length}/${nextMainline.length}`);
-      }
-      if (rows.length === 0) {
-        setCloudStatus(null);
-        Alert.alert(
-          'Still working',
-          'The server has not finished this game yet. Its results are kept, so try again in a moment.',
-        );
-        return;
-      }
-
-      setCloudStatus('Saving…');
-      // Row `idx` holds the eval AFTER move idx and the best move BEFORE it, so
-      // position i takes its score from row i-1 and its best line from row i.
-      // Position 0 is left alone: its score is the one thing the rows don't
-      // carry, and inventing it would put a wrong number in a cache every other
-      // game reads.
-      const fens = fensOf(current?.initialFen, nextMainline);
-      for (let i = 1; i < fens.length && i <= rows.length; i++) {
-        const cp = rows[i - 1].evaluationCp;
-        if (cp == null) continue;
-        const best = rows[i]?.bestMove;
-        await putEval(fens[i], {
-          cp,
-          mate: null,
-          depth,
-          lines: best ? [{ pv: [best], cp, mate: null }] : [],
-        });
-      }
-
-      changeMoveDepth(depth);
-      analyze(depth);
-      setCloudStatus(null);
-    } catch (err) {
-      setCloudStatus(null);
-      Alert.alert(
-        isPremiumRequired(err) ? 'Cloud analysis is premium' : 'Could not analyse in the cloud',
-        err instanceof Error ? err.message : 'Please try again.',
-      );
-    }
-  }, [
-    settings.isPremium,
-    cloudStatus,
-    selectedGame,
-    eventName,
-    buildPgn,
-    current?.initialFen,
-    changeMoveDepth,
-    analyze,
-  ]);
 
   const gameRows = useMemo<GameRow[]>(
     () =>
@@ -1020,16 +894,10 @@ export default function Reader() {
             moveLines={moveLines}
             analyzing={analyzingMoves}
             visibleLines={bestLines}
-            analysisDepth={moveDepth}
-            maxAnalysisDepth={settings.maxDepth}
-            analyzedDepth={analyzedDepth}
-            analyzedDepths={analyzedDepths}
+            showAnalysis
+            analyzed={analyzed}
             analysisProgress={analysisProgress}
-            onChangeAnalysisDepth={handleChangeDepth}
-            onAnalyze={handleAnalyze}
-            onCloudAnalyze={handleCloudAnalyze}
-            cloudStatus={cloudStatus}
-            cloudPremiumSoon={settings.previewing}
+            onAnalyze={analyze}
           />
         </View>
 
@@ -1065,7 +933,6 @@ export default function Reader() {
           onClose={() => setSettingsOpen(false)}
           onFlip={handleFlipBoard}
           settings={settings}
-          showScanDepth
         />
       </View>
     </SafeAreaView>

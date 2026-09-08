@@ -18,6 +18,7 @@ import PasswordInput from '@/components/PasswordInput';
 import { C, F } from '@/theme';
 
 import { login } from '@/api/auth';
+import { hasPin, hasSeenPinPrompt, markPinPromptSeen } from '@/auth/pin';
 
 export default function Login() {
   const [username, setUsername] = useState('');
@@ -34,6 +35,17 @@ export default function Login() {
     setLoading(true);
     try {
       await login(username.trim(), password);
+      // An account that predates quick unlock has no PIN and no reason to know
+      // the feature exists — the only other way in is a settings screen nobody
+      // opens. Offered once, then never again whichever way it was answered.
+      const [pinned, asked] = await Promise.all([hasPin(), hasSeenPinPrompt()]);
+      if (!pinned && !asked) {
+        router.replace('/set-pin');
+        return;
+      }
+      // Signing in with the password is itself the unlock, so a PIN that is
+      // already set must not be asked for again on the way to the home screen.
+      if (pinned) await markPinPromptSeen();
       router.replace('/welcome');
     } catch (e: any) {
       setError(e.message ?? 'Login failed.');

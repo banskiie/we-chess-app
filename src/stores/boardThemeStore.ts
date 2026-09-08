@@ -5,7 +5,6 @@ import { getSetting, setSetting } from "@/study/db"
 export type BoardTheme = {
   id: string
   name: string
-  premium: boolean
   colors: { white: string; black: string; lastMoveHighlight: string }
 }
 
@@ -17,31 +16,26 @@ export const BOARD_THEMES: BoardTheme[] = [
   {
     id: "brown",
     name: "Brown",
-    premium: false,
     colors: { white: "#f0d9b5", black: "#b58863", lastMoveHighlight: HIGHLIGHT },
   },
   {
     id: "green",
     name: "Green",
-    premium: true,
     colors: { white: "#ebecd0", black: "#779556", lastMoveHighlight: HIGHLIGHT },
   },
   {
     id: "blue",
     name: "Blue",
-    premium: true,
     colors: { white: "#dee3e6", black: "#8ca2ad", lastMoveHighlight: HIGHLIGHT },
   },
   {
     id: "purple",
     name: "Purple",
-    premium: true,
     colors: { white: "#e9e2f3", black: "#8f7fb8", lastMoveHighlight: HIGHLIGHT },
   },
   {
     id: "slate",
     name: "Slate",
-    premium: true,
     colors: { white: "#c9ccd1", black: "#6b7280", lastMoveHighlight: HIGHLIGHT },
   },
 ]

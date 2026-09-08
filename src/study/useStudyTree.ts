@@ -5,7 +5,7 @@ import {
   canAddVariation,
   childrenOf,
   deleteVariation,
-  FREE_VARIATIONS_PER_NODE,
+  MAX_VARIATIONS_PER_NODE,
   parseTree,
   pathKey,
   promoteVariation,
@@ -61,6 +61,12 @@ export type StudyTreeApi = {
   childrenAt: (path: string[]) => string[];
   /** Every position visible in the move list, for on-demand analysis. */
   nodeFens: string[];
+  /**
+   * The line the move list treats as the game: the mainline for an imported
+   * PGN, and for a board started from scratch the chain of head children from
+   * the root, since there is no PGN to be the game instead.
+   */
+  principalLine: string[];
   /** Switch to the line through `path`, extended to its end. */
   selectPath: (path: string[]) => void;
   /** Remove the variation reached by the move ENDING at `path`, and its subtree. */
@@ -84,12 +90,12 @@ export function useStudyTree({
   gameId,
   mainline,
   initialFen,
-  maxVariations = FREE_VARIATIONS_PER_NODE,
+  maxVariations = MAX_VARIATIONS_PER_NODE,
 }: {
   gameId: string | null;
   mainline: string[];
   initialFen?: string;
-  /** Alternatives one position may hold — the account's tier decides it. */
+  /** Alternatives one position may hold. */
   maxVariations?: number;
 }): StudyTreeApi {
   const [tree, setTree] = useState<StudyTree>({});
@@ -101,6 +107,15 @@ export function useStudyTree({
   // The full line on the board, from the game's start to the end of whatever
   // branch is selected — NOT the current position, which StudyBoard owns.
   const [line, setLine] = useState<string[]>(mainline);
+
+  // Read inside the load below so that reloading the tree is keyed on the GAME
+  // alone. `mainline` is re-derived (and so a new array) every time the host
+  // re-parses its library, and depending on it meant any library refresh threw
+  // away which line you were standing on and snapped you back to the mainline.
+  const mainlineRef = useRef(mainline);
+  useEffect(() => {
+    mainlineRef.current = mainline;
+  }, [mainline]);
 
   // Follow the head child from `path` to the end of its line, so switching into
   // a known variation leaves the forward button with somewhere to go.
@@ -120,13 +135,14 @@ export function useStudyTree({
   );
 
   // ── load ───────────────────────────────────────────────────────────────────
+  // Keyed on the GAME only — see mainlineRef.
   useEffect(() => {
     let cancelled = false;
     setReady(false);
     setLoadedGameId(null);
     setTree({});
     setNotes({});
-    setLine(mainline);
+    setLine(mainlineRef.current);
     if (!gameId) {
       setReady(true);
       return;
@@ -137,14 +153,21 @@ export function useStudyTree({
       setTree(parsed);
       setNotes(parseNotes(rawNotes));
       // Open on the mainline, extended through any branches promoted onto it.
-      setLine(extend(parsed, []));
+      setLine(extendRef.current(parsed, []));
       setLoadedGameId(gameId);
       setReady(true);
     });
     return () => {
       cancelled = true;
     };
-  }, [gameId, mainline, extend]);
+  }, [gameId]);
+
+  // Same reason as mainlineRef: extend closes over the mainline, so depending on
+  // it would reintroduce the reload this effect exists to avoid.
+  const extendRef = useRef(extend);
+  useEffect(() => {
+    extendRef.current = extend;
+  }, [extend]);
 
   // ── save ───────────────────────────────────────────────────────────────────
   // Skips the write that would otherwise follow every load, and the one for a
@@ -186,6 +209,8 @@ export function useStudyTree({
     () => walk(tree, mainline, initialFen),
     [tree, mainline, initialFen],
   );
+
+  const principalLine = useMemo(() => extend(tree, []), [tree, extend]);
 
   const playMove = useCallback(
     (uci: string, atPly: number) => {
@@ -324,6 +349,7 @@ export function useStudyTree({
     lines,
     tree,
     nodeFens,
+    principalLine,
     childrenAt,
     ready,
     loadedGameId,

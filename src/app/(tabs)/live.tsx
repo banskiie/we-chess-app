@@ -14,8 +14,6 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useQuery } from '@tanstack/react-query';
 
 import { getLiveGamesWithOnline, type LiveGame } from '@/api/live';
-import { usePremium } from '@/hooks/usePremium';
-import { PremiumGate, PremiumPreviewBar } from '@/components/PremiumGate';
 import { C, F, MAX_CONTENT_WIDTH } from '@/theme';
 
 // How often the list re-reads while it is on screen. Short enough that a game
@@ -23,27 +21,17 @@ import { C, F, MAX_CONTENT_WIDTH } from '@/theme';
 // tab isn't a request every second.
 const POLL_MS = 10_000;
 
-/**
- * Watch games other people are playing.
- *
- * The tab is present for every account and shows the upsell behind it when the
- * tier is missing, rather than disappearing: a tab bar that changes shape on
- * sign-in is disorienting, and a feature nobody can see is a feature nobody
- * buys.
- */
+/** Watch games other people are playing. */
 export default function Live() {
-  const { isPremium, previewing, ready } = usePremium();
   const focused = useIsFocused();
 
   const { data, isPending, isError, refetch, isRefetching } = useQuery({
     queryKey: ['live-games'],
-    // The premium listing: online matches as well as local broadcasts. The tab
-    // is only reachable with the tier, so there is no free variant to fall back
-    // to — the gate below is what free accounts see instead.
+    // Online matches as well as local broadcasts.
     queryFn: getLiveGamesWithOnline,
-    // Only while the tier is granted AND the tab is actually being looked at —
-    // a poll running behind four other screens is pure background traffic.
-    enabled: isPremium && focused,
+    // Only while the tab is actually being looked at — a poll running behind
+    // four other screens is pure background traffic.
+    enabled: focused,
     refetchInterval: focused ? POLL_MS : false,
   });
 
@@ -51,33 +39,8 @@ export default function Live() {
     router.push(`/watch/${game.id}`);
   }, []);
 
-  if (!ready) {
-    return (
-      <SafeAreaView style={s.container} edges={['top']}>
-        <View style={s.centre}>
-          <ActivityIndicator color={C.accent} />
-        </View>
-      </SafeAreaView>
-    );
-  }
-
-  if (!isPremium) {
-    return (
-      <SafeAreaView style={s.container} edges={['top']}>
-        <PremiumGate
-          icon="radio-outline"
-          title="Watch games as they happen"
-          blurb="Follow games being played right now, move by move, with the clocks running."
-        />
-      </SafeAreaView>
-    );
-  }
-
   return (
     <SafeAreaView style={s.container} edges={['top']}>
-      {previewing ? (
-        <PremiumPreviewBar text="Watching live games will be a Premium feature" />
-      ) : null}
       <View style={s.header}>
         <Text style={s.title}>Live</Text>
         <Text style={s.count}>

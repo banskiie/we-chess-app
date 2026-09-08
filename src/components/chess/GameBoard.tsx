@@ -140,12 +140,12 @@ const GameBoard = forwardRef<ChessboardRef, GameBoardProps>(
             History and game-over render as absolute overlays on top. */}
         <View style={styles.content}>
           <View style={styles.boardTab}>
-            {live ? (
-              <View style={styles.liveBadge}>
-                <View style={styles.liveDot} />
-                <Text style={styles.liveText}>LIVE · anyone can watch this game</Text>
-              </View>
-            ) : null}
+            <View style={[styles.liveBadge, live ? styles.liveBadgeOn : styles.liveBadgeOff]}>
+              <View style={[styles.liveDot, live ? styles.liveDotOn : styles.liveDotOff]} />
+              <Text style={[styles.liveText, live ? styles.liveTextOn : styles.liveTextOff]}>
+                {live ? 'LIVE · anyone can watch this game' : 'NOT LIVE · this game is private'}
+              </Text>
+            </View>
             {flipped ? whiteClock : blackClock}
             <View style={styles.board}>
               <ChessBoard
@@ -468,9 +468,10 @@ function MoveList({ history }: { history: ReadonlyArray<Move> }) {
 // ---------------------------------------------------------------------------
 
 const styles = StyleSheet.create({
-  // Red, and it says what "live" MEANS. A dot alone reads as decoration; the
-  // people at the board need to know they are being watched, not that something
-  // somewhere is switched on.
+  // Always present, in one of two states, and it says what the state MEANS. A
+  // badge that only appears when live has to be noticed to be read; one that is
+  // always there is checked at a glance, which is what the people at the board
+  // actually want to know.
   liveBadge: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -481,12 +482,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 999,
-    backgroundColor: 'rgba(255,107,107,0.14)',
     borderWidth: 1,
-    borderColor: C.danger,
   },
-  liveDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: C.danger },
-  liveText: { fontFamily: F.bold, fontSize: 10.5, color: C.danger, letterSpacing: 0.3 },
+  liveBadgeOn: { backgroundColor: C.liveMuted, borderColor: C.live },
+  liveBadgeOff: { backgroundColor: C.offAirMuted, borderColor: C.danger },
+  liveDot: { width: 7, height: 7, borderRadius: 4 },
+  liveDotOn: { backgroundColor: C.live },
+  liveDotOff: { backgroundColor: C.danger },
+  liveText: { fontFamily: F.bold, fontSize: 10.5, letterSpacing: 0.3 },
+  liveTextOn: { color: C.live },
+  liveTextOff: { color: C.danger },
 
   container: { flex: 1, backgroundColor: C.bg },
 

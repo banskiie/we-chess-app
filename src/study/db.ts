@@ -474,62 +474,33 @@ export async function markGameAnalyzed(
 }
 
 /**
- * Every depth this game was fully analysed at, shallowest first.
+ * Whether this game has a finished analysis at `depth` covering `plyCount`
+ * positions.
  *
- * More than one is normal and useful: having run a game at 12 and again at 14,
- * you can switch between the two views without the engine doing anything.
+ * The COUNT matters as much as the depth. A board that has been played on since
+ * it was swept has positions the sweep never saw — most obviously one started
+ * from scratch, which is swept while empty and then grows a move at a time — and
+ * reporting it analysed on the strength of a shorter, older run is how the badge
+ * ends up claiming work nobody did.
  */
-export async function getAnalyzedDepths(gameId: string): Promise<number[]> {
+export async function isGameAnalyzed(
+  gameId: string,
+  depth: number,
+  plyCount: number,
+): Promise<boolean> {
   try {
     const db = await getDb();
-    const rows = await db.getAllAsync<{ depth: number }>(
-      'SELECT depth FROM game_analysis WHERE game_id = ? ORDER BY depth;',
+    const row = await db.getFirstAsync<{ ply_count: number }>(
+      'SELECT ply_count FROM game_analysis WHERE game_id = ? AND depth = ?;',
       gameId,
+      depth,
     );
-    return rows.map((r) => r.depth);
+    return row?.ply_count === plyCount;
   } catch {
-    return [];
+    return false;
   }
 }
 
-/** The deepest depth this game was fully analysed at, or null if never. */
-export async function getBestAnalyzedDepth(gameId: string): Promise<number | null> {
-  try {
-    const db = await getDb();
-    const row = await db.getFirstAsync<{ depth: number | null }>(
-      'SELECT MAX(depth) AS depth FROM game_analysis WHERE game_id = ?;',
-      gameId,
-    );
-    return row?.depth ?? null;
-  } catch {
-    return null;
-  }
-}
-
-/** Bulk form, so the library can show which games are analysed in one read. */
-export async function getBestAnalyzedDepths(
-  gameIds: string[],
-): Promise<Map<string, number>> {
-  const out = new Map<string, number>();
-  if (gameIds.length === 0) return out;
-  try {
-    const db = await getDb();
-    for (let i = 0; i < gameIds.length; i += 400) {
-      const chunk = gameIds.slice(i, i + 400);
-      const placeholders = chunk.map(() => '?').join(',');
-      const rows = await db.getAllAsync<{ game_id: string; depth: number }>(
-        `SELECT game_id, MAX(depth) AS depth FROM game_analysis
-         WHERE game_id IN (${placeholders})
-         GROUP BY game_id;`,
-        ...chunk,
-      );
-      for (const r of rows) out.set(r.game_id, r.depth);
-    }
-  } catch {
-    // fall through with whatever was collected
-  }
-  return out;
-}
 
 // ── library ──────────────────────────────────────────────────────────────────
 

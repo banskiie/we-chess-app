@@ -25,12 +25,9 @@ export type LiveGame = {
  * Every game that can be watched: local broadcasts, and online matches between
  * two players.
  *
- * PREMIUM: refused with code "premium_required" on the free tier. A separate
- * endpoint from the public /games/live rather than a wider version of it,
- * because the spectator website reads that one — widening it would hand the
- * feature to anyone with a browser and leave nothing to sell. (Nothing in the
- * app calls the public one: the Live tab is premium-only, so there is no free
- * listing to fall back to.)
+ * A separate endpoint from the public /games/live, which the spectator website
+ * reads and which lists local broadcasts only. This one needs a session, since
+ * whether an online match is watchable depends on its players' settings.
  */
 export const getLiveGamesWithOnline = () =>
   api.get<LiveGame[]>("/games/live/online").then((r) => r.data)

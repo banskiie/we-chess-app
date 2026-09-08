@@ -27,17 +27,12 @@ api.interceptors.request.use(async (config) => {
 /**
  * What a rejected request throws.
  *
- * `code` is the server's machine-readable reason (e.g. "premium_required").
+ * `code` is the server's machine-readable reason.
  * The interceptor below used to flatten every failure to `new Error(detail)`,
  * which threw that code away — leaving callers to match on the message text,
  * which breaks the first time the copy is reworded. Both are carried now.
  */
 export type ApiError = Error & { code?: string; status?: number }
-
-/** The server refused this because the account is not on the paid tier. */
-export function isPremiumRequired(err: unknown): boolean {
-  return (err as ApiError)?.code === "premium_required"
-}
 
 // Normalize the backend's { detail } error shape into a plain Error message.
 // A 401 on any authenticated call means our token is expired/revoked — trigger

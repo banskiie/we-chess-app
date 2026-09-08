@@ -406,8 +406,8 @@ export default function LocalGame({
       onIllegalMove={() => playInvalidSound()}
       history={history}
       onFlip={handleFlip}
-      live={started && broadcast.hasBroadcast()}
-      onShare={started && broadcast.hasBroadcast() ? handleShare : undefined}
+      live={broadcast.broadcasting}
+      onShare={broadcast.broadcasting ? handleShare : undefined}
       onFinish={handleFinish}
       onSaveAndClose={handleSaveAndClose}
       whitePlayerName={whiteName || 'White'}

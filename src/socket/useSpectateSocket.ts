@@ -76,8 +76,8 @@ export function useSpectateSocket(gameId: string | undefined) {
     // gameId goes through `auth`, NOT `query`: query is a Manager-level option
     // and /lobby and /game share one Manager per host, so a per-namespace query
     // is silently dropped (see socketClient.ts). connect() also attaches the
-    // JWT when there is one — harmless for a watcher today, and what the
-    // premium check for online games will read tomorrow.
+    // JWT when there is one, which is what decides whether an online match is
+    // watchable at all.
     connect("game", { gameId }).then((socket) => {
       if (!active) {
         socket.disconnect()

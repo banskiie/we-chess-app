@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import type { Socket } from "socket.io-client"
 import { connect } from "./socketClient"
 import { createLiveLocalGame } from "@/api/games"
@@ -38,6 +38,11 @@ export function useLocalBroadcast() {
   const gameIdRef = useRef<string | null>(null)
   // idle → not broadcasting; live → streaming; ended → finished/abandoned.
   const statusRef = useRef<"idle" | "live" | "ended">("idle")
+  // The same fact as gameIdRef, in state so the UI actually re-renders when it
+  // changes. start() resolves a network round-trip AFTER the render that began
+  // the game, so a ref alone left the board claiming the game was private until
+  // some unrelated change happened to re-render it.
+  const [broadcasting, setBroadcasting] = useState(false)
 
   const dropSocket = useCallback(() => {
     socketRef.current?.disconnect()
@@ -56,6 +61,7 @@ export function useLocalBroadcast() {
       socketRef.current = socket
       gameIdRef.current = game.id
       statusRef.current = "live"
+      setBroadcasting(true)
       return game.id
     } catch {
       statusRef.current = "idle"
@@ -89,6 +95,7 @@ export function useLocalBroadcast() {
     dropSocket()
     gameIdRef.current = null
     statusRef.current = "idle"
+    setBroadcasting(false)
   }, [dropSocket])
 
   // True once a broadcast game has been registered on the server — meaning the
@@ -110,5 +117,17 @@ export function useLocalBroadcast() {
     }
   }, [])
 
-  return { start, sendMove, end, abandon, reset, hasBroadcast, broadcastGameId }
+  return {
+    start,
+    sendMove,
+    end,
+    abandon,
+    reset,
+    hasBroadcast,
+    broadcastGameId,
+    // Whether this game is ON AIR right now. Stays true once ended, matching
+    // hasBroadcast: the game is still the server's, still saved there, and the
+    // board's badge is describing the game rather than the socket.
+    broadcasting,
+  }
 }

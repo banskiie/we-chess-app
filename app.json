@@ -9,7 +9,37 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "bundleIdentifier": "com.anonymous.wechessapp",
-      "supportsTablet": true
+      "supportsTablet": true,
+      "infoPlist": {
+        "LSSupportsOpeningDocumentsInPlace": true,
+        "UTImportedTypeDeclarations": [
+          {
+            "UTTypeIdentifier": "public.chess-pgn",
+            "UTTypeDescription": "Chess PGN",
+            "UTTypeConformsTo": [
+              "public.plain-text"
+            ],
+            "UTTypeTagSpecification": {
+              "public.filename-extension": [
+                "pgn"
+              ],
+              "public.mime-type": [
+                "application/x-chess-pgn"
+              ]
+            }
+          }
+        ],
+        "CFBundleDocumentTypes": [
+          {
+            "CFBundleTypeName": "Chess PGN",
+            "LSHandlerRank": "Alternate",
+            "CFBundleTypeRole": "Editor",
+            "LSItemContentTypes": [
+              "public.chess-pgn"
+            ]
+          }
+        ]
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -18,7 +48,53 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.anonymous.wechessapp"
+      "package": "com.anonymous.wechessapp",
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "category": [
+            "DEFAULT",
+            "BROWSABLE"
+          ],
+          "data": [
+            {
+              "scheme": "content",
+              "mimeType": "application/x-chess-pgn"
+            },
+            {
+              "scheme": "file",
+              "mimeType": "application/x-chess-pgn"
+            },
+            {
+              "scheme": "content",
+              "mimeType": "application/vnd.chess-pgn"
+            },
+            {
+              "scheme": "file",
+              "mimeType": "application/vnd.chess-pgn"
+            }
+          ]
+        },
+        {
+          "action": "VIEW",
+          "category": [
+            "DEFAULT",
+            "BROWSABLE"
+          ],
+          "data": [
+            {
+              "scheme": "file",
+              "mimeType": "*/*",
+              "pathPattern": ".*\\.pgn"
+            },
+            {
+              "scheme": "content",
+              "mimeType": "*/*",
+              "pathPattern": ".*\\.pgn"
+            }
+          ]
+        }
+      ]
     },
     "web": {
       "output": "static",

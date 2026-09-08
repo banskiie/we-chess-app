@@ -1,25 +1,14 @@
 import { Modal, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { C, F } from '@/theme';
-import { PREMIUM, PremiumTag } from '@/components/PremiumGate';
 import { BOARD_THEMES, useBoardTheme } from '@/stores/boardThemeStore';
-import {
-  DEFAULT_MOVE_DEPTH,
-  DEFAULT_SCAN_DEPTH,
-  DEPTH_STEP,
-  MAX_DEPTH,
-  MIN_DEPTH,
-  type StudySettings,
-} from './useStudySettings';
+import { ANALYSIS_DEPTH, MAX_BEST_LINES, type StudySettings } from './useStudySettings';
 
 export type StudySettingsSheetProps = {
   visible: boolean;
   onClose: () => void;
   onFlip: () => void;
   settings: StudySettings;
-  // The Games-list depth row only makes sense where there IS a games list, so
-  // the Study tab opts in and the post-game analysis screen leaves it out.
-  showScanDepth?: boolean;
 };
 
 /**
@@ -32,21 +21,8 @@ export function StudySettingsSheet({
   onClose,
   onFlip,
   settings,
-  showScanDepth = false,
 }: StudySettingsSheetProps) {
-  const {
-    showArrows,
-    setShowArrows,
-    bestLines,
-    changeBestLines,
-    moveDepth,
-    changeMoveDepth,
-    scanDepth,
-    changeScanDepth,
-    previewing,
-    maxDepth,
-    maxLines,
-  } = settings;
+  const { showArrows, setShowArrows, bestLines, changeBestLines } = settings;
 
   const theme = useBoardTheme((s) => s.theme);
   const setTheme = useBoardTheme((s) => s.setTheme);
@@ -74,25 +50,18 @@ export function StudySettingsSheet({
           <View style={s.settingRow}>
             <Ionicons name="color-palette-outline" size={20} color={C.text} />
             <Text style={s.settingLabel}>Board</Text>
-            {previewing ? <PremiumTag /> : null}
             <View style={s.swatches}>
-              {BOARD_THEMES.map((t) => {
-                const marked = t.premium && previewing;
-                return (
-                  <Pressable
-                    key={t.id}
-                    onPress={() => setTheme(t.id)}
-                    accessibilityLabel={`${t.name} board${marked ? ' (premium later)' : ''}`}
-                    style={[s.swatch, theme.id === t.id && s.swatchActive]}
-                  >
-                    <View style={[s.swatchHalf, { backgroundColor: t.colors.white }]} />
-                    <View style={[s.swatchHalf, { backgroundColor: t.colors.black }]} />
-                    {/* A corner dot, not a padlock: it says "this one becomes
-                        premium" without implying you cannot have it today. */}
-                    {marked ? <View style={s.swatchMark} /> : null}
-                  </Pressable>
-                );
-              })}
+              {BOARD_THEMES.map((t) => (
+                <Pressable
+                  key={t.id}
+                  onPress={() => setTheme(t.id)}
+                  accessibilityLabel={`${t.name} board`}
+                  style={[s.swatch, theme.id === t.id && s.swatchActive]}
+                >
+                  <View style={[s.swatchHalf, { backgroundColor: t.colors.white }]} />
+                  <View style={[s.swatchHalf, { backgroundColor: t.colors.black }]} />
+                </Pressable>
+              ))}
             </View>
           </View>
 
@@ -114,99 +83,33 @@ export function StudySettingsSheet({
           <View style={[s.settingRow, !showArrows && s.settingRowOff]}>
             <Ionicons name="git-branch-outline" size={20} color={C.text} />
             <Text style={s.settingLabel}>Best lines</Text>
-            {previewing ? <PremiumTag /> : null}
-            {/* Locked choices stay on screen, marked, rather than the control
-                quietly having fewer of them — a range that just ends looks
-                like the app's limit rather than the tier's. */}
             <View style={s.segmented}>
-              {[1, 2, 3].map((n) => {
-                const locked = n > maxLines;
-                return (
-                  <Pressable
-                    key={n}
-                    disabled={!showArrows || locked}
-                    onPress={() => changeBestLines(n)}
-                    style={[
-                      s.segment,
-                      bestLines === n && s.segmentActive,
-                      locked && s.segmentLocked,
-                    ]}
-                  >
-                    {locked ? (
-                      <Ionicons name="lock-closed" size={11} color={C.placeholder} />
-                    ) : (
-                      <Text style={[s.segmentText, bestLines === n && s.segmentTextActive]}>
-                        {n}
-                      </Text>
-                    )}
-                  </Pressable>
-                );
-              })}
+              {Array.from({ length: MAX_BEST_LINES }, (_, i) => i + 1).map((n) => (
+                <Pressable
+                  key={n}
+                  disabled={!showArrows}
+                  onPress={() => changeBestLines(n)}
+                  style={[s.segment, bestLines === n && s.segmentActive]}
+                >
+                  <Text style={[s.segmentText, bestLines === n && s.segmentTextActive]}>{n}</Text>
+                </Pressable>
+              ))}
             </View>
           </View>
 
-          {/* Raising either depth doesn't discard anything: rows store the depth
-              they were searched at, so deeper work is kept and only the
-              shallower positions are re-analysed. */}
-          <View style={[s.settingRow, !showScanDepth && s.settingRowLast]}>
+          {/* Stated, not adjustable. Every eval in the app comes from a search
+              at this depth, which is what makes two games' numbers comparable —
+              saying so is more useful than a control that could break it. */}
+          <View style={[s.settingRow, s.settingRowLast]}>
             <Ionicons name="pulse-outline" size={20} color={C.text} />
-            <Text style={s.settingLabel}>Move analysis depth</Text>
-            {previewing && moveDepth > DEFAULT_MOVE_DEPTH ? <PremiumTag /> : null}
-            <DepthStepper value={moveDepth} onChange={changeMoveDepth} max={maxDepth} />
-          </View>
-
-          {showScanDepth ? (
-            <View style={[s.settingRow, s.settingRowLast]}>
-              <Ionicons name="list-outline" size={20} color={C.text} />
-              <Text style={s.settingLabel}>Games list depth</Text>
-              {previewing && scanDepth > DEFAULT_SCAN_DEPTH ? <PremiumTag /> : null}
-              <DepthStepper value={scanDepth} onChange={changeScanDepth} max={maxDepth} />
+            <Text style={s.settingLabel}>Analysis depth</Text>
+            <View style={s.depthPill}>
+              <Text style={s.depthValue}>{ANALYSIS_DEPTH}</Text>
             </View>
-          ) : null}
+          </View>
         </View>
       </View>
     </Modal>
-  );
-}
-
-// A compact -/+ stepper. Depth is a range rather than a handful of choices, so
-// a segmented control (as used for the line count) would be unwieldy here.
-function DepthStepper({
-  value,
-  onChange,
-  max,
-}: {
-  value: number;
-  onChange: (n: number) => void;
-  // The tier's ceiling, which may be below MAX_DEPTH. The "+" shows a lock
-  // there rather than the usual grey, so it reads as something you could have
-  // rather than the end of the scale.
-  max: number;
-}) {
-  const clamp = (n: number) => Math.max(MIN_DEPTH, Math.min(max, n));
-  const atMax = value >= max;
-  return (
-    <View style={s.stepper}>
-      <Pressable
-        style={[s.stepBtn, value <= MIN_DEPTH && s.stepBtnDisabled]}
-        disabled={value <= MIN_DEPTH}
-        onPress={() => onChange(clamp(value - DEPTH_STEP))}
-      >
-        <Ionicons name="remove" size={16} color={C.text} />
-      </Pressable>
-      <Text style={s.stepValue}>{value}</Text>
-      <Pressable
-        style={[s.stepBtn, atMax && s.stepBtnDisabled]}
-        disabled={atMax}
-        onPress={() => onChange(clamp(value + DEPTH_STEP))}
-      >
-        <Ionicons
-          name={atMax && max < MAX_DEPTH ? 'lock-closed' : 'add'}
-          size={atMax && max < MAX_DEPTH ? 13 : 16}
-          color={C.text}
-        />
-      </Pressable>
-    </View>
   );
 }
 
@@ -271,7 +174,6 @@ const s = StyleSheet.create({
     justifyContent: 'center',
     minWidth: 34,
   },
-  segmentLocked: { opacity: 0.5 },
 
   swatches: { flexDirection: 'row', gap: 6 },
   swatch: {
@@ -285,37 +187,20 @@ const s = StyleSheet.create({
   },
   swatchActive: { borderColor: C.accent },
   swatchHalf: { flex: 1 },
-  swatchMark: {
-    position: 'absolute',
-    top: 2,
-    right: 2,
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: PREMIUM,
-  },
   segmentActive: { backgroundColor: C.accent },
   segmentText: { fontFamily: F.bold, fontSize: 14, color: C.subtext },
   segmentTextActive: { color: '#1C1C1E' },
 
-  stepper: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  stepBtn: {
-    width: 30,
-    height: 28,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 7,
+  depthPill: {
+    minWidth: 34,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
     backgroundColor: C.card,
+    alignItems: 'center',
   },
-  stepBtnDisabled: { opacity: 0.35 },
-  // Fixed width so the row doesn't shift as the number goes 8 -> 10 -> 12.
-  stepValue: {
-    minWidth: 26,
-    textAlign: 'center',
-    fontFamily: F.bold,
-    fontSize: 15,
-    color: C.text,
-  },
+  depthValue: { fontFamily: F.bold, fontSize: 15, color: C.text },
+
   // flex:1 pushes the Switch to the far edge and lets long labels wrap.
   settingLabel: { flex: 1, fontFamily: F.semiBold, fontSize: 15, color: C.text },
 });

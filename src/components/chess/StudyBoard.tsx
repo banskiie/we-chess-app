@@ -47,8 +47,7 @@ import { uciToMove } from '@/chess/uci';
 import { findOpening } from '@/chess/openings';
 import { pathKey, type TreeLine, type TreeMove } from '@/study/tree';
 import { positionKey } from '@/study/db';
-import { PREMIUM } from '@/components/PremiumGate';
-import { DEPTH_STEP, MAX_DEPTH, MIN_DEPTH } from '@/study/useStudySettings';
+import { ANALYSIS_DEPTH } from '@/study/useStudySettings';
 import {
   evalToWhitePct,
   movesToPgn,
@@ -652,16 +651,6 @@ export type StudyBoardProps = {
   // Called when a MULTI-game PGN database is loaded — the host lists the games
   // under the "Games" tab and picks which one to show (see reader.tsx).
   onGamesLoad?: (games: { pgn: string; headers: PgnHeaders }[], fileName?: string) => void;
-  // Hand the game to the server's engine instead of this phone's.
-  onCloudAnalyze?: () => void;
-  cloudStatus?: string | null;
-  // Marks it as a feature that becomes premium later. It stays USABLE — the
-  // mark says what it will cost, not that you can't have it.
-  cloudPremiumSoon?: boolean;
-  // The deepest search this account may ask for. Below MAX_DEPTH on the free
-  // tier, where the popover's "+" turns into a lock rather than just greying
-  // out — the difference between "that's the limit" and "that's the tier".
-  maxAnalysisDepth?: number;
   // Opens the host's Save window — "keep this board, under a name". The host
   // owns it because saving is a library operation, not a board one.
   onRequestSave?: () => void;
@@ -696,19 +685,15 @@ export type StudyBoardProps = {
   // Fires whenever the displayed ply changes, so the host knows which position
   // to run that live search against.
   onIndexChange?: (index: number) => void;
-  // The depth control in the playback board. `analysisDepth` is the target the
-  // popover's stepper edits; omitting it hides the button entirely.
-  analysisDepth?: number;
-  // The depth actually ON SCREEN, or null when the game has no finished
-  // analysis. This is what the button reports — a target you haven't run yet
-  // would be a claim about numbers that don't exist.
-  analyzedDepth?: number | null;
-  // Every depth with a finished analysis. Stepping onto one of these swaps the
-  // move list instantly, so the popover offers nothing to run.
-  analyzedDepths?: number[];
+  // The analysis control in the playback board. True shows the button; false
+  // (the default) hides it, for hosts with no engine wired.
+  showAnalysis?: boolean;
+  // Whether this game has a finished analysis. This is what the button reports
+  // — a sweep you haven't run yet would be a claim about numbers that don't
+  // exist.
+  analyzed?: boolean;
   // Sweep progress while running, for the popover's readout.
   analysisProgress?: { done: number; total: number } | null;
-  onChangeAnalysisDepth?: (depth: number) => void;
   onAnalyze?: () => void;
   // Let the viewer pick up pieces on the board. Selecting a piece shows the
   // move hints (dot = quiet move, ring = capture) that the patched board library
@@ -773,10 +758,6 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
     pgnEditable = true,
     onPgnLoad,
     onGamesLoad,
-    maxAnalysisDepth = MAX_DEPTH,
-    onCloudAnalyze,
-    cloudStatus,
-    cloudPremiumSoon,
     onRequestSave,
     onShare,
     onNewBlankBoard,
@@ -786,11 +767,9 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
     showArrows = true,
     visibleLines = 1,
     onIndexChange,
-    analysisDepth,
-    analyzedDepth,
-    analyzedDepths,
+    showAnalysis = false,
+    analyzed = false,
     analysisProgress,
-    onChangeAnalysisDepth,
     onAnalyze,
     interactive = false,
     onPlayMove,
@@ -888,6 +867,13 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
   // a finishing animation can drain taps that arrived while it ran.
   const boardShownRef = useRef(0);
   const boardBusyRef = useRef(false);
+  // WHICH POSITION the board is showing, not just which ply. The ply alone is
+  // not enough: stepping between the mainline and a variation at the same move
+  // number changes the position without changing the index, and a pump that
+  // compared indices saw nothing to do and left the old line on the board.
+  // Null means "wherever the index says" — set after a move played by hand,
+  // where the board is already correct and the new FEN has not arrived yet.
+  const boardShownFenRef = useRef<string | null>(null);
   const pumpRef = useRef<() => void>(() => {});
   // navigateTo is declared below the handlers that call it; a ref keeps them
   // stable rather than forcing a hoist that would tangle the pump's deps.
@@ -1188,6 +1174,7 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
     setBoardKey((k) => k + 1);
     indexRef.current = 0;
     boardShownRef.current = 0;
+    boardShownFenRef.current = null;
     boardBusyRef.current = false; // abandon any in-flight step from the old game
     setIndex(0);
     setFlipped(false);
@@ -1211,7 +1198,15 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
     if (boardBusyRef.current) return;
     const target = indexRef.current;
     const shown = boardShownRef.current;
-    if (target === shown) return;
+    const want = positions[target];
+    if (target === shown) {
+      // Same ply. Either the board is already right, or the LINE changed under
+      // it and it is showing another line's position at this move number.
+      if (boardShownFenRef.current == null || boardShownFenRef.current === want) {
+        boardShownFenRef.current = want ?? null;
+        return;
+      }
+    }
     if (!boardRef.current) return;
 
     boardBusyRef.current = true;
@@ -1223,6 +1218,7 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
     // Single step forward — animate the piece to its square.
     if (target === shown + 1) {
       boardShownRef.current = target;
+      boardShownFenRef.current = want ?? null;
       playMoveSound(wasCapture(positions[shown], positions[target]));
       Promise.resolve(boardRef.current.move(parsedMoves[shown])).then(done, done);
       return;
@@ -1233,6 +1229,7 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
       const undone = parsedMoves[shown - 1];
       const prevMove = shown - 2 >= 0 ? parsedMoves[shown - 2] : null;
       boardShownRef.current = target;
+      boardShownFenRef.current = want ?? null;
       playMoveSound(wasCapture(positions[target], positions[shown]));
       boardRef.current.resetBoard(positions[target], {
         slide: { from: undone.to, to: undone.from },
@@ -1248,6 +1245,7 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
     // seconds and is not what "go to the end" should look like.
     const last = target > 0 ? parsedMoves[target - 1] : null;
     boardShownRef.current = target;
+    boardShownFenRef.current = want ?? null;
     boardRef.current.resetBoard(positions[target], {
       lastMove: last ? { from: last.from, to: last.to } : null,
     });
@@ -1265,6 +1263,14 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
   useEffect(() => {
     if (measured) pumpRef.current();
   }, [measured]);
+
+  // The line under the board can change with no navigation at all — the host
+  // re-projects after a variation is added, promoted or deleted, or simply
+  // re-reads its library. The pump compares positions, so kicking it here is
+  // what keeps the board showing the line the move list is highlighting.
+  useEffect(() => {
+    pumpRef.current();
+  }, [positions]);
 
   // A move played BY HAND on the board.
   //
@@ -1294,6 +1300,10 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
 
       indexRef.current = atPly + 1;
       boardShownRef.current = atPly + 1;
+      // The board already shows the new position; its FEN arrives with the
+      // host's next projection. Null says "trust the index" so the pump adopts
+      // it rather than snapping over the animation that just ran.
+      boardShownFenRef.current = null;
       setIndex(atPly + 1);
       playMoveSound(!!m.captured);
       onPlayMove(uci, atPly);
@@ -1322,9 +1332,13 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
   const navigateTo = useCallback(
     (target: number) => {
       const clamped = Math.max(0, Math.min(parsedMoves.length, target));
-      if (clamped === indexRef.current) return;
-      indexRef.current = clamped;
-      setIndex(clamped);
+      // Still pumps when the ply is unchanged: jumping into a variation at the
+      // same move number moves the board without moving the index, and
+      // returning early here is what left the old position on the board.
+      if (clamped !== indexRef.current) {
+        indexRef.current = clamped;
+        setIndex(clamped);
+      }
       pumpBoard();
     },
     [parsedMoves.length, pumpBoard],
@@ -1642,11 +1656,6 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
   // The move that produced the position on the board, and its quality mark —
   // index N means move N-1 was just played. Null at the start, or while that
   // move's two positions haven't both been analyzed yet.
-  // Whether the depth the stepper is on is one this game has finished. Drives
-  // the whole popover: analysed depths are shown, not offered for re-analysis.
-  const depthIsAnalysed =
-    analysisDepth != null && (analyzedDepths ?? []).includes(analysisDepth);
-
   // Lines for THIS position haven't arrived yet and something is still working
   // on them. A terminal position is excluded — there is no best move to wait
   // for, so a placeholder there would wait forever.
@@ -2035,33 +2044,30 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
           </Pressable>
         ) : null}
 
-        {/* Reports the depth this game is ANALYSED at — a dash when it isn't —
-            and opens the popover to change it and run. */}
-        {analysisDepth != null ? (
+        {/* Says whether this game has been analysed, and opens the popover to
+            run it. Every search is at ANALYSIS_DEPTH, so the depth itself is
+            not a number worth spending a button on. */}
+        {showAnalysis ? (
           <Pressable
             style={({ pressed }) => [
               styles.depthBtn,
-              analyzedDepth == null && styles.depthBtnUnanalyzed,
+              !analyzed && styles.depthBtnUnanalyzed,
               pressed && styles.depthBtnPressed,
             ]}
             onPress={() => setDepthOpen((v) => !v)}
-            accessibilityLabel={
-              analyzedDepth == null
-                ? 'Not analysed — tap to analyse'
-                : `Analysed to depth ${analyzedDepth}`
-            }
+            accessibilityLabel={analyzed ? 'Analysed — tap for details' : 'Not analysed — tap to analyse'}
           >
             <Ionicons
               name="pulse-outline"
               size={13}
-              color={analyzedDepth == null ? C.placeholder : C.subtext}
+              color={!analyzed ? C.placeholder : C.subtext}
             />
-            <Text
-              style={[styles.depthBtnText, analyzedDepth == null && styles.depthBtnTextOff]}
-            >
+            <Text style={[styles.depthBtnText, !analyzed && styles.depthBtnTextOff]}>
               {analysisProgress
                 ? `${Math.round((analysisProgress.done / Math.max(1, analysisProgress.total)) * 100)}%`
-                : (analyzedDepth ?? '–')}
+                : analyzed
+                  ? String(ANALYSIS_DEPTH)
+                  : '–'}
             </Text>
           </Pressable>
         ) : null}
@@ -2252,76 +2258,26 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
         </Modal>
       ) : null}
 
-      {/* Depth popover. Anchored above the playback board rather than shown as a
-          sheet: it belongs to the button you just tapped, and the board stays
-          visible behind it. The backdrop is a sibling so a tap on a row inside
-          can't fall through and dismiss it. */}
-      {depthOpen && analysisDepth != null ? (
+      {/* Analysis popover. Anchored above the playback board rather than shown
+          as a sheet: it belongs to the button you just tapped, and the board
+          stays visible behind it. The backdrop is a sibling so a tap on a row
+          inside can't fall through and dismiss it. */}
+      {depthOpen && showAnalysis ? (
         <>
           <Pressable style={styles.depthBackdrop} onPress={() => setDepthOpen(false)} />
           <View style={styles.depthPopover}>
             <Text style={styles.depthPopoverStatus}>
               {analysisProgress
                 ? `Analysing ${analysisProgress.done}/${analysisProgress.total}`
-                : depthIsAnalysed
-                  ? `Showing depth ${analysisDepth}`
-                  : analyzedDepth != null
-                    ? `Showing depth ${analyzedDepth} · ${analysisDepth} not analysed`
-                    : 'Not analysed yet'}
+                : analyzed
+                  ? `Analysed at depth ${ANALYSIS_DEPTH}`
+                  : 'Not analysed yet'}
             </Text>
 
-            <View style={styles.depthPopoverRow}>
-              <Text style={styles.depthPopoverLabel}>Depth</Text>
-              <View style={styles.stepper}>
-                <Pressable
-                  style={[
-                    styles.stepBtn,
-                    (analysisDepth <= MIN_DEPTH || !!analysisProgress) && styles.stepBtnDisabled,
-                  ]}
-                  disabled={analysisDepth <= MIN_DEPTH || !!analysisProgress}
-                  onPress={() =>
-                    onChangeAnalysisDepth?.(Math.max(MIN_DEPTH, analysisDepth - DEPTH_STEP))
-                  }
-                >
-                  <Ionicons name="remove" size={16} color={C.text} />
-                </Pressable>
-                <Text style={styles.stepValue}>{analysisDepth}</Text>
-                <Pressable
-                  style={[
-                    styles.stepBtn,
-                    (analysisDepth >= maxAnalysisDepth || !!analysisProgress) &&
-                      styles.stepBtnDisabled,
-                  ]}
-                  disabled={analysisDepth >= maxAnalysisDepth || !!analysisProgress}
-                  onPress={() =>
-                    onChangeAnalysisDepth?.(
-                      Math.min(maxAnalysisDepth, analysisDepth + DEPTH_STEP),
-                    )
-                  }
-                >
-                  {/* A lock, not a greyed plus, when it is the TIER that stops
-                      here rather than the engine's practical ceiling. */}
-                  <Ionicons
-                    name={
-                      analysisDepth >= maxAnalysisDepth && maxAnalysisDepth < MAX_DEPTH
-                        ? 'lock-closed'
-                        : 'add'
-                    }
-                    size={
-                      analysisDepth >= maxAnalysisDepth && maxAnalysisDepth < MAX_DEPTH ? 13 : 16
-                    }
-                    color={C.text}
-                  />
-                </Pressable>
-              </View>
-            </View>
-
-            {/* Already analysed at this depth: the stepper has swapped the move
-                list in from storage, so there is nothing left to run. */}
-            {depthIsAnalysed && !analysisProgress ? (
+            {analyzed && !analysisProgress ? (
               <View style={styles.depthDoneRow}>
                 <Ionicons name="checkmark-circle" size={16} color={C.accent} />
-                <Text style={styles.depthDoneText}>Analysed</Text>
+                <Text style={styles.depthDoneText}>Every move scored</Text>
               </View>
             ) : (
               <Pressable
@@ -2337,36 +2293,17 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
                 }}
               >
                 <Text style={styles.analyzeBtnText}>
-                  {analysisProgress ? 'Analysing…' : `Analyse at ${analysisDepth}`}
+                  {analysisProgress ? 'Analysing…' : `Analyse at depth ${ANALYSIS_DEPTH}`}
                 </Text>
               </Pressable>
             )}
 
-            {/* The other engine. Offered even when locked, because "your phone
-                can do this, or the server can do it deeper" is the whole pitch
-                and it cannot be made by an option nobody sees. */}
-            {onCloudAnalyze ? (
-              <Pressable
-                style={({ pressed }) => [styles.cloudBtn, pressed && styles.cloudBtnPressed]}
-                disabled={!!cloudStatus || !!analysisProgress}
-                onPress={() => {
-                  setDepthOpen(false);
-                  onCloudAnalyze();
-                }}
-              >
-                {cloudStatus ? (
-                  <ActivityIndicator size="small" color={C.subtext} />
-                ) : (
-                  <Ionicons name="cloud-upload-outline" size={14} color={C.subtext} />
-                )}
-                <Text style={styles.cloudBtnText} numberOfLines={1}>
-                  {cloudStatus ?? 'Analyse in the cloud'}
-                </Text>
-                {!cloudStatus && cloudPremiumSoon ? (
-                  <Ionicons name="star" size={11} color={PREMIUM} />
-                ) : null}
-              </Pressable>
-            ) : null}
+            {/* Where the work happens. Said plainly because it is the reason
+                analysis keeps running with no signal and costs nothing. */}
+            <Text style={styles.depthFoot}>
+              Runs on this phone. Results are saved here, so a game is only ever
+              analysed once.
+            </Text>
           </View>
         </>
       ) : null}
@@ -2380,6 +2317,14 @@ export default StudyBoard;
 // A wrapping, scrollable run of numbered SAN moves. The current move is
 // highlighted; tapping any move jumps the board there; mistakes carry a colored
 // glyph. A small eval readout for the current position sits in the header.
+
+/**
+ * One variation and everything nested inside it, with the side it branches
+ * from. The side decides which column the block is drawn under: an alternative
+ * to Black's move belongs beneath Black's move, not at the left margin where it
+ * would read as an alternative to White's.
+ */
+type VariationBlock = { lines: TreeLine[]; black: boolean };
 
 // memo'd: this renders a chip per move across every line, so a studied game is
 // hundreds of views. The board re-renders for plenty of reasons that don't touch
@@ -2456,12 +2401,16 @@ const MoveList = memo(function MoveList({
       else if (blocks.length > 0) blocks[blocks.length - 1].push(line);
     }
 
-    const blocksByRow = new Map<number, TreeLine[][]>();
-    const trailing: TreeLine[][] = [];
-    for (const block of blocks) {
+    const blocksByRow = new Map<number, VariationBlock[]>();
+    const trailing: VariationBlock[] = [];
+    for (const lines of blocks) {
       // A variation stands in for the mainline move at the same ply, so it
-      // belongs under whichever row holds that move.
-      const ply = block[0].moves[0]?.ply ?? 0;
+      // belongs under whichever row holds that move — and in the COLUMN of the
+      // side that played it, so an alternative to Black's 2nd sits under
+      // Black's 2nd rather than at the left margin.
+      const head = lines[0].moves[0];
+      const ply = head?.ply ?? 0;
+      const block: VariationBlock = { lines, black: head ? !head.whiteToMove : false };
       const row = rowOfPly[ply];
       if (row == null) {
         // Branches from beyond the end of the recorded game — nothing above to
@@ -2477,8 +2426,7 @@ const MoveList = memo(function MoveList({
     return { rows, blocksByRow, trailing };
   }, [lines]);
 
-  const renderBlock = (block: TreeLine[]) =>
-    block.map((line) => (
+  const renderVariationLine = (line: TreeLine) => (
       <View
         key={line.key}
         style={[
@@ -2486,7 +2434,7 @@ const MoveList = memo(function MoveList({
           styles.moveLineVariation,
           // Indent is capped: past a few levels the runs get too narrow to
           // read, and a deep tree would otherwise march off the screen.
-          { paddingLeft: Math.min(line.depth, MAX_VARIATION_INDENT) * VARIATION_INDENT },
+          { paddingLeft: Math.min(line.depth - 1, MAX_VARIATION_INDENT) * VARIATION_INDENT },
         ]}
       >
         {line.moves.map((m, i) => {
@@ -2511,7 +2459,21 @@ const MoveList = memo(function MoveList({
           );
         })}
       </View>
-    ));
+  );
+
+  // A block sits in its own row under the move it branches from, offset to that
+  // move's column: the number gutter is always skipped, and a branch off Black
+  // also skips White's half. Spacers rather than a fixed inset, so the offset
+  // tracks the columns themselves at any panel width.
+  const renderBlock = (block: VariationBlock) => (
+    <View style={styles.varRow}>
+      <View style={styles.varNumSpacer} />
+      {block.black ? <View style={styles.varColSpacer} /> : null}
+      <View style={block.black ? styles.varBodyBlack : styles.varBodyWhite}>
+        {block.lines.map(renderVariationLine)}
+      </View>
+    </View>
+  );
 
   return (
     <View style={styles.moveList}>
@@ -2879,6 +2841,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 8,
   },
+  // Mirrors moveRow's own geometry so the spacers below land exactly on the
+  // column edges rather than approximately.
+  varRow: { flexDirection: 'row', paddingHorizontal: 8 },
+  varNumSpacer: { width: 34 },
+  varColSpacer: { flex: 1 },
+  // A branch off White may use both halves; one off Black gets Black's, so it
+  // stays under the move it is an alternative to.
+  varBodyWhite: { flex: 2 },
+  varBodyBlack: { flex: 1 },
   // The collapsed strip between board and playback bar. Reads as a seam rather
   // than a button: it is a disclosure, not an action.
   panelToggle: {
@@ -3234,24 +3205,12 @@ const styles = StyleSheet.create({
     elevation: 8,
   },
   depthPopoverStatus: { fontFamily: F.semiBold, fontSize: 12, color: C.subtext },
-  depthPopoverRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  depthPopoverLabel: { fontFamily: F.semiBold, fontSize: 14, color: C.text },
-  stepper: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  stepBtn: {
-    width: 30,
-    height: 28,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 7,
-    backgroundColor: C.card,
-  },
-  stepBtnDisabled: { opacity: 0.35 },
-  stepValue: {
-    minWidth: 26,
-    textAlign: 'center',
-    fontFamily: F.bold,
-    fontSize: 15,
-    color: C.text,
+  depthFoot: {
+    fontFamily: F.regular,
+    fontSize: 11.5,
+    color: C.placeholder,
+    lineHeight: 16,
+    marginTop: 2,
   },
   analyzeBtn: {
     height: 34,
@@ -3340,19 +3299,6 @@ const styles = StyleSheet.create({
     marginTop: -8,
     marginBottom: 8,
   },
-  cloudBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7,
-    marginTop: 8,
-    paddingVertical: 9,
-    borderRadius: 9,
-    borderWidth: 1,
-    borderColor: C.border,
-  },
-  cloudBtnPressed: { backgroundColor: C.card },
-  cloudBtnText: { fontFamily: F.semiBold, fontSize: 13, color: C.subtext },
   editorBlankBtn: {
     flexDirection: 'row',
     alignItems: 'center',

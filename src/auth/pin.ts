@@ -46,3 +46,16 @@ export function isValidPin(pin: string): boolean {
     /^[0-9]+$/.test(pin)
   );
 }
+
+// Whether the viewer has already been offered a PIN. Asking once per install is
+// the point: an existing account that predates this feature should be told it
+// exists, but someone who said no should not be asked again on every launch.
+const PROMPT_KEY = 'quick_unlock_pin_asked';
+
+export async function hasSeenPinPrompt(): Promise<boolean> {
+  return (await SecureStore.getItemAsync(PROMPT_KEY).catch(() => null)) === '1';
+}
+
+export async function markPinPromptSeen(): Promise<void> {
+  await SecureStore.setItemAsync(PROMPT_KEY, '1').catch(() => {});
+}

@@ -13,11 +13,12 @@ import {
 } from '@expo-google-fonts/source-sans-pro';
 
 import { markUnlocked, useAuth } from '@/stores/authStore';
-import { hasPin } from '@/auth/pin';
+import { hasPin, hasSeenPinPrompt } from '@/auth/pin';
 import { useBoardTheme } from '@/stores/boardThemeStore';
 import { getCurrentGame } from '@/api/games';
 import { initSounds } from '@/audio/sounds';
 import { SessionGuard } from '@/components/SessionGuard';
+import { useIncomingPgn } from '@/study/useIncomingPgn';
 import { C, F } from '@/theme';
 
 SplashScreen.preventAutoHideAsync();
@@ -35,6 +36,9 @@ export default function RootLayout() {
   const unlocked = useAuth((s) => s.unlocked);
   const navState = useRootNavigationState();
   const resumedRef = useRef(false);
+
+  // A .pgn the phone asked this app to open (see app.json's file handlers).
+  useIncomingPgn();
 
   const [fontsLoaded] = useFonts({
     SourceSansPro_400Regular,
@@ -84,8 +88,11 @@ export default function RootLayout() {
     // check is async, so the resume below waits for it rather than racing it
     // into a screen the viewer has not unlocked yet.
     if (!unlocked) {
-      hasPin().then((locked) => {
+      Promise.all([hasPin(), hasSeenPinPrompt()]).then(([locked, asked]) => {
         if (locked) router.replace('/unlock');
+        // A session already signed in before quick unlock existed: offer it
+        // here, since that account may not reach the login screen for a month.
+        else if (!asked) router.replace('/set-pin');
         else markUnlocked();
       });
       return;
@@ -123,6 +130,10 @@ export default function RootLayout() {
         >
           <Stack.Screen name="login" options={{ headerShown: false }} />
           <Stack.Screen name="welcome" options={{ headerShown: false }} />
+          {/* Both are full-screen keypads with their own titles and their own
+              way out; a nav bar over them would add a second, worse one. */}
+          <Stack.Screen name="unlock" options={{ headerShown: false }} />
+          <Stack.Screen name="set-pin" options={{ headerShown: false }} />
           {/* No header: the page has its own "Already have an account? Log in"
               link back to sign-in, so a nav bar would only add a title we already
               removed from the page itself. */}

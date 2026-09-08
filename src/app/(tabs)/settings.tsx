@@ -3,8 +3,6 @@ import { ActivityIndicator, Alert, Linking, Pressable, StyleSheet, Switch, Text,
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import CopyrightFooter from '@/components/CopyrightFooter';
-import { PREMIUM, PREMIUM_FEATURES } from '@/components/PremiumGate';
-import { usePremium } from '@/hooks/usePremium';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { C, F, MAX_CONTENT_WIDTH } from '@/theme';
 
@@ -12,7 +10,6 @@ import { getProfile, logout, updateProfile, type Profile } from '@/api/auth';
 import { PRIVACY_URL } from '@/config/env';
 
 export default function Settings() {
-  const { isPremium, previewing } = usePremium();
   const queryClient = useQueryClient();
   const { data: profile } = useQuery({ queryKey: ['profile'], queryFn: getProfile });
 
@@ -46,32 +43,15 @@ export default function Settings() {
     ]);
   }
 
-  const hideName = profile?.hideBroadcastName ?? false;
-  const allowLive = profile?.allowLiveSpectate ?? false;
+  // Both default TRUE, matching the server's column defaults: a new account is
+  // watchable but anonymous. Falling back to false here would show the switches
+  // off for a moment before the profile lands, then flip them on by themselves.
+  const hideName = profile?.hideBroadcastName ?? true;
+  const allowLive = profile?.allowLiveSpectate ?? true;
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <Text style={styles.title}>Settings</Text>
-
-      {/* Plan. Stated plainly rather than left to be inferred from which
-          controls happen to be locked — someone paying should be able to see
-          that they are. */}
-      <Text style={styles.sectionLabel}>Plan</Text>
-      <View style={styles.section}>
-        <View style={styles.planRow}>
-          <Ionicons name="star" size={20} color={PREMIUM} />
-          <View style={styles.switchText}>
-            <Text style={[styles.rowTitle, { color: PREMIUM }]}>
-              {previewing ? 'Everything unlocked' : 'We Chess Premium'}
-            </Text>
-            <Text style={styles.rowSubtitle}>
-              {previewing
-                ? `All ${PREMIUM_FEATURES.length} Premium features are switched on while the app is being built. Anything marked "Soon" is what will need a subscription later.`
-                : 'Live games, downloads, deeper analysis and every board theme.'}
-            </Text>
-          </View>
-        </View>
-      </View>
 
       {/* Privacy */}
       <Text style={styles.sectionLabel}>Privacy</Text>
@@ -211,14 +191,6 @@ const styles = StyleSheet.create({
   },
   linkRowPressed: { backgroundColor: C.border },
   rowDivided: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border },
-  planRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    backgroundColor: C.card,
-  },
   switchRow: {
     flexDirection: 'row',
     alignItems: 'center',
