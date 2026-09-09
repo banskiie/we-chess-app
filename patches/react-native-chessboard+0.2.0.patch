@@ -83,7 +83,7 @@ index a3f67bf..c30a1c1 100644
      );
    }
 diff --git a/node_modules/react-native-chessboard/src/components/skia/board-background.tsx b/node_modules/react-native-chessboard/src/components/skia/board-background.tsx
-index 622afa8..f295b2e 100644
+index 622afa8..8202c35 100644
 --- a/node_modules/react-native-chessboard/src/components/skia/board-background.tsx
 +++ b/node_modules/react-native-chessboard/src/components/skia/board-background.tsx
 @@ -22,7 +22,7 @@ export const BoardBackground: React.FC<BoardBackgroundProps> = React.memo(
@@ -95,20 +95,24 @@ index 622afa8..f295b2e 100644
  
      // When the consumer ships a custom font asset (e.g. require('./Inter.ttf'))
      // useFont decodes it asynchronously and may briefly return null on the
-@@ -49,7 +49,11 @@ export const BoardBackground: React.FC<BoardBackgroundProps> = React.memo(
+@@ -49,6 +49,16 @@ export const BoardBackground: React.FC<BoardBackgroundProps> = React.memo(
  
      for (let row = 0; row < 8; row++) {
        for (let col = 0; col < 8; col++) {
--        const isLight = (row + col) % 2 === 0;
-+        // Invert the checker parity when the board is flipped so the pattern
-+        // visibly turns over with the board (Black at bottom), instead of
-+        // staying put (a 180° rotation is parity-symmetric). Product choice.
-+        const isLight =
-+          (row + col) % 2 === (flipped ? 1 : 0);
++        // Parity does NOT depend on orientation, and must not: a1 is a dark
++        // square whichever way you look at the board. Flipping is a 180°
++        // rotation, which preserves (row + col) parity, so the checker pattern
++        // is identical in both orientations — only the pieces and the edge
++        // labels move. That is what lichess and chess.com do.
++        //
++        // This used to invert the parity when flipped, on the theory that the
++        // pattern should "visibly turn over". It shouldn't: inverting it put
++        // light squares where dark ones belong, so a flipped board showed h8
++        // light and a1 light — a board no chess player would recognise.
+         const isLight = (row + col) % 2 === 0;
          const x = col * pieceSize;
          const y = row * pieceSize;
- 
-@@ -69,8 +73,8 @@ export const BoardBackground: React.FC<BoardBackgroundProps> = React.memo(
+@@ -69,8 +79,8 @@ export const BoardBackground: React.FC<BoardBackgroundProps> = React.memo(
            labels.push(
              <Text
                key={`col-${col}`}
@@ -119,7 +123,7 @@ index 622afa8..f295b2e 100644
                text={columns[col]}
                font={font}
                color={labelColor}
-@@ -83,8 +87,8 @@ export const BoardBackground: React.FC<BoardBackgroundProps> = React.memo(
+@@ -83,8 +93,8 @@ export const BoardBackground: React.FC<BoardBackgroundProps> = React.memo(
            labels.push(
              <Text
                key={`row-${row}`}

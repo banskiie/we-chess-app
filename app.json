@@ -126,7 +126,17 @@
       ],
       "expo-audio",
       "expo-asset",
-      "expo-sqlite"
+      "expo-sqlite",
+      [
+        "expo-share-intent",
+        {
+          "androidIntentFilters": [
+            "application/x-chess-pgn",
+            "application/octet-stream"
+          ],
+          "disableIOS": true
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,
