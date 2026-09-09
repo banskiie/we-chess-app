@@ -291,7 +291,7 @@ const s = StyleSheet.create({
     paddingVertical: 6,
   },
   presence: { width: 7, height: 7, borderRadius: 4, backgroundColor: C.placeholder },
-  presenceOn: { backgroundColor: '#8bc34a' },
+  presenceOn: { backgroundColor: C.live },
   playerName: { flex: 1, fontFamily: F.semiBold, fontSize: 14, color: C.text },
   clock: {
     fontFamily: F.bold,

@@ -26,7 +26,7 @@ function fmtEval(e: StoredEval): string {
 
 function evalColor(e: StoredEval): string {
   const v = e.mate != null ? (e.mate > 0 ? 999 : -999) : (e.cp ?? 0) / 100;
-  if (v > 0.6) return '#8bc34a'; // white clearly better
+  if (v > 0.6) return C.live; // white clearly better
   if (v < -0.6) return C.danger; // black clearly better
   return C.subtext;
 }

@@ -6,7 +6,7 @@ import CopyrightFooter from '@/components/CopyrightFooter';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { C, F, MAX_CONTENT_WIDTH } from '@/theme';
 
-import { getProfile, logout, updateProfile, type Profile } from '@/api/auth';
+import { forgetAccount, getProfile, lockSession, updateProfile, type Profile } from '@/api/auth';
 import { PRIVACY_URL } from '@/config/env';
 
 export default function Settings() {
@@ -31,16 +31,35 @@ export default function Settings() {
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['profile'] }),
   });
 
-  async function handleLogout() {
-    await logout();
-    router.replace('/login');
-  }
-
+  // Two different things, so the sheet offers both rather than picking one.
+  // Logging out LEAVES the account on this device, guarded by the PIN — that
+  // is what makes getting back in four digits instead of a password. Forgetting
+  // is the real sign-out: token, PIN and remembered name all go.
   function confirmLogout() {
-    Alert.alert('Log Out', 'Are you sure you want to log out?', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Log Out', style: 'destructive', onPress: handleLogout },
-    ]);
+    Alert.alert(
+      'Log out',
+      profile?.username
+        ? `${profile.username} stays on this device — your PIN gets you back in.`
+        : 'This account stays on this device — your PIN gets you back in.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Forget this device',
+          style: 'destructive',
+          onPress: async () => {
+            await forgetAccount();
+            router.replace('/login');
+          },
+        },
+        {
+          text: 'Log out',
+          onPress: () => {
+            lockSession();
+            router.replace('/unlock');
+          },
+        },
+      ],
+    );
   }
 
   // Both default TRUE, matching the server's column defaults: a new account is

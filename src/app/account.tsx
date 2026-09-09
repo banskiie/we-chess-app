@@ -21,11 +21,11 @@ import {
   changePassword,
   deleteAccount,
   getProfile,
-  logout,
+  forgetAccount,
   updateProfile,
   type Profile,
 } from '@/api/auth';
-import { clearPin, hasPin, isValidPin, setPin, PIN_MAX_LENGTH } from '@/auth/pin';
+import { clearPin, hasPin, isValidPin, setPin, PIN_LENGTH } from '@/auth/pin';
 import { C, F, MAX_CONTENT_WIDTH } from '@/theme';
 
 /**
@@ -114,7 +114,7 @@ export default function Account() {
     onSuccess: async () => {
       // Clear the local session too, or the app keeps a token for an account
       // that no longer exists and every request 401s its way to a logout.
-      await logout().catch(() => {});
+      await forgetAccount().catch(() => {});
       queryClient.clear();
       router.replace('/login');
     },
@@ -256,11 +256,11 @@ export default function Account() {
                 <>
                   <View style={s.section}>
                     <Field
-                      label={`New PIN (4-${PIN_MAX_LENGTH} digits)`}
+                      label={`New PIN (${PIN_LENGTH} digits)`}
                       value={pin}
                       onChangeText={(t) => setPinValue(t.replace(/[^0-9]/g, ''))}
                       keyboardType="number-pad"
-                      maxLength={PIN_MAX_LENGTH}
+                      maxLength={PIN_LENGTH}
                       secureTextEntry
                       placeholder="••••"
                       last

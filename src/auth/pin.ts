@@ -1,11 +1,14 @@
 import * as SecureStore from 'expo-secure-store';
 
 const PIN_KEY = 'quick_unlock_pin';
+const REMEMBERED_USER_KEY = 'remembered_username';
 
-/** How long a PIN may be. Four is the floor people expect; six is the ceiling
- *  before it stops being quicker than a password, which is the whole point. */
-export const PIN_MIN_LENGTH = 4;
-export const PIN_MAX_LENGTH = 6;
+/**
+ * How long a PIN is. Exactly four digits — the length people expect from a
+ * phone lock, and short enough to stay quicker than typing a password, which
+ * is the whole point of it.
+ */
+export const PIN_LENGTH = 4;
 
 /**
  * A short code that releases the session already on this device.
@@ -38,24 +41,28 @@ export async function verifyPin(pin: string): Promise<boolean> {
   return stored != null && stored === pin;
 }
 
-/** Whether a PIN is a shape we accept — digits only, within the length bounds. */
+/** Whether a PIN is a shape we accept — exactly PIN_LENGTH digits. */
 export function isValidPin(pin: string): boolean {
-  return (
-    pin.length >= PIN_MIN_LENGTH &&
-    pin.length <= PIN_MAX_LENGTH &&
-    /^[0-9]+$/.test(pin)
-  );
+  return pin.length === PIN_LENGTH && /^[0-9]+$/.test(pin);
 }
 
-// Whether the viewer has already been offered a PIN. Asking once per install is
-// the point: an existing account that predates this feature should be told it
-// exists, but someone who said no should not be asked again on every launch.
-const PROMPT_KEY = 'quick_unlock_pin_asked';
-
-export async function hasSeenPinPrompt(): Promise<boolean> {
-  return (await SecureStore.getItemAsync(PROMPT_KEY).catch(() => null)) === '1';
+/**
+ * Who this device last signed in as.
+ *
+ * Kept so signing out leaves the account REMEMBERED rather than forgotten: the
+ * next launch greets them by name and asks for the PIN, instead of an empty
+ * login form. The token stays in the store alongside it, which is what the PIN
+ * actually releases — so forgetting the user and clearing the token are one
+ * action, never one without the other (see forgetAccount).
+ */
+export async function setRememberedUser(username: string): Promise<void> {
+  await SecureStore.setItemAsync(REMEMBERED_USER_KEY, username).catch(() => {});
 }
 
-export async function markPinPromptSeen(): Promise<void> {
-  await SecureStore.setItemAsync(PROMPT_KEY, '1').catch(() => {});
+export async function getRememberedUser(): Promise<string | null> {
+  return SecureStore.getItemAsync(REMEMBERED_USER_KEY).catch(() => null);
+}
+
+export async function clearRememberedUser(): Promise<void> {
+  await SecureStore.deleteItemAsync(REMEMBERED_USER_KEY).catch(() => {});
 }

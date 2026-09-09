@@ -4,8 +4,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
-import { logout } from '@/api/auth';
-import { clearPin, verifyPin, PIN_MAX_LENGTH } from '@/auth/pin';
+import { forgetAccount } from '@/api/auth';
+import { getRememberedUser, verifyPin, PIN_LENGTH } from '@/auth/pin';
 import { markUnlocked } from '@/stores/authStore';
 import { C, F } from '@/theme';
 
@@ -18,19 +18,27 @@ const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del'] as co
 /**
  * The quick way back in.
  *
- * Shown on launch when a session is already stored and a PIN guards it, in
- * place of the login form. Getting it right releases the token that is already
- * on the device — no network, no password, no waiting.
+ * Shown on launch whenever this device is holding a session and a PIN guards
+ * it — which, once a PIN is set, is every launch after the first. Getting it
+ * right releases the token already on the device: no network, no password, no
+ * waiting.
  */
 export default function Unlock() {
   const [pin, setPin] = useState('');
   const [attempts, setAttempts] = useState(0);
   const [shake, setShake] = useState(false);
+  const [who, setWho] = useState<string | null>(null);
+
+  // Who this device remembers, so the screen greets them rather than asking a
+  // stranger for a number.
+  useEffect(() => {
+    void getRememberedUser().then(setWho);
+  }, []);
 
   // Check as soon as the last digit lands, rather than making someone press a
   // confirm button they would press every single time.
   useEffect(() => {
-    if (pin.length < 4) return;
+    if (pin.length < PIN_LENGTH) return;
     let cancelled = false;
     verifyPin(pin).then((good) => {
       if (cancelled) return;
@@ -44,7 +52,7 @@ export default function Unlock() {
       setPin('');
       setShake(true);
       setTimeout(() => setShake(false), 400);
-      if (next >= MAX_ATTEMPTS) void fallBackToPassword(true);
+      if (next >= MAX_ATTEMPTS) void usePasswordInstead(true);
     });
     return () => {
       cancelled = true;
@@ -52,12 +60,11 @@ export default function Unlock() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pin]);
 
-  // The PIN is a convenience over a session, so giving up on it drops the
-  // session too — otherwise "use my password" would land on a home screen the
-  // stored token had already let us into.
-  async function fallBackToPassword(tooManyTries: boolean) {
-    await clearPin().catch(() => {});
-    await logout().catch(() => {});
+  // The PIN releases a session this device is holding, so giving up on the PIN
+  // has to give up the session too — otherwise "use my password" would land on
+  // a home screen the stored token had already let us into.
+  async function usePasswordInstead(tooManyTries: boolean) {
+    await forgetAccount().catch(() => {});
     if (tooManyTries) {
       Alert.alert('Too many attempts', 'Sign in with your password to set a new PIN.');
     }
@@ -67,7 +74,7 @@ export default function Unlock() {
   const press = (k: string) => {
     if (k === 'del') return setPin((p) => p.slice(0, -1));
     if (!k) return;
-    setPin((p) => (p.length >= PIN_MAX_LENGTH ? p : p + k));
+    setPin((p) => (p.length >= PIN_LENGTH ? p : p + k));
   };
 
   return (
@@ -76,27 +83,20 @@ export default function Unlock() {
         <View style={s.badge}>
           <Ionicons name="lock-open-outline" size={24} color={C.accent} />
         </View>
-        <Text style={s.title}>Enter your PIN</Text>
+        <Text style={s.title}>{who ? `Welcome back, ${who}` : 'Enter your PIN'}</Text>
         <Text style={s.sub}>
           {attempts > 0
             ? `Not quite — ${MAX_ATTEMPTS - attempts} ${
                 MAX_ATTEMPTS - attempts === 1 ? 'try' : 'tries'
               } left`
-            : 'Unlock We Chess without your password'}
+            : `Your ${PIN_LENGTH}-digit PIN gets you straight in`}
         </Text>
 
         <View style={[s.dots, shake && s.dotsWrong]}>
-          {Array.from({ length: PIN_MAX_LENGTH }).map((_, i) => (
+          {Array.from({ length: PIN_LENGTH }).map((_, i) => (
             <View
               key={i}
-              style={[
-                s.dot,
-                i < pin.length && s.dotFilled,
-                shake && s.dotWrong,
-                // Past the minimum the remaining slots are optional, so they
-                // stay faint rather than implying six digits are required.
-                i >= 4 && i >= pin.length && s.dotOptional,
-              ]}
+              style={[s.dot, i < pin.length && s.dotFilled, shake && s.dotWrong]}
             />
           ))}
         </View>
@@ -119,8 +119,10 @@ export default function Unlock() {
         ))}
       </View>
 
-      <Pressable style={s.escape} onPress={() => fallBackToPassword(false)}>
-        <Text style={s.escapeText}>Use my password instead</Text>
+      <Pressable style={s.escape} onPress={() => usePasswordInstead(false)}>
+        <Text style={s.escapeText}>
+          {who ? `Not ${who}? Sign in with a password` : 'Use my password instead'}
+        </Text>
       </Pressable>
     </SafeAreaView>
   );
@@ -128,7 +130,7 @@ export default function Unlock() {
 
 const s = StyleSheet.create({
   container: { flex: 1, backgroundColor: C.bg, justifyContent: 'space-between' },
-  top: { alignItems: 'center', paddingTop: 48 },
+  top: { alignItems: 'center', paddingTop: 48, paddingHorizontal: 28 },
   badge: {
     width: 56,
     height: 56,
@@ -137,20 +139,25 @@ const s = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: C.accentMuted,
   },
-  title: { fontFamily: F.bold, fontSize: 20, color: C.text, marginTop: 16 },
+  title: {
+    fontFamily: F.bold,
+    fontSize: 20,
+    color: C.text,
+    marginTop: 16,
+    textAlign: 'center',
+  },
   sub: { fontFamily: F.regular, fontSize: 13.5, color: C.subtext, marginTop: 6 },
 
-  dots: { flexDirection: 'row', gap: 14, marginTop: 28 },
+  dots: { flexDirection: 'row', gap: 16, marginTop: 28 },
   dotsWrong: { opacity: 0.9 },
   dot: {
-    width: 13,
-    height: 13,
+    width: 14,
+    height: 14,
     borderRadius: 7,
     borderWidth: 1.5,
     borderColor: C.handle,
   },
   dotFilled: { backgroundColor: C.accent, borderColor: C.accent },
-  dotOptional: { opacity: 0.35 },
   dotWrong: { borderColor: C.danger },
 
   pad: {

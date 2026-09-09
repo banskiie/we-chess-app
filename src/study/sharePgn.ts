@@ -93,7 +93,15 @@ export async function sharePgn(pgn: string, name: string): Promise<boolean> {
     file.create();
     file.write(pgn);
     await Sharing.shareAsync(file.uri, {
-      mimeType: 'application/x-chess-pgn',
+      // octet-stream, NOT application/x-chess-pgn. The specific type is more
+      // truthful, but a messenger that doesn't recognise it may decline to
+      // attach the file at all, or render it inline as text — and the point of
+      // sending a PGN is that the person receiving it gets a FILE they can save
+      // and open. octet-stream is the type every mail and chat app treats as a
+      // plain download. The .pgn extension is what carries the meaning, and it
+      // is what the receiving app matches on to offer We Chess (see the
+      // pathPattern intent filters in app.json).
+      mimeType: 'application/octet-stream',
       dialogTitle: 'Share PGN',
       UTI: 'public.chess-pgn',
     });

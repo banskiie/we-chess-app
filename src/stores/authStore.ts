@@ -12,6 +12,7 @@ type AuthState = {
   unlocked: boolean
   hydrate: () => Promise<void>
   setToken: (token: string | null) => void
+  lock: () => void
 }
 
 export const useAuth = create<AuthState>((set) => ({
@@ -25,6 +26,10 @@ export const useAuth = create<AuthState>((set) => ({
   // Signing in counts as unlocking: someone who just typed their password
   // should not then be asked for a PIN.
   setToken: (token) => set({ token, unlocked: token != null }),
+  // Leave the session in place but put the gate back up, so the router sends
+  // this launch to the PIN screen. The token is deliberately kept — see
+  // lockSession in api/auth.ts.
+  lock: () => set({ unlocked: false }),
 }))
 
 /** The PIN gate was satisfied — let the rest of this launch through. */

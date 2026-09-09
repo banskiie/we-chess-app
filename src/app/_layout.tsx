@@ -13,7 +13,7 @@ import {
 } from '@expo-google-fonts/source-sans-pro';
 
 import { markUnlocked, useAuth } from '@/stores/authStore';
-import { hasPin, hasSeenPinPrompt } from '@/auth/pin';
+import { hasPin } from '@/auth/pin';
 import { useBoardTheme } from '@/stores/boardThemeStore';
 import { getCurrentGame } from '@/api/games';
 import { initSounds } from '@/audio/sounds';
@@ -88,12 +88,11 @@ export default function RootLayout() {
     // check is async, so the resume below waits for it rather than racing it
     // into a screen the viewer has not unlocked yet.
     if (!unlocked) {
-      Promise.all([hasPin(), hasSeenPinPrompt()]).then(([locked, asked]) => {
-        if (locked) router.replace('/unlock');
-        // A session already signed in before quick unlock existed: offer it
-        // here, since that account may not reach the login screen for a month.
-        else if (!asked) router.replace('/set-pin');
-        else markUnlocked();
+      hasPin().then((locked) => {
+        // A PIN is how a remembered account gets back in, so a session without
+        // one is sent to choose a PIN rather than let through — otherwise the
+        // next launch would have no way in but a password.
+        router.replace(locked ? '/unlock' : '/set-pin');
       });
       return;
     }

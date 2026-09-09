@@ -1,10 +1,12 @@
 import * as SecureStore from "expo-secure-store"
 import { api, TOKEN_KEY } from "./client"
 import { useAuth } from "@/stores/authStore"
+import { clearPin, clearRememberedUser, setRememberedUser } from "@/auth/pin"
 
 export async function login(username: string, password: string) {
   const { data } = await api.post("/auth/login", { username, password })
   await SecureStore.setItemAsync(TOKEN_KEY, data.access_token)
+  await setRememberedUser(username)
   useAuth.getState().setToken(data.access_token)
   return data
 }
@@ -12,13 +14,41 @@ export async function login(username: string, password: string) {
 export async function register(username: string, email: string, password: string) {
   const { data } = await api.post("/auth/register", { username, email, password })
   await SecureStore.setItemAsync(TOKEN_KEY, data.access_token)
+  await setRememberedUser(username)
   useAuth.getState().setToken(data.access_token)
   return data
 }
 
-export async function logout() {
+/**
+ * Leave the account, but let this device remember it.
+ *
+ * The token, the PIN and the remembered name all stay, so the next launch
+ * greets them by name and asks for four digits instead of a password. Only the
+ * UNLOCKED flag is dropped — which is the thing that actually stands between
+ * the app and the session it is holding.
+ *
+ * The server's /auth/logout only clears a cookie; it does not invalidate the
+ * bearer token, so the retained one keeps working until it expires. That is
+ * what makes PIN-only re-entry possible at all, and it is also why "forget"
+ * below exists: this is a lock, not a sign-out, and the two must not be the
+ * same button.
+ */
+export function lockSession() {
+  useAuth.getState().lock()
+}
+
+/**
+ * Sign out and forget the account entirely.
+ *
+ * Token, PIN and remembered name go together — leaving any one behind strands
+ * the others: a PIN with no token unlocks nothing, and a token with no PIN is
+ * a session with its guard removed.
+ */
+export async function forgetAccount() {
   await api.post("/auth/logout").catch(() => {})
   await SecureStore.deleteItemAsync(TOKEN_KEY)
+  await clearPin().catch(() => {})
+  await clearRememberedUser()
   useAuth.getState().setToken(null)
 }
 

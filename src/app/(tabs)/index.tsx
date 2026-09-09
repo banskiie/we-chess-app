@@ -397,27 +397,30 @@ export default function Games() {
               </View>
             </View>
 
+            {/* Local first, and green — the same order and colouring the home
+                screen gives these two, so the pair reads the same way wherever
+                it appears rather than swapping meaning between screens. */}
             <View style={styles.modalActions}>
               <Pressable
                 style={styles.primaryBtn}
-                onPress={handleCreateRoom}
-                disabled={creatingRoom}
-              >
-                {creatingRoom ? (
-                  <ActivityIndicator size="small" color="#A8D5B5" />
-                ) : (
-                  <Text style={styles.primaryBtnText}>Create Online Room</Text>
-                )}
-              </Pressable>
-              <Pressable
-                style={styles.confirmBtn}
                 onPress={handleCustomLocal}
                 disabled={navigating}
               >
                 {navigating ? (
+                  <ActivityIndicator size="small" color="#A8D5B5" />
+                ) : (
+                  <Text style={styles.primaryBtnText}>Play Local</Text>
+                )}
+              </Pressable>
+              <Pressable
+                style={styles.confirmBtn}
+                onPress={handleCreateRoom}
+                disabled={creatingRoom}
+              >
+                {creatingRoom ? (
                   <ActivityIndicator size="small" color="#1C1C1E" />
                 ) : (
-                  <Text style={styles.confirmBtnText}>Play Local</Text>
+                  <Text style={styles.confirmBtnText}>Create Online Room</Text>
                 )}
               </Pressable>
               <Pressable

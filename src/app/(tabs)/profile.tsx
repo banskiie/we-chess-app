@@ -42,7 +42,7 @@ const SOURCE_LABELS: Record<Game['source'], string> = {
 const ANALYSIS_BADGE: Record<Game['analysisStatus'], { label: string; color: string; icon: React.ComponentProps<typeof Ionicons>['name'] }> = {
   pending:  { label: 'Analysis queued', color: C.subtext,  icon: 'time-outline' },
   running:  { label: 'Analyzing…',      color: C.accent,   icon: 'sync-outline' },
-  done:     { label: 'Analyzed',         color: '#4CAF50',  icon: 'checkmark-circle-outline' },
+  done:     { label: 'Analyzed',         color: C.live,     icon: 'checkmark-circle-outline' },
   skipped:  { label: 'Analysis skipped', color: C.subtext,  icon: 'alert-circle-outline' },
 };
 
@@ -62,8 +62,8 @@ function resolveResult(game: Game, userId?: string) {
         (userIsWhite && game.result === '1-0') ||
         (userIsBlack && game.result === '0-1');
       return userWon
-        ? { text: 'Won', color: '#4CAF50' }
-        : { text: 'Lost', color: '#F44336' };
+        ? { text: 'Won', color: C.live }
+        : { text: 'Lost', color: C.danger };
     }
   }
 

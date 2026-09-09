@@ -3,7 +3,7 @@ import { Alert, AppState, Pressable, StyleSheet, Text, View } from 'react-native
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '@/stores/authStore';
-import { logout } from '@/api/auth';
+import { forgetAccount } from '@/api/auth';
 import { setUnauthorizedHandler } from '@/api/client';
 import { getTokenExpiryMs } from '@/api/jwt';
 import { C, F } from '@/theme';
@@ -35,7 +35,9 @@ export function SessionGuard() {
     if (loggingOut.current) return; // don't fire twice (timer + 401 race)
     loggingOut.current = true;
     setMsLeft(null);
-    logout().catch(() => {});
+    // A full forget, not a lock: the token this device is holding is the thing
+    // that expired, so there is nothing left for a PIN to release.
+    forgetAccount().catch(() => {});
     if (expired) {
       Alert.alert('Session expired', 'You have been signed out. Please log in again.');
     }

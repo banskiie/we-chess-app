@@ -51,14 +51,19 @@ const ChessBoard = memo(
       const theme = useBoardTheme((s) => s.theme);
       return (
         <Chessboard
-          // The theme is part of the KEY, not just the colors prop. This board
-          // cannot be recoloured in place any more than it can be flipped in
-          // place — changing props after mount races the library's own FEN/reset
-          // effects (see patches/react-native-chessboard+0.2.0.patch) — so a
-          // theme change remounts it, exactly as a flip does. Handled here so no
-          // caller has to know: they already pass the current position as `fen`,
-          // which is what the remount re-initialises from.
-          key={`${boardKey ?? 0}:${theme.id}`}
+          // Theme AND orientation are part of the KEY, not just props. This
+          // board cannot be recoloured or flipped in place — changing either
+          // after mount races the library's own FEN/reset effects (see
+          // patches/react-native-chessboard+0.2.0.patch) and leaves pieces on
+          // wrong-coloured squares. Keying on both means it always mounts
+          // already-oriented, which is the one arrangement that works.
+          //
+          // `flipped` belongs here rather than at each call site: an online game
+          // learns which colour you are only once the socket answers, so the
+          // prop necessarily flips after the first render. A caller that bumps
+          // boardKey itself (the Study board's flip button) still works — the
+          // key changes either way.
+          key={`${boardKey ?? 0}:${theme.id}:${flipped ? 'b' : 'w'}`}
           ref={ref}
           fen={fen}
           boardSize={boardSize}
