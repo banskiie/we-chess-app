@@ -35,9 +35,8 @@ export default function Login() {
     try {
       await login(username.trim(), password);
       // Deliberately no navigation here. Setting the token wakes the root
-      // layout's routing effect, which decides between /set-pin, a game to
-      // resume and /welcome — and which used to overrule anything chosen here.
-      // One authority, no race.
+      // layout's routing effect, which is the one authority on where a signed-in
+      // user lands — /welcome. Navigating from here as well used to race it.
     } catch (e: any) {
       setError(e.message ?? 'Login failed.');
     } finally {

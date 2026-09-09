@@ -1,18 +1,34 @@
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
+import { useQuery } from '@tanstack/react-query';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import CopyrightFooter from '@/components/CopyrightFooter';
+import { getCurrentGame } from '@/api/games';
 import { C, F } from '@/theme';
 
-// Where you land after signing in, instead of guessing which tab you wanted.
-// The two things people open this app to do are play and study, and they lead
-// to different places — so ask once rather than always picking one and making
-// the other a two-tap detour.
+// Where you land after signing in — every time, whether the way in was a
+// password or four digits. The two things people open this app to do are play
+// and study, and they lead to different places, so ask once rather than always
+// picking one and making the other a two-tap detour.
 //
 // This is a replace() target, not a push(): there's nothing sensible to go
 // "back" to, and the tab bar is the way out of either choice.
 export default function Welcome() {
+  // A game left running — closed mid-match, or dropped by a bad connection.
+  // The router used to jump straight into it before this screen ever showed,
+  // which made signing in land somewhere different depending on state. It is
+  // offered here instead: still one tap, but visible and chosen.
+  //
+  // Failure is silent on purpose. This is an extra door, so an offline phone
+  // should show the normal two choices, not an error.
+  const { data: current } = useQuery({
+    queryKey: ['current-game'],
+    queryFn: getCurrentGame,
+    retry: false,
+    staleTime: 0,
+  });
+
   return (
     <SafeAreaView style={s.safe}>
       <View style={s.content}>
@@ -23,6 +39,19 @@ export default function Welcome() {
         </View>
 
         <View style={s.choices}>
+          {current ? (
+            <Choice
+              icon="play-circle-outline"
+              title="Back to your game"
+              body={
+                current.status === 'waiting'
+                  ? 'Your room is still waiting for an opponent.'
+                  : 'You have a game in progress. Your clock may be running.'
+              }
+              highlight
+              onPress={() => router.replace(`/game/${current.id}`)}
+            />
+          ) : null}
           <Choice
             icon="game-controller-outline"
             title="Play a game"
@@ -50,15 +79,17 @@ function Choice({
   title,
   body,
   onPress,
+  highlight,
 }: {
   icon: React.ComponentProps<typeof Ionicons>['name'];
   title: string;
   body: string;
   onPress: () => void;
+  highlight?: boolean;
 }) {
   return (
     <Pressable
-      style={({ pressed }) => [s.card, pressed && s.cardPressed]}
+      style={({ pressed }) => [s.card, highlight && s.cardLive, pressed && s.cardPressed]}
       onPress={onPress}
     >
       <View style={s.cardIcon}>
@@ -72,7 +103,6 @@ function Choice({
     </Pressable>
   );
 }
-
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: C.bg },
   content: { flex: 1, justifyContent: 'center', paddingHorizontal: 24 },
@@ -94,6 +124,10 @@ const s = StyleSheet.create({
     borderColor: C.border,
   },
   cardPressed: { backgroundColor: C.sheet },
+  // The one card that is about something already happening, so it is the one
+  // that gets the accent border. Uses the accent, not C.live — this is emphasis
+  // on a menu, not a live-status indicator.
+  cardLive: { borderColor: C.accent },
   cardIcon: {
     width: 44,
     height: 44,

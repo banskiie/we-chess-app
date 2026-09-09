@@ -17,27 +17,41 @@ import PasswordInput from '@/components/PasswordInput';
 import { C, F } from '@/theme';
 
 import { register } from '@/api/auth';
+import { setPin, isValidPin, PIN_LENGTH } from '@/auth/pin';
 
 export default function Register() {
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [pin, setPinValue] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  // Chains the "next" key through the three fields.
+  // Chains the "next" key through the four fields.
   const emailRef = useRef<TextInput>(null);
   const passwordRef = useRef<TextInput>(null);
+  const pinRef = useRef<TextInput>(null);
+
+  const ready = !!username.trim() && !!email.trim() && !!password && isValidPin(pin);
 
   async function handleRegister() {
-    if (!username.trim() || !email.trim() || !password) return;
+    if (!ready || loading) return;
     setError('');
     setLoading(true);
     try {
       await register(username.trim(), email.trim(), password);
-      // No navigation: the root layout routes from here, so a new account is
-      // sent to choose a PIN like any other. It used to land on /welcome and
-      // never be offered one until its second launch.
+      // Saved right after the account exists, because the PIN is stored per
+      // account and register() is what establishes which one. Asked for HERE
+      // rather than on a screen of its own after signing in: a mandatory step
+      // between the login form and the app was the awkward part, and a new
+      // account is the one moment where requiring it costs nothing — the user
+      // is already filling in a form.
+      //
+      // A failure here is not fatal. The account is real and signed in, so
+      // rather than strand them on this page we let them through; Settings →
+      // Account can set the PIN afterwards.
+      await setPin(pin).catch(() => false);
+      // No navigation: the root layout routes off the new token.
     } catch (e: any) {
       setError(e.message ?? 'Registration failed.');
     } finally {
@@ -103,15 +117,42 @@ export default function Register() {
               placeholder="Password (min. 6 characters)"
               autoComplete="new-password"
               textContentType="newPassword"
-              returnKeyType="done"
-              onSubmitEditing={handleRegister}
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => pinRef.current?.focus()}
               value={password}
               onChangeText={setPassword}
             />
 
+            {/* Required, and asked for here so it is never a screen standing
+                between signing in and the app. Digits only, and the field
+                simply will not accept a fifth. */}
+            <TextInput
+              ref={pinRef}
+              style={styles.input}
+              placeholder={`Quick-unlock PIN (${PIN_LENGTH} digits)`}
+              placeholderTextColor={C.placeholder}
+              keyboardType="number-pad"
+              inputMode="numeric"
+              maxLength={PIN_LENGTH}
+              secureTextEntry
+              autoComplete="off"
+              returnKeyType="done"
+              onSubmitEditing={handleRegister}
+              value={pin}
+              onChangeText={(t) => setPinValue(t.replace(/[^0-9]/g, ''))}
+            />
+            <Text style={styles.hint}>
+              This is how you reopen We Chess without typing your password.
+            </Text>
+
             {error ? <Text style={styles.error}>{error}</Text> : null}
 
-            <Pressable style={styles.button} onPress={handleRegister} disabled={loading}>
+            <Pressable
+              style={[styles.button, !ready && styles.buttonOff]}
+              onPress={handleRegister}
+              disabled={loading || !ready}
+            >
               {loading ? (
                 <ActivityIndicator color={C.bg} />
               ) : (
@@ -160,6 +201,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: 4,
   },
+  buttonOff: { opacity: 0.45 },
   buttonText: { fontFamily: F.bold, color: C.bg, fontSize: 18 },
+  hint: {
+    fontFamily: F.regular,
+    fontSize: 12.5,
+    color: C.subtext,
+    marginTop: -4,
+    paddingHorizontal: 2,
+  },
   link: { textAlign: 'center', color: C.accent, marginTop: 8, fontSize: 15 },
 });

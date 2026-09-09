@@ -2,12 +2,14 @@ import * as SecureStore from "expo-secure-store"
 import { api, TOKEN_KEY } from "./client"
 import { useAuth } from "@/stores/authStore"
 import { clearPin, clearRememberedUser, setRememberedUser } from "@/auth/pin"
+import { queryClient } from "./queryClient"
+import { useGame } from "@/stores/gameStore"
 
 export async function login(username: string, password: string) {
   const { data } = await api.post("/auth/login", { username, password })
   await SecureStore.setItemAsync(TOKEN_KEY, data.access_token)
   await setRememberedUser(username)
-  useAuth.getState().setToken(data.access_token)
+  useAuth.getState().signIn(data.access_token)
   return data
 }
 
@@ -15,7 +17,7 @@ export async function register(username: string, email: string, password: string
   const { data } = await api.post("/auth/register", { username, email, password })
   await SecureStore.setItemAsync(TOKEN_KEY, data.access_token)
   await setRememberedUser(username)
-  useAuth.getState().setToken(data.access_token)
+  useAuth.getState().signIn(data.access_token)
   return data
 }
 
@@ -43,7 +45,7 @@ export async function refreshSession(): Promise<boolean> {
     // Without it such a device has a token but no account name, so the PIN —
     // which is stored per account — has nothing to attach to.
     if (data.username) await setRememberedUser(data.username)
-    useAuth.getState().setToken(data.access_token)
+    useAuth.getState().replaceToken(data.access_token)
     return true
   } catch {
     return false
@@ -51,36 +53,40 @@ export async function refreshSession(): Promise<boolean> {
 }
 
 /**
- * Leave the account, but let this device remember it.
+ * Sign out completely.
  *
- * The token, the PIN and the remembered name all stay, so the next launch
- * greets them by name and asks for four digits instead of a password. Only the
- * UNLOCKED flag is dropped — which is the thing that actually stands between
- * the app and the session it is holding.
+ * There is only one way out and this is it. There used to be two — a "lock"
+ * that kept the token and PIN so the next launch asked for four digits, and a
+ * "forget" that cleared everything — and a confirmation dialog asking which one
+ * you meant. That was the complexity: signing out landed on a PIN keypad, which
+ * is not what signing out means to anyone.
  *
- * The server's /auth/logout only clears a cookie; it does not invalidate the
- * bearer token, so the retained one keeps working until it expires. That is
- * what makes PIN-only re-entry possible at all, and it is also why "forget"
- * below exists: this is a lock, not a sign-out, and the two must not be the
- * same button.
+ * So everything goes: the token, the PIN, the remembered name, the query cache
+ * and the board store. Logging out leaves nothing on the device to say who was
+ * here, and the way back in is a password.
+ *
+ * The PIN going with it is deliberate, not collateral. It unlocks a stored
+ * session; once that session is gone the PIN guards nothing, and leaving it
+ * behind would only offer a keypad that cannot let anyone in. A new one is set
+ * from Account after signing back in.
+ *
+ * The server's /auth/logout only clears a cookie — it does not invalidate the
+ * bearer token — so deleting our copy is what actually ends the session here.
  */
-export function lockSession() {
-  useAuth.getState().lock()
-}
-
-/**
- * Sign out and forget the account entirely.
- *
- * Token, PIN and remembered name go together — leaving any one behind strands
- * the others: a PIN with no token unlocks nothing, and a token with no PIN is
- * a session with its guard removed.
- */
-export async function forgetAccount() {
+export async function logout() {
   await api.post("/auth/logout").catch(() => {})
   await SecureStore.deleteItemAsync(TOKEN_KEY)
   await clearPin().catch(() => {})
   await clearRememberedUser()
-  useAuth.getState().setToken(null)
+  useAuth.getState().signOut()
+  // Everything the PREVIOUS account put in memory goes with it. Without this,
+  // signing in as someone else reused the cached ['profile'], ['library'] and
+  // live-game answers from the account that just left — the new user saw the
+  // old user's name and rating on the profile tab, and a game they were never
+  // in could still be sitting in the board store. Cleared last, so a failure
+  // above cannot leave the session half-dropped with the cache already gone.
+  queryClient.clear()
+  useGame.getState().reset()
 }
 
 export type Profile = {

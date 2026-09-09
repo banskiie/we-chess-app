@@ -4,9 +4,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
-import { forgetAccount, refreshSession } from '@/api/auth';
+import { logout, refreshSession } from '@/api/auth';
 import { getRememberedUser, verifyPin, PIN_LENGTH } from '@/auth/pin';
-import { markUnlocked } from '@/stores/authStore';
+import { useAuth } from '@/stores/authStore';
 import { C, F } from '@/theme';
 
 // Enough to stop idle guessing at a keypad, few enough that a fat-fingered
@@ -43,7 +43,7 @@ export default function Unlock() {
     verifyPin(pin).then((good) => {
       if (cancelled) return;
       if (good) {
-        markUnlocked();
+        useAuth.getState().unlock();
         // Coming back in is exactly the moment to restart the clock. Not
         // awaited: the session is already valid, so this only extends it, and
         // making someone watch a spinner for that would be absurd.
@@ -68,7 +68,7 @@ export default function Unlock() {
   // has to give up the session too — otherwise "use my password" would land on
   // a home screen the stored token had already let us into.
   async function usePasswordInstead(tooManyTries: boolean) {
-    await forgetAccount().catch(() => {});
+    await logout().catch(() => {});
     if (tooManyTries) {
       Alert.alert('Too many attempts', 'Sign in with your password to set a new PIN.');
     }

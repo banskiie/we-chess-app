@@ -1,18 +1,43 @@
 import { create } from "zustand"
 import * as SecureStore from "expo-secure-store"
 import { TOKEN_KEY } from "@/api/client"
+import { hasPin } from "@/auth/pin"
 
-// CLIENT state: whether we hold a token. Server data (profile, games) lives in
-// TanStack Query, not here.
+// CLIENT state: whether we hold a session, and whether it has been let through.
+// Server data (profile, games) lives in TanStack Query, not here.
+//
+// There are exactly two things to know and the router branches on them in that
+// order: is there a token, and is it unlocked. Nothing else. The previous
+// version made the router ask hasPin() asynchronously on every pass, which is
+// what turned sign-in into a race between three screens.
 type AuthState = {
   token: string | null
   ready: boolean // finished reading secure storage on launch
-  // Whether the PIN gate has been satisfied THIS launch. Deliberately not
-  // persisted: a lock that survives a restart is not a lock.
+  // Whether the session may be used. FALSE means one specific thing: this
+  // launch found a stored session guarded by a PIN and nobody has entered it
+  // yet. A session with no PIN is unlocked from the start — the PIN is an
+  // optional shortcut, never a toll gate the app puts up by itself.
+  //
+  // Deliberately not persisted: a lock that survives a restart is not a lock.
   unlocked: boolean
   hydrate: () => Promise<void>
-  setToken: (token: string | null) => void
-  lock: () => void
+  /** Password accepted. A session begins, already unlocked. */
+  signIn: (token: string) => void
+  /** The PIN was accepted — let this launch through. */
+  unlock: () => void
+  /**
+   * Swap in a freshly minted token, leaving the gate exactly as it is.
+   *
+   * This existing separately from signIn is not tidiness, it is a fix. Both
+   * used to be one setToken() that granted `unlocked` along with the token, and
+   * SessionKeeper renews the token the moment it sees one — including while the
+   * PIN screen is still on top. The renewal therefore unlocked the app behind
+   * the keypad, and the router moved on. Anyone with a PIN set had it silently
+   * skipped on every launch with a working network.
+   */
+  replaceToken: (token: string) => void
+  /** Signed out. Nothing of the session is left in memory. */
+  signOut: () => void
 }
 
 export const useAuth = create<AuthState>((set) => ({
@@ -21,18 +46,15 @@ export const useAuth = create<AuthState>((set) => ({
   unlocked: false,
   hydrate: async () => {
     const token = await SecureStore.getItemAsync(TOKEN_KEY)
-    set({ token, ready: true })
+    // Resolved HERE, once, rather than by the router on every pass: a PIN only
+    // matters when there is a session for it to guard, and by the time `ready`
+    // flips, the answer is already known. That is what lets the routing effect
+    // be a plain synchronous branch.
+    const locked = token ? await hasPin() : false
+    set({ token, unlocked: !locked, ready: true })
   },
-  // Signing in counts as unlocking: someone who just typed their password
-  // should not then be asked for a PIN.
-  setToken: (token) => set({ token, unlocked: token != null }),
-  // Leave the session in place but put the gate back up, so the router sends
-  // this launch to the PIN screen. The token is deliberately kept — see
-  // lockSession in api/auth.ts.
-  lock: () => set({ unlocked: false }),
+  signIn: (token) => set({ token, unlocked: true }),
+  unlock: () => set({ unlocked: true }),
+  replaceToken: (token) => set({ token }),
+  signOut: () => set({ token: null, unlocked: false }),
 }))
-
-/** The PIN gate was satisfied — let the rest of this launch through. */
-export function markUnlocked() {
-  useAuth.setState({ unlocked: true })
-}

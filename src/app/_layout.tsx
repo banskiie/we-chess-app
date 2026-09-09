@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { Platform, Text } from 'react-native';
 import { Stack, router, useRootNavigationState } from 'expo-router';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
 import * as NavigationBar from 'expo-navigation-bar';
@@ -12,10 +12,9 @@ import {
   SourceSansPro_700Bold,
 } from '@expo-google-fonts/source-sans-pro';
 
-import { markUnlocked, useAuth } from '@/stores/authStore';
-import { hasPin } from '@/auth/pin';
+import { useAuth } from '@/stores/authStore';
 import { useBoardTheme } from '@/stores/boardThemeStore';
-import { getCurrentGame } from '@/api/games';
+import { queryClient } from '@/api/queryClient';
 import { initSounds } from '@/audio/sounds';
 import { SessionKeeper } from '@/components/SessionKeeper';
 import { useIncomingPgn } from '@/study/useIncomingPgn';
@@ -26,8 +25,6 @@ SplashScreen.preventAutoHideAsync();
 // Apply base font to all Text components globally.
 (Text as any).defaultProps = (Text as any).defaultProps ?? {};
 (Text as any).defaultProps.style = { fontFamily: F.regular };
-
-const queryClient = new QueryClient();
 
 export default function RootLayout() {
   const hydrate = useAuth((s) => s.hydrate);
@@ -76,56 +73,48 @@ export default function RootLayout() {
     hydrate();
   }, [hydrate]);
 
+  // Where to be, given who we are. Three states, checked in order, all
+  // synchronous — no awaits, no refs deciding whether a branch may run.
+  //
+  // This used to ask hasPin() here, which made the effect async and put it in a
+  // race with the login screen's own navigation and with a set-PIN screen that
+  // routed onward by itself. That race is what made signing in unpredictable.
+  // The PIN question is now answered once, during hydrate(), and arrives as
+  // `unlocked`.
   useEffect(() => {
     if (!navState?.key) return; // navigator not mounted yet
     if (!ready) return;
+
+    // Signed out: the password screen, and nothing else. Signing out re-arms
+    // the resume below — this ref means "already resumed THIS session", and the
+    // root layout never unmounts, so leaving it latched meant the next sign-in
+    // fell straight through and navigated nowhere, stranding the user on the
+    // login screen with correct credentials and a valid token.
     if (!token) {
+      resumedRef.current = false;
       router.replace('/login');
       return;
     }
 
-    // A stored session guarded by a PIN: ask for it before anything else. The
-    // check is async, so the resume below waits for it rather than racing it
-    // into a screen the viewer has not unlocked yet.
+    // A stored session that a PIN guards, on a launch where nobody has entered
+    // it yet. Only ever reached by reopening the app — logging out clears the
+    // PIN with everything else, so signing out never lands on a keypad.
     if (!unlocked) {
-      hasPin().then((locked) => {
-        // A PIN is how a remembered account gets back in, so a session without
-        // one is sent to choose a PIN rather than let through — otherwise the
-        // next launch would have no way in but a password.
-        router.replace(locked ? '/unlock' : '/set-pin');
-      });
+      router.replace('/unlock');
       return;
     }
 
-    // Once per app session (not on every navigation).
+    // Once per app session, not on every navigation.
     if (resumedRef.current) return;
     resumedRef.current = true;
 
-    // The PIN check happens HERE, not on the login screen, because this effect
-    // is what would otherwise overrule it. Signing in sets token AND unlocked
-    // in one go, which wakes this effect; it then raced the login screen's own
-    // navigation and won, because getCurrentGame() resolving late replaced
-    // whatever had been shown in the meantime. A brand-new account was shown
-    // the set-PIN keypad for an instant and then pushed past it, and never got
-    // a PIN at all.
-    hasPin()
-      .then((pinned) => {
-        if (!pinned) {
-          // Not resumed after all — set-pin routes onward once it is done.
-          resumedRef.current = false;
-          router.replace('/set-pin');
-          return;
-        }
-        // Back into a game the user left mid-play — matchmade, custom-room
-        // waiting, or ongoing. The server already ignores stale waiting/ongoing
-        // rows (see getCurrentGame), so this is safe to always run.
-        return getCurrentGame().then((game) => {
-          router.replace(game ? `/game/${game.id}` : '/welcome');
-        });
-      })
-      .catch(() => {
-        router.replace('/welcome');
-      });
+    // Always the same landing place, whether the way in was a password or four
+    // digits. This used to call getCurrentGame() and jump straight into an
+    // ongoing game, which meant signing in could put you anywhere — and it was
+    // the late-resolving call that raced the other screens. A game left in
+    // progress is offered ON the welcome screen instead, so the way back to it
+    // is visible rather than automatic.
+    router.replace('/welcome');
   }, [navState?.key, ready, token, unlocked]);
 
   if (!fontsLoaded) return null;
@@ -146,7 +135,6 @@ export default function RootLayout() {
           {/* Both are full-screen keypads with their own titles and their own
               way out; a nav bar over them would add a second, worse one. */}
           <Stack.Screen name="unlock" options={{ headerShown: false }} />
-          <Stack.Screen name="set-pin" options={{ headerShown: false }} />
           {/* No header: the page has its own "Already have an account? Log in"
               link back to sign-in, so a nav bar would only add a title we already
               removed from the page itself. */}

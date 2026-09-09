@@ -6,7 +6,7 @@ import CopyrightFooter from '@/components/CopyrightFooter';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { C, F, MAX_CONTENT_WIDTH } from '@/theme';
 
-import { forgetAccount, getProfile, lockSession, updateProfile, type Profile } from '@/api/auth';
+import { logout, getProfile, updateProfile, type Profile } from '@/api/auth';
 import { PRIVACY_URL } from '@/config/env';
 
 export default function Settings() {
@@ -31,31 +31,26 @@ export default function Settings() {
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['profile'] }),
   });
 
-  // Two different things, so the sheet offers both rather than picking one.
-  // Logging out LEAVES the account on this device, guarded by the PIN — that
-  // is what makes getting back in four digits instead of a password. Forgetting
-  // is the real sign-out: token, PIN and remembered name all go.
+  // One way out, one question. This used to offer "Log out" and "Forget this
+  // device" side by side, which asked the user to understand a distinction the
+  // app made for its own reasons — and the "Log out" half dropped them on a PIN
+  // keypad, which is not what logging out means.
   function confirmLogout() {
     Alert.alert(
-      'Log out',
+      'Log out?',
       profile?.username
-        ? `${profile.username} stays on this device — your PIN gets you back in.`
-        : 'This account stays on this device — your PIN gets you back in.',
+        ? `${profile.username} will be signed out of this device. Your PIN is removed too — sign back in with your password.`
+        : 'You will be signed out of this device. Your PIN is removed too — sign back in with your password.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: 'Forget this device',
+          text: 'Log out',
           style: 'destructive',
           onPress: async () => {
-            await forgetAccount();
+            await logout();
+            // The root layout routes to /login off the cleared token; this is
+            // belt and braces for the moment before that effect runs.
             router.replace('/login');
-          },
-        },
-        {
-          text: 'Log out',
-          onPress: () => {
-            lockSession();
-            router.replace('/unlock');
           },
         },
       ],

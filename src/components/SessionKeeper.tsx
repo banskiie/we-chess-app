@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
 import { useAuth } from '@/stores/authStore';
-import { forgetAccount, refreshSession } from '@/api/auth';
+import { logout, refreshSession } from '@/api/auth';
 import { setUnauthorizedHandler } from '@/api/client';
 
 // How often the token is renewed while the app is actually in front of someone.
@@ -79,7 +79,7 @@ export function SessionKeeper() {
   useEffect(() => {
     setUnauthorizedHandler(async () => {
       if (await renew()) return; // recovered — the session lives
-      await forgetAccount().catch(() => {});
+      await logout().catch(() => {});
     });
     return () => setUnauthorizedHandler(null);
   }, [renew]);

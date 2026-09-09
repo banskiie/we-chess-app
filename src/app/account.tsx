@@ -21,7 +21,7 @@ import {
   changePassword,
   deleteAccount,
   getProfile,
-  forgetAccount,
+  logout,
   updateProfile,
   type Profile,
 } from '@/api/auth';
@@ -117,7 +117,7 @@ export default function Account() {
     onSuccess: async () => {
       // Clear the local session too, or the app keeps a token for an account
       // that no longer exists and every request 401s its way to a logout.
-      await forgetAccount().catch(() => {});
+      await logout().catch(() => {});
       queryClient.clear();
       router.replace('/login');
     },
