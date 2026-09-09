@@ -18,7 +18,6 @@ import PasswordInput from '@/components/PasswordInput';
 import { C, F } from '@/theme';
 
 import { login } from '@/api/auth';
-import { hasPin } from '@/auth/pin';
 
 export default function Login() {
   const [username, setUsername] = useState('');
@@ -35,10 +34,10 @@ export default function Login() {
     setLoading(true);
     try {
       await login(username.trim(), password);
-      // The password is only ever typed on a device that has no PIN yet, so
-      // this is where one gets chosen. Signing in IS the unlock, so an account
-      // that already has a PIN goes straight through without being asked.
-      router.replace((await hasPin()) ? '/welcome' : '/set-pin');
+      // Deliberately no navigation here. Setting the token wakes the root
+      // layout's routing effect, which decides between /set-pin, a game to
+      // resume and /welcome — and which used to overrule anything chosen here.
+      // One authority, no race.
     } catch (e: any) {
       setError(e.message ?? 'Login failed.');
     } finally {

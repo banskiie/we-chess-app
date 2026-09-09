@@ -7,12 +7,13 @@ export const TOKEN_KEY = "access_token"
 
 export const api = axios.create({ baseURL: `${ENV.API_URL}/api` })
 
-// The app registers a handler here (see SessionGuard) so a 401 from an expired
-// or revoked token forces a clean logout instead of failing silently. Kept as a
-// registered callback rather than importing the auth store to avoid a circular
-// import (authStore already imports TOKEN_KEY from this file).
-let onUnauthorized: (() => void) | null = null
-export function setUnauthorizedHandler(fn: (() => void) | null) {
+// The app registers a handler here (see SessionKeeper) so a 401 gets a chance
+// to RECOVER — it tries to renew the token and only tears the session down if
+// the server really refuses. Kept as a registered callback rather than
+// importing the auth store to avoid a circular import (authStore already
+// imports TOKEN_KEY from this file).
+let onUnauthorized: (() => void | Promise<void>) | null = null
+export function setUnauthorizedHandler(fn: (() => void | Promise<void>) | null) {
   onUnauthorized = fn
 }
 
@@ -35,16 +36,21 @@ api.interceptors.request.use(async (config) => {
 export type ApiError = Error & { code?: string; status?: number }
 
 // Normalize the backend's { detail } error shape into a plain Error message.
-// A 401 on any authenticated call means our token is expired/revoked — trigger
-// the registered logout handler (but NOT for the login/register calls, where a
-// 401 is just "bad credentials" and there's no session to tear down).
+// A 401 on an authenticated call hands off to the registered handler, which
+// tries to renew before giving up. Skipped for login/register (a 401 there is
+// just "bad credentials", with no session to save) and for /auth/refresh
+// itself — that one IS the recovery attempt, so letting it re-enter the handler
+// would recurse.
 api.interceptors.response.use(
   (res) => res,
   (err) => {
     const status = err.response?.status
     const url: string = err.config?.url ?? ""
-    const isAuthAttempt = url.includes("/auth/login") || url.includes("/auth/register")
-    if (status === 401 && !isAuthAttempt) onUnauthorized?.()
+    const isAuthAttempt =
+      url.includes("/auth/login") ||
+      url.includes("/auth/register") ||
+      url.includes("/auth/refresh")
+    if (status === 401 && !isAuthAttempt) void onUnauthorized?.()
     const data = err.response?.data
     const error: ApiError = new Error(data?.detail ?? err.message)
     if (data?.code) error.code = data.code

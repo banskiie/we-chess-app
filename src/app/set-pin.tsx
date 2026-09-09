@@ -20,42 +20,37 @@ const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del'] as co
  * password every time — which is the thing this replaces. The way out is to
  * sign out entirely, which is offered below.
  *
- * Two stages, entry then confirmation, because a PIN typed once and stored is
- * a PIN you can be locked out by. Getting the second one wrong restarts the
- * first.
+ * One entry, no confirmation step. Re-typing it is the usual guard against
+ * storing a typo you can then be locked out by, but it does not apply here:
+ * forgetting this PIN costs a password sign-in, not the account, and the
+ * screen that asks for it offers exactly that as its way out.
  */
 export default function SetPin() {
   const [pin, setPinValue] = useState('');
-  const [confirming, setConfirming] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
+  // Saved the moment the last digit lands — no confirm button to press, and no
+  // second round of the same four digits.
   useEffect(() => {
-    if (pin.length < PIN_LENGTH) return;
-
-    // First stage complete — hold it and ask for it again.
-    if (confirming == null) {
-      setConfirming(pin);
-      setPinValue('');
-      setError('');
-      return;
-    }
-
-    if (pin === confirming) {
-      setSaving(true);
-      void (async () => {
-        await setPin(pin);
-        markUnlocked();
-        router.replace('/welcome');
-      })();
-      return;
-    }
-
-    setError('Those did not match. Start again.');
-    setConfirming(null);
-    setPinValue('');
+    if (pin.length < PIN_LENGTH || saving) return;
+    setSaving(true);
+    void (async () => {
+      const saved = await setPin(pin);
+      if (!saved) {
+        // No account to attach it to. Rather than claim success and ask again
+        // on the next launch, say so and send them back through sign-in, which
+        // is what establishes the account this PIN belongs to.
+        setSaving(false);
+        setPinValue('');
+        setError('Could not save that. Please sign in again.');
+        return;
+      }
+      markUnlocked();
+      router.replace('/welcome');
+    })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pin, confirming]);
+  }, [pin]);
 
   // No "not now": the PIN is the way back in, so skipping it would leave the
   // account with none. Someone who does not want one can sign out instead.
@@ -78,14 +73,9 @@ export default function SetPin() {
         <View style={s.badge}>
           <Ionicons name="keypad-outline" size={24} color={C.accent} />
         </View>
-        <Text style={s.title}>
-          {confirming == null ? 'Choose a PIN' : 'Enter it once more'}
-        </Text>
+        <Text style={s.title}>Choose a PIN</Text>
         <Text style={[s.sub, !!error && s.subError]}>
-          {error ||
-            (confirming == null
-              ? `${PIN_LENGTH} digits. This is how you get back in.`
-              : 'Just to be sure you will remember it')}
+          {error || `${PIN_LENGTH} digits. This is how you get back in.`}
         </Text>
 
         <View style={s.dots}>

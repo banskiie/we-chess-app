@@ -67,12 +67,20 @@ export async function clearRememberedUser(): Promise<void> {
  * always means "this account has one on this device" — never "some account
  * once set one here".
  */
-export async function setPin(pin: string): Promise<void> {
+/**
+ * Returns false when there is no account to attach the PIN to.
+ *
+ * It used to return void and quietly do nothing in that case, so the setup
+ * screen congratulated the user and moved on having stored nothing — and the
+ * next launch asked again, forever. Callers must not advance on false.
+ */
+export async function setPin(pin: string): Promise<boolean> {
   const who = await getRememberedUser();
-  if (!who) return;
+  if (!who) return false;
   await SecureStore.setItemAsync(keyFor(who), pin);
   // A PIN of its own now exists, so the shared one this replaced is dead weight.
   await clearLegacyPin();
+  return true;
 }
 
 export async function clearPin(): Promise<void> {

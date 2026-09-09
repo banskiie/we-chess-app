@@ -94,7 +94,10 @@ export default function Account() {
 
   async function savePin() {
     if (!isValidPin(pin)) return;
-    await setPin(pin);
+    if (!(await setPin(pin))) {
+      Alert.alert('Could not set a PIN', 'Please sign in again and try once more.');
+      return;
+    }
     setPinValue('');
     setPinSet(true);
     Alert.alert('PIN set', 'Next time you open We Chess, your PIN gets you straight in.');

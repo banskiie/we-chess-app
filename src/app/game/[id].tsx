@@ -196,22 +196,31 @@ export default function GameScreen() {
   }, [moves, inited, playerColor, fen])
 
   // ── Local clock tick ───────────────────────────────────────
-  // The server sends authoritative times on every move; between moves we tick
-  // the side to move down locally for a live feel, re-syncing on each update.
-  const [displayWhite, setDisplayWhite] = useState(whiteTimeMs)
-  const [displayBlack, setDisplayBlack] = useState(blackTimeMs)
+  // The server sends authoritative times on every move; between moves the side
+  // to move counts down locally for a live feel, re-syncing on each update.
+  //
+  // Time is MEASURED, not counted. Subtracting 1000 per interval tick assumes
+  // every tick lands exactly a second apart, which is the one thing setInterval
+  // does not promise — a backgrounded app has its timers throttled and
+  // coalesced, so each missed tick silently ADDED a second to the clock and the
+  // error only grew. On your own game screen that is worse than cosmetic: the
+  // clock you are playing to would read later than the one the server flags on.
+  const [, setTick] = useState(0)
+  const syncedAt = useRef(Date.now())
 
-  useEffect(() => setDisplayWhite(whiteTimeMs), [whiteTimeMs])
-  useEffect(() => setDisplayBlack(blackTimeMs), [blackTimeMs])
+  useEffect(() => {
+    syncedAt.current = Date.now()
+  }, [whiteTimeMs, blackTimeMs, moves.length])
 
   useEffect(() => {
     if (status !== "ongoing" || !turn) return
-    const tick = setInterval(() => {
-      if (turn === "w") setDisplayWhite((t) => Math.max(0, t - 1000))
-      else setDisplayBlack((t) => Math.max(0, t - 1000))
-    }, 1000)
+    const tick = setInterval(() => setTick((n) => n + 1), 250)
     return () => clearInterval(tick)
   }, [status, turn])
+
+  const elapsed = status === "ongoing" && turn ? Date.now() - syncedAt.current : 0
+  const displayWhite = Math.max(0, turn === "w" ? whiteTimeMs - elapsed : whiteTimeMs)
+  const displayBlack = Math.max(0, turn === "b" ? blackTimeMs - elapsed : blackTimeMs)
 
   function leave() {
     router.replace("/")

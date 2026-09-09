@@ -35,7 +35,9 @@ export default function Register() {
     setLoading(true);
     try {
       await register(username.trim(), email.trim(), password);
-      router.replace('/welcome');
+      // No navigation: the root layout routes from here, so a new account is
+      // sent to choose a PIN like any other. It used to land on /welcome and
+      // never be offered one until its second launch.
     } catch (e: any) {
       setError(e.message ?? 'Registration failed.');
     } finally {

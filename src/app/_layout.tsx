@@ -17,7 +17,7 @@ import { hasPin } from '@/auth/pin';
 import { useBoardTheme } from '@/stores/boardThemeStore';
 import { getCurrentGame } from '@/api/games';
 import { initSounds } from '@/audio/sounds';
-import { SessionGuard } from '@/components/SessionGuard';
+import { SessionKeeper } from '@/components/SessionKeeper';
 import { useIncomingPgn } from '@/study/useIncomingPgn';
 import { C, F } from '@/theme';
 
@@ -97,17 +97,31 @@ export default function RootLayout() {
       return;
     }
 
-    // Once per app session (not on every navigation), check for a game the
-    // user left mid-play — matchmade, custom-room waiting, or ongoing — and
-    // drop them straight back into it. The server already ignores stale
-    // waiting/ongoing rows (see getCurrentGame), so this is safe to always run.
+    // Once per app session (not on every navigation).
     if (resumedRef.current) return;
     resumedRef.current = true;
-    getCurrentGame()
-      .then((game) => {
-        // A game in progress wins; otherwise ask what they came here to do rather
-        // than picking a tab for them.
-        router.replace(game ? `/game/${game.id}` : '/welcome');
+
+    // The PIN check happens HERE, not on the login screen, because this effect
+    // is what would otherwise overrule it. Signing in sets token AND unlocked
+    // in one go, which wakes this effect; it then raced the login screen's own
+    // navigation and won, because getCurrentGame() resolving late replaced
+    // whatever had been shown in the meantime. A brand-new account was shown
+    // the set-PIN keypad for an instant and then pushed past it, and never got
+    // a PIN at all.
+    hasPin()
+      .then((pinned) => {
+        if (!pinned) {
+          // Not resumed after all — set-pin routes onward once it is done.
+          resumedRef.current = false;
+          router.replace('/set-pin');
+          return;
+        }
+        // Back into a game the user left mid-play — matchmade, custom-room
+        // waiting, or ongoing. The server already ignores stale waiting/ongoing
+        // rows (see getCurrentGame), so this is safe to always run.
+        return getCurrentGame().then((game) => {
+          router.replace(game ? `/game/${game.id}` : '/welcome');
+        });
       })
       .catch(() => {
         router.replace('/welcome');
@@ -155,8 +169,9 @@ export default function RootLayout() {
           <Stack.Screen name="account" options={{ headerShown: false }} />
           <Stack.Screen name="watch/[id]" options={{ headerShown: false }} />
         </Stack>
-        {/* Session-expiry warning banner + auto-logout (only active while signed in). */}
-        <SessionGuard />
+        {/* Renews the session while the app is in use, so it cannot expire
+            mid-game. Renders nothing. */}
+        <SessionKeeper />
       </QueryClientProvider>
     </GestureHandlerRootView>
   );

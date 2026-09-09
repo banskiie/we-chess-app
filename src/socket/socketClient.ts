@@ -14,6 +14,11 @@ import { TOKEN_KEY } from "@/api/client"
 export async function connect(
   namespace: "game" | "lobby",
   params: Record<string, string> = {},
+  // Connect WITHOUT the session token. Watching is anonymous by nature, and
+  // sending the token makes the server seat you: opening your OWN game from the
+  // Live tab took the player branch, so backing out fired a disconnect that
+  // marked you offline to your opponent and armed their abandonment timer.
+  { anonymous = false }: { anonymous?: boolean } = {},
 ): Promise<Socket> {
   return io(`${ENV.API_URL}/${namespace}`, {
     transports: ["websocket"],
@@ -28,6 +33,7 @@ export async function connect(
     // the app had already obtained a fresh one. Reading it per attempt means a
     // refreshed token is picked up by the very next retry.
     auth: (cb) => {
+      if (anonymous) return cb({ ...params })
       SecureStore.getItemAsync(TOKEN_KEY)
         .then((token) => cb({ token, ...params }))
         // Offline or unreadable storage: still attempt, and let the server

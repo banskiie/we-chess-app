@@ -75,10 +75,15 @@ export function useSpectateSocket(gameId: string | undefined) {
 
     // gameId goes through `auth`, NOT `query`: query is a Manager-level option
     // and /lobby and /game share one Manager per host, so a per-namespace query
-    // is silently dropped (see socketClient.ts). connect() also attaches the
-    // JWT when there is one, which is what decides whether an online match is
-    // watchable at all.
-    connect("game", { gameId }).then((socket) => {
+    // is silently dropped (see socketClient.ts).
+    //
+    // ANONYMOUS on purpose. Watching needs no identity — whether a game is
+    // watchable is decided by its players' consent, not by who is looking. And
+    // sending the token actively broke things: the Live list includes your own
+    // games, so opening one seated you as a PLAYER on a second socket. Closing
+    // it then told your opponent you had gone offline and armed their
+    // abandonment timer against you.
+    connect("game", { gameId }, { anonymous: true }).then((socket) => {
       if (!active) {
         socket.disconnect()
         return

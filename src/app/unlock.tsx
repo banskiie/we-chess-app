@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
-import { forgetAccount } from '@/api/auth';
+import { forgetAccount, refreshSession } from '@/api/auth';
 import { getRememberedUser, verifyPin, PIN_LENGTH } from '@/auth/pin';
 import { markUnlocked } from '@/stores/authStore';
 import { C, F } from '@/theme';
@@ -44,6 +44,10 @@ export default function Unlock() {
       if (cancelled) return;
       if (good) {
         markUnlocked();
+        // Coming back in is exactly the moment to restart the clock. Not
+        // awaited: the session is already valid, so this only extends it, and
+        // making someone watch a spinner for that would be absurd.
+        void refreshSession();
         router.replace('/');
         return;
       }

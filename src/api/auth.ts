@@ -39,6 +39,10 @@ export async function refreshSession(): Promise<boolean> {
     const { data } = await api.post("/auth/refresh")
     if (!data?.access_token) return false
     await SecureStore.setItemAsync(TOKEN_KEY, data.access_token)
+    // Backfills the remembered username on installs that predate that key.
+    // Without it such a device has a token but no account name, so the PIN —
+    // which is stored per account — has nothing to attach to.
+    if (data.username) await setRememberedUser(data.username)
     useAuth.getState().setToken(data.access_token)
     return true
   } catch {
