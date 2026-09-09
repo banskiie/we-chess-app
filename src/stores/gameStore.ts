@@ -50,7 +50,16 @@ export const useGame = create<GameState>((set) => ({
   applyState: (s) =>
     set((prev) => ({
       fen: s.fen ?? prev.fen,
-      turn: s.turn ?? prev.turn,
+      // `turn`, `lastMove`, `result` and `finishReason` are fields the server
+      // sends as a MEANINGFUL null at game end (turn → null once the game is
+      // over, result/finishReason cleared to null on the initial snapshot of an
+      // ongoing game). `??` would discard that null and keep the stale prior
+      // value — e.g. `turn` frozen on the last mover's colour after checkmate.
+      // Distinguish "absent" (key omitted → keep prev) from "explicitly null"
+      // (present → apply) with an undefined check. The other optional fields
+      // below (playerColor/names/online/increment) are OMITTED on move updates,
+      // so for them `?? prev` (keep prev when undefined) is correct.
+      turn: s.turn !== undefined ? s.turn : prev.turn,
       status: s.status ?? prev.status,
       playerColor: s.playerColor ?? prev.playerColor,
       whiteTimeMs: s.whiteTimeMs ?? prev.whiteTimeMs,
@@ -60,9 +69,9 @@ export const useGame = create<GameState>((set) => ({
       blackName: s.blackName ?? prev.blackName,
       whiteOnline: s.whiteOnline ?? prev.whiteOnline,
       blackOnline: s.blackOnline ?? prev.blackOnline,
-      lastMove: s.lastMove ?? prev.lastMove,
-      result: s.result ?? prev.result,
-      finishReason: s.finishReason ?? prev.finishReason,
+      lastMove: s.lastMove !== undefined ? s.lastMove : prev.lastMove,
+      result: s.result !== undefined ? s.result : prev.result,
+      finishReason: s.finishReason !== undefined ? s.finishReason : prev.finishReason,
       moves: s.moves ?? prev.moves,
     })),
   // From the /game socket's `player_status` event — opponent (or self)

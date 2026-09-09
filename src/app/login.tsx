@@ -29,7 +29,10 @@ export default function Login() {
   const passwordRef = useRef<TextInput>(null);
 
   async function handleLogin() {
-    if (!username.trim() || !password) return;
+    // `loading` guards a second submit: the button is disabled while it spins,
+    // but the password field's onSubmitEditing ("done" on the keyboard) is not,
+    // so a stray return-key during the request would fire login() twice.
+    if (loading || !username.trim() || !password) return;
     setError('');
     setLoading(true);
     try {

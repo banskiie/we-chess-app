@@ -45,13 +45,24 @@ export const useAuth = create<AuthState>((set) => ({
   ready: false,
   unlocked: false,
   hydrate: async () => {
-    const token = await SecureStore.getItemAsync(TOKEN_KEY)
-    // Resolved HERE, once, rather than by the router on every pass: a PIN only
-    // matters when there is a session for it to guard, and by the time `ready`
-    // flips, the answer is already known. That is what lets the routing effect
-    // be a plain synchronous branch.
-    const locked = token ? await hasPin() : false
-    set({ token, unlocked: !locked, ready: true })
+    // `ready` MUST end up true whatever happens in here: the splash screen and
+    // the router both wait on it, so a secure-store read that rejects (a locked
+    // keychain, a hardware error) would otherwise hang the app on the splash
+    // forever with no way forward. A failed read is treated as "no session" —
+    // the login screen, not a dead launch.
+    try {
+      const token = await SecureStore.getItemAsync(TOKEN_KEY)
+      // Resolved HERE, once, rather than by the router on every pass: a PIN only
+      // matters when there is a session for it to guard, and by the time `ready`
+      // flips, the answer is already known. That is what lets the routing effect
+      // be a plain synchronous branch.
+      const locked = token ? await hasPin() : false
+      set({ token, unlocked: !locked })
+    } catch {
+      set({ token: null, unlocked: false })
+    } finally {
+      set({ ready: true })
+    }
   },
   signIn: (token) => set({ token, unlocked: true }),
   unlock: () => set({ unlocked: true }),

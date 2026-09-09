@@ -16,8 +16,15 @@ import type { TimeControl } from "@/chess/timeControls"
 export function useMatchmaking() {
   const socketRef = useRef<Socket | null>(null)
   const tcRef = useRef<TimeControl | null>(null)
+  // Guards the async gap between calling connect() and its promise resolving.
+  // A cancel/unmount in that window sets this false; when the promise finally
+  // resolves it disconnects the just-opened socket instead of wiring it up —
+  // otherwise a cancelled search could leak a live socket (and still get pulled
+  // into a game by a late `game_found`). Mirrors useGameSocket's `active` flag.
+  const activeRef = useRef(false)
 
   const teardown = useCallback(() => {
+    activeRef.current = false
     socketRef.current?.removeAllListeners()
     socketRef.current?.disconnect()
     socketRef.current = null
@@ -28,8 +35,15 @@ export function useMatchmaking() {
   const find = useCallback(
     (tc: TimeControl, onError?: (message: string) => void) => {
       tcRef.current = tc
+      activeRef.current = true
 
       connect("lobby").then((socket) => {
+        // Cancelled/unmounted while connect() was resolving — drop the socket
+        // we just opened rather than wiring listeners onto a dead search.
+        if (!activeRef.current) {
+          socket.disconnect()
+          return
+        }
         socketRef.current = socket
 
         socket.on("game_found", ({ gameId }: { gameId: string }) => {

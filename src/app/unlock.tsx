@@ -48,7 +48,12 @@ export default function Unlock() {
         // awaited: the session is already valid, so this only extends it, and
         // making someone watch a spinner for that would be absurd.
         void refreshSession();
-        router.replace('/');
+        // Go where the root layout sends every signed-in launch. This used to
+        // replace('/'), which mounted the tabs navigator (and its Stockfish
+        // provider) for the one frame before the layout's routing effect —
+        // woken by `unlocked` flipping — replaced it with /welcome anyway.
+        // Naming the same destination here removes that throwaway mount.
+        router.replace('/welcome');
         return;
       }
       const next = attempts + 1;

@@ -25,7 +25,14 @@ import {
   updateProfile,
   type Profile,
 } from '@/api/auth';
-import { clearPin, hasPin, isValidPin, setPin, PIN_LENGTH } from '@/auth/pin';
+import {
+  clearPin,
+  hasPin,
+  isValidPin,
+  renameRememberedUser,
+  setPin,
+  PIN_LENGTH,
+} from '@/auth/pin';
 import { C, F, MAX_CONTENT_WIDTH } from '@/theme';
 
 /**
@@ -57,8 +64,12 @@ export default function Account() {
 
   const detailsMutation = useMutation({
     mutationFn: (patch: Partial<Profile>) => updateProfile(patch),
-    onSuccess: (updated) => {
+    onSuccess: async (updated) => {
       queryClient.setQueryData(['profile'], updated);
+      // The PIN is keyed by username, so a rename has to carry it across or the
+      // next launch finds no PIN under the new name and opens with none. Uses
+      // the value the SERVER returned (it trims/normalises), not the raw field.
+      await renameRememberedUser(updated.username).catch(() => {});
       Alert.alert('Saved', 'Your details have been updated.');
     },
     onError: (err: Error) =>

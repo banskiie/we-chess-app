@@ -1,7 +1,11 @@
 // Minimal, dependency-free JWT payload reader — we only need the `exp` claim to
-// know when the access token dies (the server signs it with a 2h lifetime).
-// We never trust this for security (the server always re-verifies); it's purely
-// so the client can warn the user and log out cleanly before requests fail.
+// know when the access token dies (the server signs it with a 90-day lifetime;
+// see server ENV.JWT_ACCESS_EXPIRES). We never trust this for security (the
+// server always re-verifies); it's purely so the client can reason about expiry.
+//
+// NOTE: nothing imports this today. SessionKeeper deliberately stopped reading
+// `exp` (it renews on use rather than policing expiry), so this is currently
+// unused — kept as a tested helper for any future expiry-aware UI.
 
 function decodeBase64Url(input: string): string {
   // JWT uses base64url (`-`/`_`, no padding) — normalise to plain base64 first.

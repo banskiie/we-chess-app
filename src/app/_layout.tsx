@@ -43,9 +43,14 @@ export default function RootLayout() {
     SourceSansPro_700Bold,
   });
 
+  // Hold the splash until BOTH the fonts and the session are resolved. Hiding on
+  // fonts alone (they load faster than the async secure-store read) uncovered the
+  // navigator while `ready` was still false and the routing effect had not run
+  // yet — so the initial route showed for a frame regardless of auth, a
+  // flash of the wrong screen (and of protected content to a signed-out user).
   useEffect(() => {
-    if (fontsLoaded) SplashScreen.hideAsync();
-  }, [fontsLoaded]);
+    if (fontsLoaded && ready) SplashScreen.hideAsync();
+  }, [fontsLoaded, ready]);
 
   // Preload the move sound effects once so playback is instant on first move.
   useEffect(() => {

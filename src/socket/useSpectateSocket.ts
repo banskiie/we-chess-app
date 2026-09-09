@@ -110,17 +110,26 @@ export function useSpectateSocket(gameId: string | undefined) {
           ...prev,
           fen: s.fen ?? prev.fen,
           moves: s.moves ?? prev.moves,
-          lastMove: s.lastMove ?? null,
-          turn: s.turn ?? prev.turn,
+          // `turn`, `lastMove`, `result` and `finishReason` are sent on EVERY
+          // state_update and carry a MEANINGFUL null at game end (turn → null
+          // once the game is over). `??` would discard that null and keep the
+          // stale prior value — e.g. `turn` frozen on the last mover's colour
+          // after checkmate, which any status-agnostic reader would then treat
+          // as a live side to move. Distinguish "absent" (keep prev) from
+          // "explicitly null" (apply) with an undefined check. Names/online are
+          // OMITTED on move updates, so `?? prev` stays correct for those.
+          // Mirrors gameStore.applyState.
+          lastMove: s.lastMove !== undefined ? s.lastMove : prev.lastMove,
+          turn: s.turn !== undefined ? s.turn : prev.turn,
           status: s.status ?? prev.status,
-          result: s.result ?? prev.result,
+          result: s.result !== undefined ? s.result : prev.result,
           whiteTimeMs: s.whiteTimeMs ?? prev.whiteTimeMs,
           blackTimeMs: s.blackTimeMs ?? prev.blackTimeMs,
           whiteName: s.whiteName ?? prev.whiteName,
           blackName: s.blackName ?? prev.blackName,
           whiteOnline: s.whiteOnline ?? prev.whiteOnline,
           blackOnline: s.blackOnline ?? prev.blackOnline,
-          finishReason: s.finishReason ?? prev.finishReason,
+          finishReason: s.finishReason !== undefined ? s.finishReason : prev.finishReason,
         }))
       })
 

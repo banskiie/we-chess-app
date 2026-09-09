@@ -75,6 +75,11 @@ export default function LocalGame({
     gen: number;
   }>({ flipped: false, fen: startFen, gen: 0 });
 
+  // whiteTime/blackTime are the COMMITTED base times in seconds — they change
+  // only at move boundaries (the mover's elapsed time is deducted and its
+  // increment added) and on reset, never once per tick. The side to move counts
+  // down against wall-clock time from `syncedAt`; the displayed value is derived
+  // below. See the countdown effect for why this is measured, not decremented.
   const [whiteTime, setWhiteTime] = useState(initialSeconds);
   const [blackTime, setBlackTime] = useState(initialSeconds);
   const [turn, setTurn] = useState<Turn>(startTurn);
@@ -83,6 +88,13 @@ export default function LocalGame({
   const [finishReason, setFinishReason] = useState<string | null>(null);
   const [started, setStarted] = useState(false);
   const [history, setHistory] = useState<ReadonlyArray<Move>>([]);
+
+  // Wall-clock instant the side-to-move's countdown last (re)started: game
+  // start, and every move. Elapsed time is MEASURED against it rather than
+  // counted in ticks. `tick` just forces a re-render a few times a second so the
+  // derived display below re-computes; it carries no time itself.
+  const syncedAt = useRef(Date.now());
+  const [, setTick] = useState(0);
 
   // ── Back button warning ──────────────────────────────────────────────────
   useEffect(() => {
@@ -111,35 +123,51 @@ export default function LocalGame({
   }, [navigation, started, gameOver]);
 
   // ── Clock countdown ──────────────────────────────────────────────────────
+  // Time is MEASURED, not counted. Subtracting a second per interval tick
+  // assumes every tick lands exactly a second apart, which setInterval does not
+  // promise — a backgrounded app (or a busy JS thread) has its timers throttled
+  // and coalesced, so each missed tick would silently leave a second ON the
+  // clock and the error would only grow. The online game screen counts the same
+  // way for the same reason; a pass-and-play clock must not diverge from it.
+  //
+  // So `syncedAt` is reset whenever the active side changes (a move) or the
+  // clock (re)starts, and the interval only nudges a re-render — the actual
+  // remaining time is `base - (now - syncedAt)`, computed in `displayWhite` /
+  // `displayBlack` below.
+  useEffect(() => {
+    syncedAt.current = Date.now();
+  }, [turn, started]);
+
   useEffect(() => {
     if (!started || gameOver || infinite) return;
-    const id = setInterval(() => {
-      if (turn === 'w') {
-        setWhiteTime((t) => {
-          const next = t - 1;
-          if (next <= 0) {
-            setResult('0-1');
-            setGameOver('Black wins on time');
-            setFinishReason('timeout');
-            return 0;
-          }
-          return next;
-        });
-      } else {
-        setBlackTime((t) => {
-          const next = t - 1;
-          if (next <= 0) {
-            setResult('1-0');
-            setGameOver('White wins on time');
-            setFinishReason('timeout');
-            return 0;
-          }
-          return next;
-        });
-      }
-    }, 1000);
+    const id = setInterval(() => setTick((n) => n + 1), 250);
     return () => clearInterval(id);
-  }, [turn, gameOver, started, infinite]);
+  }, [started, gameOver, infinite]);
+
+  // Measured remaining time for each side (seconds). Only the side to move is
+  // ticking down; the idle side holds its committed base.
+  const elapsedSec =
+    started && !gameOver && !infinite ? (Date.now() - syncedAt.current) / 1000 : 0;
+  const displayWhite = Math.max(0, turn === 'w' ? whiteTime - elapsedSec : whiteTime);
+  const displayBlack = Math.max(0, turn === 'b' ? blackTime - elapsedSec : blackTime);
+
+  // Flag a timeout once the side to move's measured clock hits zero. This runs
+  // as an effect (not in render) because it commits game-over state; it fires
+  // exactly once because `gameOver` then gates the interval and this guard.
+  useEffect(() => {
+    if (!started || gameOver || infinite) return;
+    if (turn === 'w' && displayWhite <= 0) {
+      setWhiteTime(0);
+      setResult('0-1');
+      setGameOver('Black wins on time');
+      setFinishReason('timeout');
+    } else if (turn === 'b' && displayBlack <= 0) {
+      setBlackTime(0);
+      setResult('1-0');
+      setGameOver('White wins on time');
+      setFinishReason('timeout');
+    }
+  }, [started, gameOver, infinite, turn, displayWhite, displayBlack]);
 
   function handleMove(r: MoveResult) {
     const mover = r.move.color;
@@ -148,10 +176,21 @@ export default function LocalGame({
     fenRef.current = r.state.fen;
     setHistory((prev) => [...prev, r.move]);
 
-    if (incrementSeconds > 0) {
-      if (mover === 'w') setWhiteTime((t) => t + incrementSeconds);
-      else setBlackTime((t) => t + incrementSeconds);
+    // Commit the mover's clock at the move boundary: deduct the time actually
+    // elapsed since its countdown started (measured, not tick-counted) and add
+    // the increment. Untimed games keep Infinity. Compute this BEFORE resetting
+    // `syncedAt` (the broadcast branch below reuses the committed value), then
+    // reset so the opponent's countdown is measured from now — and so a move
+    // that ends the game doesn't leave a stale start instant lying around.
+    const spent = infinite ? 0 : Math.max(0, (Date.now() - syncedAt.current) / 1000);
+    const moverCommitted = infinite
+      ? Infinity
+      : Math.max(0, (mover === 'w' ? whiteTime : blackTime) - spent + incrementSeconds);
+    if (!infinite) {
+      if (mover === 'w') setWhiteTime(moverCommitted);
+      else setBlackTime(moverCommitted);
     }
+    syncedAt.current = Date.now();
 
     if (r.state.isCheckmate) {
       setResult(mover === 'w' ? '1-0' : '0-1');
@@ -175,15 +214,13 @@ export default function LocalGame({
       setFinishReason('draw');
     } else {
       setTurn(mover === 'w' ? 'b' : 'w');
-      // Stream this (non-terminal) move to any live web spectators. Post-move
-      // clocks include the mover's increment; a terminal move is streamed via
-      // the game-over effect's broadcast end instead.
-      let w = whiteTime;
-      let b = blackTime;
-      if (incrementSeconds > 0) {
-        if (mover === 'w') w += incrementSeconds;
-        else b += incrementSeconds;
-      }
+      // Stream this (non-terminal) move to any live web spectators using the
+      // same measured commit applied to state above (which hasn't flushed yet
+      // in this synchronous handler): the mover's clock is `moverCommitted`, the
+      // idle side unchanged. A terminal move is streamed via the game-over
+      // effect's broadcast end instead.
+      const w = mover === 'w' ? moverCommitted : whiteTime;
+      const b = mover === 'b' ? moverCommitted : blackTime;
       broadcast.sendMove({
         fen: r.state.fen,
         move: toUci(r.move),
@@ -400,7 +437,7 @@ export default function LocalGame({
       fen={orientation.fen}
       flipped={orientation.flipped}
       gestureEnabled={started && !gameOver}
-      clocks={{ white: whiteTime, black: blackTime }}
+      clocks={{ white: displayWhite, black: displayBlack }}
       activeClock={started && !gameOver ? turn : null}
       onMove={handleMove}
       onIllegalMove={() => playInvalidSound()}
@@ -423,6 +460,12 @@ export default function LocalGame({
           : null
       }
       onStart={() => {
+        // Anchor the clock to the instant play begins — the player may have sat
+        // on the "Ready to play" overlay for a while, and the countdown must
+        // start from zero elapsed, not from mount time. (The turn/started effect
+        // re-sets this to the same instant on the next render; setting it here
+        // avoids one stale frame in between.)
+        syncedAt.current = Date.now();
         setStarted(true);
         // Register + stream this game live to the web spectator site. Names are
         // required at setup, so they're always present here. Best-effort — a

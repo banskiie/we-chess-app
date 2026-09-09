@@ -16,8 +16,12 @@ import type { TimeControl } from "@/chess/timeControls"
 export function useCustomRoom() {
   const socketRef = useRef<Socket | null>(null)
   const gameIdRef = useRef<string | null>(null)
+  // See useMatchmaking: guards the async gap between connect() and its promise
+  // resolving so a cancel/unmount in that window can't leak a live socket.
+  const activeRef = useRef(false)
 
   const teardown = useCallback(() => {
+    activeRef.current = false
     socketRef.current?.removeAllListeners()
     socketRef.current?.disconnect()
     socketRef.current = null
@@ -31,8 +35,16 @@ export function useCustomRoom() {
       mode: "normal" | "tournament" = "normal",
       startFen?: string,
     ) => {
+      activeRef.current = true
       return new Promise<string>((resolve, reject) => {
         connect("lobby").then((socket) => {
+          // Cancelled/unmounted while connecting — drop the socket and abandon
+          // this create() rather than wiring up a room nobody is waiting on.
+          if (!activeRef.current) {
+            socket.disconnect()
+            reject(new Error("Room creation cancelled."))
+            return
+          }
           socketRef.current = socket
 
           socket.on("game_found", ({ gameId }: { gameId: string }) => {

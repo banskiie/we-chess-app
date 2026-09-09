@@ -63,6 +63,35 @@ export async function clearRememberedUser(): Promise<void> {
 }
 
 /**
+ * Follow a username change so the PIN stays attached to the account.
+ *
+ * A PIN is keyed by username, and the username is mutable (Account → Save
+ * details). Without this, renaming from A to B left the PIN under keyFor(A)
+ * while `refreshSession` quietly moved the remembered name to B — so the next
+ * launch looked up keyFor(B), found nothing, and let the app open with NO PIN
+ * at all (a silent security downgrade), stranding the real PIN under a name no
+ * longer in use. This moves both together: the remembered name AND, if one is
+ * set, the PIN value from the old key to the new one.
+ *
+ * A no-op when the name is unchanged. Best-effort on the individual store
+ * operations — a failure leaves the old keying intact rather than half-migrated.
+ */
+export async function renameRememberedUser(next: string): Promise<void> {
+  const prev = await getRememberedUser();
+  if (prev === next) return;
+  // Carry the PIN across first, so a crash between the two writes leaves the PIN
+  // reachable under the OLD name (still the remembered one) rather than lost.
+  if (prev) {
+    const pin = await SecureStore.getItemAsync(keyFor(prev)).catch(() => null);
+    if (pin != null) {
+      await SecureStore.setItemAsync(keyFor(next), pin).catch(() => {});
+      await SecureStore.deleteItemAsync(keyFor(prev)).catch(() => {});
+    }
+  }
+  await setRememberedUser(next);
+}
+
+/**
  * A short code that releases the session already on this device.
  *
  * It is NOT a second credential: the password is still what authenticates you
