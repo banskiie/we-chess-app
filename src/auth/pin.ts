@@ -19,12 +19,26 @@ const LEGACY_PIN_KEY = 'quick_unlock_pin';
  */
 export const PIN_LENGTH = 4;
 
-/** SecureStore keys are restricted, so anything unusual in a username is hexed. */
+/**
+ * SecureStore keys allow only [A-Za-z0-9._-], so anything else in a username is
+ * escaped as _XX_ — and the escape character itself is escaped too.
+ *
+ * That last part is the whole point. Escaping with `_` while LEAVING `_` legal
+ * made the mapping non-injective: "a b" and the literal "a_20_b" both encoded to
+ * "a_20_b", so two different accounts on one device shared a PIN key and could
+ * unlock each other. Underscore is therefore not in the safe set below; it
+ * encodes to _5f_, which nothing else can produce.
+ *
+ * Case is preserved rather than folded. Folding would be right only if the
+ * server treated usernames case-insensitively, and if it does NOT then "Bob"
+ * and "bob" are different accounts that would have shared a key — the same bug
+ * again. Preserving case is safe either way; the worst it costs is being asked
+ * to choose a PIN again after signing in with different capitalisation.
+ */
 function keyFor(username: string): string {
   const safe = username
     .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]/g, (c) => `_${c.charCodeAt(0).toString(16)}_`);
+    .replace(/[^A-Za-z0-9.-]/g, (c) => `_${c.charCodeAt(0).toString(16)}_`);
   return `${PIN_KEY_PREFIX}${safe}`;
 }
 
