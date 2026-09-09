@@ -15,15 +15,28 @@ export async function connect(
   namespace: "game" | "lobby",
   params: Record<string, string> = {},
 ): Promise<Socket> {
-  const token = await SecureStore.getItemAsync(TOKEN_KEY)
   return io(`${ENV.API_URL}/${namespace}`, {
     transports: ["websocket"],
-    auth: { token, ...params },
-    // socket.io-client reconnects automatically on transport drop, resending
-    // this same `auth` payload each attempt — no extra wiring needed for
-    // token/gameId to survive a reconnect. Just tune the backoff: quick
-    // enough to feel responsive on a game screen, capped so a long outage
-    // doesn't hammer the server.
+    // The CALLBACK form, not a plain object — socket.io invokes this before
+    // every connection attempt, reconnects included, so each one reads the
+    // token that is current right then.
+    //
+    // A fixed object was captured once at connect time and resent verbatim on
+    // every retry. That is what made an expiry mid-game unrecoverable: the
+    // token died, the socket dropped, and every reconnect attempt for the rest
+    // of the session presented the same dead token and was refused — even after
+    // the app had already obtained a fresh one. Reading it per attempt means a
+    // refreshed token is picked up by the very next retry.
+    auth: (cb) => {
+      SecureStore.getItemAsync(TOKEN_KEY)
+        .then((token) => cb({ token, ...params }))
+        // Offline or unreadable storage: still attempt, and let the server
+        // refuse. Failing to call cb at all would stall the handshake forever.
+        .catch(() => cb({ ...params }))
+    },
+    // socket.io-client reconnects automatically on transport drop. Backoff is
+    // tuned quick enough to feel responsive on a game screen, capped so a long
+    // outage doesn't hammer the server.
     reconnection: true,
     reconnectionAttempts: Infinity,
     reconnectionDelay: 500,

@@ -1,7 +1,16 @@
 import * as SecureStore from 'expo-secure-store';
 
-const PIN_KEY = 'quick_unlock_pin';
+// The PIN is stored PER ACCOUNT, not per device. A single device-wide key meant
+// a phone that already had a PIN let the next account straight past the prompt —
+// and then unlocked that new account with the previous user's four digits.
+//
+// SecureStore keys allow [A-Za-z0-9._-] only, so the username is encoded rather
+// than interpolated raw.
+const PIN_KEY_PREFIX = 'quick_unlock_pin_';
 const REMEMBERED_USER_KEY = 'remembered_username';
+
+// The device-wide key this replaced. Only ever deleted — see clearLegacyPin.
+const LEGACY_PIN_KEY = 'quick_unlock_pin';
 
 /**
  * How long a PIN is. Exactly four digits — the length people expect from a
@@ -10,40 +19,13 @@ const REMEMBERED_USER_KEY = 'remembered_username';
  */
 export const PIN_LENGTH = 4;
 
-/**
- * A short code that releases the session already on this device.
- *
- * It is NOT a second credential: the password is still what authenticates you
- * to the server, and the PIN only decides whether this phone hands over the
- * token it is already holding. That is why it can be short — it guards local
- * access to a device you are holding, not an account on the internet.
- *
- * Stored in SecureStore, unhashed, and deliberately so. Hashing protects a
- * secret from whoever can read the store; here the token sits in that same
- * store, so anyone who can read the PIN can already read the thing it guards.
- * A hash would look like security without adding any, and would need a crypto
- * dependency (and a native rebuild) to do it.
- */
-export async function setPin(pin: string): Promise<void> {
-  await SecureStore.setItemAsync(PIN_KEY, pin);
-}
-
-export async function clearPin(): Promise<void> {
-  await SecureStore.deleteItemAsync(PIN_KEY);
-}
-
-export async function hasPin(): Promise<boolean> {
-  return (await SecureStore.getItemAsync(PIN_KEY).catch(() => null)) != null;
-}
-
-export async function verifyPin(pin: string): Promise<boolean> {
-  const stored = await SecureStore.getItemAsync(PIN_KEY).catch(() => null);
-  return stored != null && stored === pin;
-}
-
-/** Whether a PIN is a shape we accept — exactly PIN_LENGTH digits. */
-export function isValidPin(pin: string): boolean {
-  return pin.length === PIN_LENGTH && /^[0-9]+$/.test(pin);
+/** SecureStore keys are restricted, so anything unusual in a username is hexed. */
+function keyFor(username: string): string {
+  const safe = username
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]/g, (c) => `_${c.charCodeAt(0).toString(16)}_`);
+  return `${PIN_KEY_PREFIX}${safe}`;
 }
 
 /**
@@ -51,9 +33,8 @@ export function isValidPin(pin: string): boolean {
  *
  * Kept so signing out leaves the account REMEMBERED rather than forgotten: the
  * next launch greets them by name and asks for the PIN, instead of an empty
- * login form. The token stays in the store alongside it, which is what the PIN
- * actually releases — so forgetting the user and clearing the token are one
- * action, never one without the other (see forgetAccount).
+ * login form. It is also what every function below resolves its PIN against —
+ * "the PIN" always means "this account's PIN".
  */
 export async function setRememberedUser(username: string): Promise<void> {
   await SecureStore.setItemAsync(REMEMBERED_USER_KEY, username).catch(() => {});
@@ -65,4 +46,67 @@ export async function getRememberedUser(): Promise<string | null> {
 
 export async function clearRememberedUser(): Promise<void> {
   await SecureStore.deleteItemAsync(REMEMBERED_USER_KEY).catch(() => {});
+}
+
+/**
+ * A short code that releases the session already on this device.
+ *
+ * It is NOT a second credential: the password is still what authenticates you
+ * to the server, and the PIN only decides whether this phone hands over the
+ * token it is already holding. That is why it can be short — it guards local
+ * access to a device you are holding, not an account on the internet. It is
+ * also why it never leaves the device.
+ *
+ * Stored in SecureStore, unhashed, and deliberately so. Hashing protects a
+ * secret from whoever can read the store; here the token sits in that same
+ * store, so anyone who can read the PIN can already read the thing it guards.
+ * A hash would look like security without adding any, and would need a crypto
+ * dependency (and a native rebuild) to do it.
+ *
+ * Every function below is scoped to the REMEMBERED account, so "has a PIN"
+ * always means "this account has one on this device" — never "some account
+ * once set one here".
+ */
+export async function setPin(pin: string): Promise<void> {
+  const who = await getRememberedUser();
+  if (!who) return;
+  await SecureStore.setItemAsync(keyFor(who), pin);
+  // A PIN of its own now exists, so the shared one this replaced is dead weight.
+  await clearLegacyPin();
+}
+
+export async function clearPin(): Promise<void> {
+  const who = await getRememberedUser();
+  if (who) await SecureStore.deleteItemAsync(keyFor(who)).catch(() => {});
+  await clearLegacyPin();
+}
+
+export async function hasPin(): Promise<boolean> {
+  const who = await getRememberedUser();
+  if (!who) return false;
+  return (await SecureStore.getItemAsync(keyFor(who)).catch(() => null)) != null;
+}
+
+export async function verifyPin(pin: string): Promise<boolean> {
+  const who = await getRememberedUser();
+  if (!who) return false;
+  const stored = await SecureStore.getItemAsync(keyFor(who)).catch(() => null);
+  return stored != null && stored === pin;
+}
+
+/** Whether a PIN is a shape we accept — exactly PIN_LENGTH digits. */
+export function isValidPin(pin: string): boolean {
+  return pin.length === PIN_LENGTH && /^[0-9]+$/.test(pin);
+}
+
+/**
+ * Drop the old device-wide PIN.
+ *
+ * Devices that ran the earlier build still hold one under the shared key. It
+ * belongs to no account now, so it can never unlock anything — but a stale
+ * secret sitting in the store is worth removing rather than leaving to rot.
+ * Whoever it belonged to is asked to set a per-account PIN on their next login.
+ */
+export async function clearLegacyPin(): Promise<void> {
+  await SecureStore.deleteItemAsync(LEGACY_PIN_KEY).catch(() => {});
 }

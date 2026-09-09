@@ -20,6 +20,33 @@ export async function register(username: string, email: string, password: string
 }
 
 /**
+ * Trade the stored token for a fresh one.
+ *
+ * Called when the app opens and whenever it comes back to the foreground, so a
+ * phone in regular use never reaches its expiry — the clock restarts long
+ * before it runs out. A session only actually dies if the app is left unopened
+ * for the whole token lifetime.
+ *
+ * Returns false when there was nothing to refresh or the server refused (an
+ * already-expired or revoked token), which is the caller's cue to sign out.
+ * Deliberately does NOT sign out by itself: a refresh that fails because the
+ * phone is offline must not throw the session away.
+ */
+export async function refreshSession(): Promise<boolean> {
+  const current = await SecureStore.getItemAsync(TOKEN_KEY)
+  if (!current) return false
+  try {
+    const { data } = await api.post("/auth/refresh")
+    if (!data?.access_token) return false
+    await SecureStore.setItemAsync(TOKEN_KEY, data.access_token)
+    useAuth.getState().setToken(data.access_token)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
  * Leave the account, but let this device remember it.
  *
  * The token, the PIN and the remembered name all stay, so the next launch

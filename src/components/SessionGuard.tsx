@@ -3,7 +3,7 @@ import { Alert, AppState, Pressable, StyleSheet, Text, View } from 'react-native
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '@/stores/authStore';
-import { forgetAccount } from '@/api/auth';
+import { forgetAccount, refreshSession } from '@/api/auth';
 import { setUnauthorizedHandler } from '@/api/client';
 import { getTokenExpiryMs } from '@/api/jwt';
 import { C, F } from '@/theme';
@@ -18,12 +18,17 @@ function formatCountdown(ms: number) {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
-// Watches the current access token's `exp` and:
-//   • shows a warning banner (with a live countdown) in the final 2 minutes,
-//   • auto-logs-out the moment it expires,
-//   • re-checks on app foreground (JS timers are throttled in the background),
-//   • logs out immediately if any API call 401s (token revoked server-side).
-// Rendered once, above the navigator, only while signed in. Logging out clears
+// Keeps the session ALIVE first, and only gives up when it can't.
+//
+//   • Refreshes the token whenever the app opens or returns to the foreground,
+//     so a phone in regular use never reaches its expiry at all.
+//   • Refreshes again as soon as the token enters its final minutes — which is
+//     what stops a session dying mid-game, when the player is right there and
+//     doing nothing that would otherwise touch the session.
+//   • Only when a refresh actually FAILS does it warn and then sign out.
+//   • Signs out immediately if any API call 401s (token revoked server-side).
+//
+// Rendered once, above the navigator, only while signed in. Signing out clears
 // the token, which makes the root layout route back to /login.
 export function SessionGuard() {
   const token = useAuth((s) => s.token);
@@ -49,6 +54,34 @@ export function SessionGuard() {
     return () => setUnauthorizedHandler(null);
   }, [forceLogout]);
 
+  // One refresh in flight at a time. Without this the ticker below would fire a
+  // fresh request every second for the whole warning window.
+  const refreshing = useRef(false);
+  const tryRefresh = useCallback(async (): Promise<boolean> => {
+    if (refreshing.current) return true; // one is already on its way
+    refreshing.current = true;
+    try {
+      return await refreshSession();
+    } finally {
+      refreshing.current = false;
+    }
+  }, []);
+
+  // Opening the app is the cue to restart the clock, so a session only ever
+  // dies if the app went untouched for the token's whole lifetime.
+  useEffect(() => {
+    if (!token) return;
+    void tryRefresh();
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void tryRefresh();
+    });
+    return () => sub.remove();
+    // Deliberately keyed on WHETHER there is a token, not on its value: keying
+    // on the value would re-run this on every successful refresh, which is a
+    // loop.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [!token, tryRefresh]);
+
   // Track time-to-expiry off the token itself.
   useEffect(() => {
     loggingOut.current = false; // a fresh token re-arms logout
@@ -65,9 +98,18 @@ export function SessionGuard() {
     const evaluate = () => {
       const remaining = expiry - Date.now();
       if (remaining <= 0) {
-        forceLogout(true);
+        // Last chance before signing out: the token may be expired while the
+        // SESSION is still perfectly good (the app sat in the background). Only
+        // a refusal from the server means it is really over.
+        void tryRefresh().then((ok) => {
+          if (!ok) forceLogout(true);
+        });
         return;
       }
+      // Inside the warning window, try to renew rather than just count down at
+      // them. Succeeding replaces the token, this effect re-runs on the new one
+      // and the banner never appears.
+      if (remaining <= WARN_MS) void tryRefresh();
       setMsLeft(remaining <= WARN_MS ? remaining : null);
     };
 
@@ -83,7 +125,7 @@ export function SessionGuard() {
       clearInterval(ticker);
       sub.remove();
     };
-  }, [token, forceLogout]);
+  }, [token, forceLogout, tryRefresh]);
 
   if (!token || msLeft == null) return null;
 
