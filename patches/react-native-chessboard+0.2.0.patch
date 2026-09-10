@@ -193,10 +193,10 @@ index b4a278c..0a046db 100644
          )}
        </GestureHandlerRootView>
 diff --git a/node_modules/react-native-chessboard/src/components/skia/skia-dots.tsx b/node_modules/react-native-chessboard/src/components/skia/skia-dots.tsx
-index 5032bfe..9cbb6a3 100644
+index 5032bfe..1a2d1cb 100644
 --- a/node_modules/react-native-chessboard/src/components/skia/skia-dots.tsx
 +++ b/node_modules/react-native-chessboard/src/components/skia/skia-dots.tsx
-@@ -9,29 +9,65 @@ interface SkiaDotsProps {
+@@ -9,29 +9,68 @@ interface SkiaDotsProps {
    boardState: BoardState;
  }
  
@@ -238,7 +238,10 @@ index 5032bfe..9cbb6a3 100644
 +      for (let i = 0; i < moves.length; i++) {
 +        if (captures.includes(moves[i])) continue; // drawn as a ring instead
 +        const pos = squareToPosition(moves[i], pieceSize, flipped);
-+        p.addCircle(pos.x + half, pos.y + half, dotRadius);
++        // addOval, not addCircle: Skia deprecated addCircle and warns on every
++        // board render, which buries real warnings in the log. A circle is an
++        // oval whose bounding box is square.
++        p.addOval(Skia.XYWHRect(pos.x + half - dotRadius, pos.y + half - dotRadius, dotRadius * 2, dotRadius * 2));
 +      }
 +      return p;
 +    });
@@ -252,7 +255,7 @@ index 5032bfe..9cbb6a3 100644
 +        if (!captures.includes(moves[i])) continue;
          const pos = squareToPosition(moves[i], pieceSize, flipped);
 -        p.addCircle(pos.x + half, pos.y + half, radius);
-+        p.addCircle(pos.x + half, pos.y + half, ringRadius);
++        p.addOval(Skia.XYWHRect(pos.x + half - ringRadius, pos.y + half - ringRadius, ringRadius * 2, ringRadius * 2));
        }
        return p;
      });

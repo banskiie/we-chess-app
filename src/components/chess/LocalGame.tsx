@@ -306,7 +306,29 @@ export default function LocalGame({
     router.back();
   }
 
+  /**
+   * Stop the clock of whoever is on move, keeping the time they actually spent.
+   *
+   * The displayed clock is `committed base − time since the countdown started`,
+   * and that subtraction is switched off once the game is over. So ending a game
+   * WITHOUT committing made the mover's clock jump back UP to whatever it read
+   * at their opponent's last move: resign after two minutes' thought and the
+   * game-over screen showed those two minutes returned. It also saved the wrong
+   * clocks with the game.
+   *
+   * No increment: an increment is payment for making a move, and no move was
+   * made here.
+   */
+  function commitElapsed() {
+    if (infinite || !started || gameOver) return;
+    const spent = Math.max(0, (Date.now() - syncedAt.current) / 1000);
+    if (turn === 'w') setWhiteTime((t) => Math.max(0, t - spent));
+    else setBlackTime((t) => Math.max(0, t - spent));
+    syncedAt.current = Date.now();
+  }
+
   function handleFinish(outcome: 'white-resigns' | 'black-resigns' | 'draw') {
+    commitElapsed();
     if (outcome === 'white-resigns') {
       setResult('0-1');
       setGameOver(`${blackName || 'Black'} wins by resignation`);

@@ -35,13 +35,50 @@ export async function savePgnToDevice(pgn: string, name: string): Promise<boolea
     return false;
   }
 
-  const writeInto = (dirUri: string) =>
-    LegacyFileSystem.StorageAccessFramework.createFileAsync(
+  const SAF = LegacyFileSystem.StorageAccessFramework;
+
+  /**
+   * Remove an existing file of the same name, so saving REPLACES it.
+   *
+   * createFileAsync does not overwrite — it auto-renames on collision. Saving
+   * the same game twice therefore left "game.pgn", "game.pgn (1)", "game.pgn
+   * (2)" and so on piling up. Worse, the renamed copies no longer END in .pgn,
+   * so Android stops offering We Chess to open them: the extension is the whole
+   * mechanism the file handlers match on (see app.json's intent filters).
+   *
+   * Best-effort. If the directory cannot be listed we simply let the write
+   * proceed and accept a duplicate rather than failing the save outright.
+   */
+  const removeExisting = async (dirUri: string) => {
+    try {
+      const entries = await SAF.readDirectoryAsync(dirUri);
+      // SAF returns URIs, not names, and the name is percent-encoded in the
+      // last path segment — so compare on the decoded segment, not the raw URI.
+      const match = entries.find((uri) => {
+        const last = uri.split('/').pop() ?? '';
+        try {
+          return decodeURIComponent(last).endsWith(`/${filename}`) ||
+            decodeURIComponent(last) === filename;
+        } catch {
+          return false;
+        }
+      });
+      if (match) await LegacyFileSystem.deleteAsync(match, { idempotent: true });
+    } catch {
+      // Unlistable directory — fall through and let the write happen.
+    }
+  };
+
+  const writeInto = async (dirUri: string) => {
+    await removeExisting(dirUri);
+    const fileUri = await SAF.createFileAsync(
       dirUri,
       filename,
       // MUST be octet-stream, or SAF appends ".txt" to the .pgn name.
       'application/octet-stream',
-    ).then((fileUri) => LegacyFileSystem.StorageAccessFramework.writeAsStringAsync(fileUri, pgn));
+    );
+    await SAF.writeAsStringAsync(fileUri, pgn);
+  };
 
   try {
     const saved = await SecureStore.getItemAsync(DOWNLOAD_DIR_KEY);
@@ -51,7 +88,11 @@ export async function savePgnToDevice(pgn: string, name: string): Promise<boolea
         ToastAndroid.show(`Saved ${filename}`, ToastAndroid.SHORT);
         return true;
       } catch {
-        // The folder was revoked or removed — fall through and ask again.
+        // The folder was revoked or removed. Forget it BEFORE asking again:
+        // leaving it stored meant a viewer who dismissed the picker kept the
+        // dead folder, so every later save retried it and failed the same way,
+        // with no way back short of reinstalling.
+        await SecureStore.deleteItemAsync(DOWNLOAD_DIR_KEY).catch(() => {});
       }
     }
     const perm = await LegacyFileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync();
