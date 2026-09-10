@@ -6,6 +6,7 @@ import { useShareIntent } from 'expo-share-intent';
 
 import { openPgnFile } from '@/study/openPgnFile';
 import { useAuth } from '@/stores/authStore';
+import { usePendingPgn } from '@/study/pendingPgn';
 
 /** Whether this URL is a file the phone is asking us to open, not a deep link. */
 function isFileUrl(url: string): boolean {
@@ -72,6 +73,7 @@ export function useIncomingPgn() {
       if (!active || !url || !isFileUrl(url)) return;
       if (handledRef.current.has(url)) return;
       pendingRef.current = url;
+      usePendingPgn.getState().mark();
       void drain();
     };
 
@@ -85,6 +87,10 @@ export function useIncomingPgn() {
       try {
         const opened = await openPgnFile(url);
         if (!active) return;
+        // Straight onto the board with the first game open. The Study screen
+        // analyses an open mainline game unasked (see useStudyAnalysis's
+        // autoAnalyze), so a file opened from the phone is examined exactly the
+        // way one loaded from inside the app is — no second step to ask for it.
         router.replace(
           opened.gameIds.length > 0
             ? `/reader?gameId=${encodeURIComponent(opened.gameIds[0])}`
@@ -96,6 +102,11 @@ export function useIncomingPgn() {
           'Could not open that file',
           err instanceof Error ? err.message : 'It could not be read as a PGN.',
         );
+      } finally {
+        // Released whether it opened or failed. Leaving it set would keep the
+        // root layout standing down for the rest of the session, so a failed
+        // import would strand the user wherever they happened to be.
+        if (active) usePendingPgn.getState().clear();
       }
     };
 
@@ -134,6 +145,7 @@ export function useIncomingPgn() {
 
     if (handledRef.current.has(file.path)) return;
     pendingRef.current = file.path;
+    usePendingPgn.getState().mark();
     drainRef.current();
   }, [hasShareIntent, shareIntent, resetShareIntent]);
 }

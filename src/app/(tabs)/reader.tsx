@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -49,7 +49,7 @@ import {
   type SaveDefaults,
   type SavePayload,
 } from '@/study/SaveSheet';
-import { sharePgn } from '@/study/sharePgn';
+import { savePgnToDevice, sharePgn } from '@/study/sharePgn';
 import { gameTitle } from '@/study/gameTitle';
 import { ANALYSIS_DEPTH, useStudySettings } from '@/study/useStudySettings';
 import { C, F } from '@/theme';
@@ -633,10 +633,9 @@ export default function Reader() {
     ],
   );
 
-  // Send the board as it stands, saved or not — the point is to get it to a
-  // coach, and making that wait on a library write would be a second decision
-  // nobody asked for.
-  const handleShare = useCallback(async () => {
+  // The board as it stands, as a named PGN. Shared by the two export actions so
+  // a downloaded file and a shared one can never differ.
+  const currentPgn = useCallback(() => {
     const h = selectedGame?.headers ?? {};
     const { pgn } = buildPgn({
       Event: eventName,
@@ -649,7 +648,37 @@ export default function Reader() {
     });
     // The same rule the Games list titles by, so the file that arrives is
     // called what you saw on screen.
-    const name = gameTitle(h, selectedGame?.fileId);
+    return { pgn, name: gameTitle(h, selectedGame?.fileId) };
+  }, [selectedGame, eventName, buildPgn]);
+
+  /**
+   * Write the PGN straight into a folder on the phone.
+   *
+   * Distinct from sharing on purpose. Sharing hands the file to another app;
+   * this puts it where the file manager can see it, which is what someone means
+   * by "download" — and until now the only way to get a file on disk was to open
+   * the share sheet and send it somewhere, which is a detour if the file was
+   * always meant to stay on the phone.
+   *
+   * Any game on the study board qualifies, imported or built move by move.
+   */
+  const handleDownload = useCallback(async () => {
+    const { pgn, name } = currentPgn();
+    const saved = await savePgnToDevice(pgn, name);
+    if (saved) {
+      setSaveOpen(false);
+      return;
+    }
+    Alert.alert(
+      'Not saved',
+      Platform.OS === 'android'
+        ? 'We Chess needs a folder to save into. Choose one when asked, and every later download goes there without asking again.'
+        : 'Use Share to save this PGN with the Files app.',
+    );
+  }, [currentPgn]);
+
+  const handleShare = useCallback(async () => {
+    const { pgn, name } = currentPgn();
     try {
       await sharePgn(pgn, name);
       setSaveOpen(false);
@@ -659,7 +688,7 @@ export default function Reader() {
         'The PGN could not be handed to the share sheet. Your game is unchanged.',
       );
     }
-  }, [selectedGame, eventName, buildPgn]);
+  }, [currentPgn]);
 
   // ── games-list overview scan ─────────────────────────────────────────────
   // One quick eval per game (final position) for the Games list. Runs only while
@@ -889,6 +918,8 @@ export default function Reader() {
             onGamesLoad={handleGamesLoad}
             onRequestSave={() => setSaveOpen(true)}
             onShare={handleShare}
+
+            onDownload={handleDownload}
             onNewBlankBoard={handleNewBlankBoard}
             moveEvals={moveEvals}
             moveLines={moveLines}
@@ -925,6 +956,8 @@ export default function Reader() {
           canShare
           onSave={handleSave}
           onShare={handleShare}
+
+          onDownload={handleDownload}
           onClose={() => setSaveOpen(false)}
         />
 

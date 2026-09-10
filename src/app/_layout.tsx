@@ -19,6 +19,7 @@ import { initSounds } from '@/audio/sounds';
 import { SessionKeeper } from '@/components/SessionKeeper';
 import { AppLock } from '@/components/AppLock';
 import { useIncomingPgn } from '@/study/useIncomingPgn';
+import { usePendingPgn } from '@/study/pendingPgn';
 import { C, F } from '@/theme';
 
 SplashScreen.preventAutoHideAsync();
@@ -33,6 +34,7 @@ export default function RootLayout() {
   const token = useAuth((s) => s.token);
   const unlocked = useAuth((s) => s.unlocked);
   const needsPin = useAuth((s) => s.needsPin);
+  const pgnPending = usePendingPgn((s) => s.pending);
   const navState = useRootNavigationState();
   const resumedRef = useRef(false);
 
@@ -120,6 +122,12 @@ export default function RootLayout() {
       return;
     }
 
+    // A .pgn is waiting to be opened. Stand down and let its handler choose the
+    // destination — someone who tapped a file in their file manager asked to be
+    // taken to that file, which beats the default landing screen. Without this
+    // the two navigations raced and the file lost about half the time.
+    if (pgnPending) return;
+
     // Once per app session, not on every navigation.
     if (resumedRef.current) return;
     resumedRef.current = true;
@@ -131,7 +139,7 @@ export default function RootLayout() {
     // progress is offered ON the welcome screen instead, so the way back to it
     // is visible rather than automatic.
     router.replace('/welcome');
-  }, [navState?.key, ready, token, unlocked, needsPin]);
+  }, [navState?.key, ready, token, unlocked, needsPin, pgnPending]);
 
   if (!fontsLoaded) return null;
 

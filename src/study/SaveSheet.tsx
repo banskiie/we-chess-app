@@ -106,6 +106,7 @@ export function SaveSheet({
   canShare,
   onSave,
   onShare,
+  onDownload,
   onClose,
 }: {
   visible: boolean;
@@ -115,6 +116,7 @@ export function SaveSheet({
   canShare?: boolean;
   onSave: (payload: SavePayload) => void;
   onShare?: () => void;
+  onDownload?: () => void;
   onClose: () => void;
 }) {
   const [stage, setStage] = useState<Stage>('choose');
@@ -240,6 +242,18 @@ export function SaveSheet({
                   label="Share PGN"
                   hint="Send it as it stands, variations included, without saving."
                   onPress={onShare}
+                />
+              ) : null}
+              {/* Separate from Share on purpose: this one keeps the file, rather
+                  than handing it to another app. Getting a PGN onto the phone
+                  used to mean opening the share sheet and sending it somewhere. */}
+              {onDownload ? (
+                <Choice
+                  icon="download-outline"
+                  tint={C.subtext}
+                  label="Download PGN"
+                  hint="Save the file to a folder on this phone, openable from your file manager."
+                  onPress={onDownload}
                 />
               ) : null}
             </View>

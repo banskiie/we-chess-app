@@ -677,6 +677,7 @@ export type StudyBoardProps = {
   onRequestSave?: () => void;
   // Send the board out as PGN, variations included.
   onShare?: () => void;
+  onDownload?: () => void;
   // Called when the viewer asks for an empty board to play their own moves on.
   // Offered from the PGN editor because that is where "where does a game come
   // from" is already answered; the host makes the game and opens it.
@@ -781,6 +782,7 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
     onGamesLoad,
     onRequestSave,
     onShare,
+    onDownload,
     onNewBlankBoard,
     moveEvals,
     moveLines,
@@ -2017,6 +2019,23 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
             accessibilityLabel="Share this game as PGN"
           >
             <Ionicons name="share-social-outline" size={15} color={C.subtext} />
+          </Pressable>
+        ) : null}
+
+        {/* Keep the file, rather than hand it to another app. Same width rule as
+            Share: the Save window offers it too, so the bar can drop it on a
+            narrow screen without the action becoming unreachable. */}
+        {onDownload && screenWidth >= 350 ? (
+          <Pressable
+            style={({ pressed }) => [
+              styles.depthBtn,
+              styles.barBtn,
+              pressed && styles.depthBtnPressed,
+            ]}
+            onPress={onDownload}
+            accessibilityLabel="Download this game as a PGN file"
+          >
+            <Ionicons name="download-outline" size={15} color={C.subtext} />
           </Pressable>
         ) : null}
 
