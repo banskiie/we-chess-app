@@ -68,7 +68,7 @@ export default function Login() {
           showsVerticalScrollIndicator={false}
         >
           <View style={styles.brand}>
-            <Image style={styles.logo} source={require('@/assets/images/icon.png')} />
+            <Image style={styles.logo} source={require('@/assets/images/logo-mark.png')} />
             <Text style={styles.title}>We Chess</Text>
           </View>
 
@@ -135,8 +135,9 @@ const styles = StyleSheet.create({
     // sits better under the logo than true centring does.
     paddingBottom: 80,
   },
-  // The app icon's own background is C.bg, so the rounded square blends into the
-  // page and reads as just the knight — same as it looks on a home screen.
+  // The mark carries its own light plate. It is black line art, so on this
+  // screen's navy it would otherwise be invisible; a rounded light badge reads
+  // as intentional where a bare white rectangle reads as a missing cut-out.
   brand: { alignItems: 'center', marginBottom: 40 },
   logo: { width: 96, height: 96, marginBottom: 8 },
   title: { fontFamily: F.bold, fontSize: 40, textAlign: 'center', color: C.text },

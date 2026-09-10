@@ -68,7 +68,7 @@ export default function Welcome() {
     <SafeAreaView style={s.safe}>
       <View style={s.content}>
         <View style={s.brand}>
-          <Image style={s.logo} source={require('@/assets/images/icon.png')} />
+          <Image style={s.logo} source={require('@/assets/images/logo-mark.png')} />
           <Text style={s.title}>We Chess</Text>
           <Text style={s.subtitle}>What would you like to do?</Text>
         </View>
