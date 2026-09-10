@@ -33,6 +33,7 @@ import {
   PIN_LENGTH,
 } from '@/auth/pin';
 import { C, F, MAX_CONTENT_WIDTH } from '@/theme';
+import { useT } from '@/i18n';
 
 /**
  * Account details: who you are, your password, and the way out.
@@ -43,6 +44,7 @@ import { C, F, MAX_CONTENT_WIDTH } from '@/theme';
  * screen gets the keyboard handling, the scrolling and the back button for free.
  */
 export default function Account() {
+  const t = useT();
   const queryClient = useQueryClient();
   const { data: profile, isPending } = useQuery({ queryKey: ['profile'], queryFn: getProfile });
 
@@ -69,10 +71,10 @@ export default function Account() {
       // next launch finds no PIN under the new name and opens with none. Uses
       // the value the SERVER returned (it trims/normalises), not the raw field.
       await renameRememberedUser(updated.username).catch(() => {});
-      Alert.alert('Saved', 'Your details have been updated.');
+      Alert.alert(t('account.saved'), t('account.savedBody'));
     },
     onError: (err: Error) =>
-      Alert.alert('Could not save', err.message || 'Please try again.'),
+      Alert.alert(t('account.couldNotSave'), err.message || t('common.retry')),
   });
 
   // ── password ─────────────────────────────────────────────────────────────
@@ -88,10 +90,10 @@ export default function Account() {
       setCurrent('');
       setNext('');
       setConfirm('');
-      Alert.alert('Password changed', 'Use your new password next time you sign in.');
+      Alert.alert(t('account.passwordChanged'), t('account.passwordChangedBody'));
     },
     onError: (err: Error) =>
-      Alert.alert('Could not change password', err.message || 'Please try again.'),
+      Alert.alert(t('account.couldNotChangePassword'), err.message || t('common.retry')),
   });
 
   // ── quick unlock ─────────────────────────────────────────────────────────
@@ -105,12 +107,12 @@ export default function Account() {
   async function savePin() {
     if (!isValidPin(pin)) return;
     if (!(await setPin(pin))) {
-      Alert.alert('Could not set a PIN', 'Please sign in again and try once more.');
+      Alert.alert(t('account.couldNotSetPin'), t('account.couldNotSetPinBody'));
       return;
     }
     setPinValue('');
     setPinSet(true);
-    Alert.alert('PIN set', 'Next time you open We Chess, your PIN gets you straight in.');
+    Alert.alert(t('account.pinSet'), t('account.pinSetBody'));
   }
 
   // ── delete ───────────────────────────────────────────────────────────────
@@ -126,18 +128,18 @@ export default function Account() {
       router.replace('/login');
     },
     onError: (err: Error) =>
-      Alert.alert('Could not delete your account', err.message || 'Please try again.'),
+      Alert.alert(t('account.couldNotDelete'), err.message || t('common.retry')),
   });
 
   function confirmDelete() {
     if (!deletePassword) return;
     Alert.alert(
-      'Delete your account?',
+      t('account.deleteTitle'),
       'This cannot be undone. Your games stay on record for the people you played them with, but everything tied to this account is removed.',
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: t('common.cancel'), style: 'cancel' },
         {
-          text: 'Delete for good',
+          text: t('account.deleteConfirm'),
           style: 'destructive',
           onPress: () => deleteMutation.mutate(),
         },
@@ -153,7 +155,7 @@ export default function Account() {
       <View style={s.header}>
         <Pressable style={s.back} onPress={() => router.back()} hitSlop={8} disabled={busy}>
           <Ionicons name="chevron-back" size={22} color={C.text} />
-          <Text style={s.backText}>Settings</Text>
+          <Text style={s.backText}>{t('settings.title')}</Text>
         </Pressable>
       </View>
 
@@ -166,24 +168,24 @@ export default function Account() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <Text style={s.title}>Account</Text>
+          <Text style={s.title}>{t('account.title')}</Text>
 
           {isPending ? (
             <ActivityIndicator color={C.accent} style={s.loading} />
           ) : (
             <>
               {/* ── details ── */}
-              <Text style={s.sectionLabel}>Your details</Text>
+              <Text style={s.sectionLabel}>{t('account.yourDetails')}</Text>
               <View style={s.section}>
                 <Field
-                  label="Username"
+                  label={t('auth.username')}
                   value={username}
                   onChangeText={setUsername}
                   autoCapitalize="none"
-                  placeholder="Username"
+                  placeholder={t('auth.username')}
                 />
                 <Field
-                  label="Email"
+                  label={t('auth.email')}
                   value={email}
                   onChangeText={setEmail}
                   autoCapitalize="none"
@@ -193,7 +195,7 @@ export default function Account() {
                 />
               </View>
               <Action
-                label="Save details"
+                label={t('account.saveDetails')}
                 icon="checkmark"
                 disabled={!detailsChanged || busy}
                 busy={detailsMutation.isPending}
@@ -206,20 +208,20 @@ export default function Account() {
               />
 
               {/* ── password ── */}
-              <Text style={s.sectionLabel}>Password</Text>
+              <Text style={s.sectionLabel}>{t('account.passwordSection')}</Text>
               <View style={s.section}>
                 <PasswordField
-                  label="Current password"
+                  label={t('account.currentPassword')}
                   value={current}
                   onChangeText={setCurrent}
                 />
                 <PasswordField
-                  label="New password"
+                  label={t('account.newPassword')}
                   value={next}
                   onChangeText={setNext}
                 />
                 <PasswordField
-                  label="Confirm new password"
+                  label={t('account.confirmPassword')}
                   value={confirm}
                   onChangeText={setConfirm}
                   last
@@ -235,7 +237,7 @@ export default function Account() {
                     : 'You need your current password to set a new one.'}
               </Text>
               <Action
-                label="Change password"
+                label={t('account.changePassword')}
                 icon="key-outline"
                 disabled={!passwordReady || busy}
                 busy={passwordMutation.isPending}
@@ -243,7 +245,7 @@ export default function Account() {
               />
 
               {/* ── quick unlock ── */}
-              <Text style={s.sectionLabel}>Quick unlock</Text>
+              <Text style={s.sectionLabel}>{t('account.quickUnlock')}</Text>
               {/* No "remove" any more: the PIN is what reopens the app after it
                   is closed or backgrounded, so an account without one would have
                   no gate at all. It can be CHANGED, not taken away. */}
@@ -265,17 +267,17 @@ export default function Account() {
                   : 'Your PIN opens We Chess each time you come back to it. It unlocks the session already on this phone — it is not a second password, and it only works on this device.'}
               </Text>
               <Action
-                label={pinSet ? 'Change PIN' : 'Set PIN'}
+                label={pinSet ? t('account.changePin') : t('account.setPin')}
                 icon="keypad-outline"
                 disabled={!isValidPin(pin) || busy}
                 onPress={savePin}
               />
 
               {/* ── delete ── */}
-              <Text style={[s.sectionLabel, s.dangerLabel]}>Danger zone</Text>
+              <Text style={[s.sectionLabel, s.dangerLabel]}>{t('account.dangerZone')}</Text>
               <View style={[s.section, s.dangerSection]}>
                 <PasswordField
-                  label="Confirm with your password"
+                  label={t('account.currentPassword')}
                   value={deletePassword}
                   onChangeText={setDeletePassword}
                   last
@@ -286,7 +288,7 @@ export default function Account() {
                 record for your opponents.
               </Text>
               <Action
-                label="Delete my account"
+                label={t('account.deleteAccount')}
                 icon="trash-outline"
                 danger
                 disabled={!deletePassword || busy}

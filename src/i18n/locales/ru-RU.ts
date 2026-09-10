@@ -175,7 +175,28 @@ export const ru: Translation = {
     couldNotDelete: 'Не удалось удалить аккаунт',
   },
 
+  home: {
+    title: 'Партии',
+    bullet: 'Пуля',
+    blitz: 'Блиц',
+    rapid: 'Рапид',
+    custom: 'Свой контроль',
+    createCustom: 'Создать свой',
+    joinByCode: 'Войти по коду',
+    customTimeControl: 'Свой контроль времени',
+    noTimeLimit: 'Без ограничения времени',
+    timePerSide: 'Время на партию',
+    incrementPerMove: 'Добавка за ход',
+    playLocal: 'Игра на одном устройстве',
+    createOnlineRoom: 'Создать комнату',
+    findMatch: 'Найти соперника',
+    joinRoom: 'Войти в комнату',
+    couldNotCreateRoom: 'Не удалось создать комнату.',
+    couldNotJoinRoom: 'Не удалось войти в комнату.',
+  },
+
   live: {
+    loadFailed: 'Не удалось загрузить текущие партии',
     title: 'Эфир',
     empty: 'Сейчас не играется ни одной партии.',
     watching: 'Смотрим',
@@ -184,6 +205,7 @@ export const ru: Translation = {
   },
 
   profile: {
+    noGames: 'Партий пока нет',
     title: 'Профиль',
     rating: 'Рейтинг',
     played: 'Сыграно',

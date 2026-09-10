@@ -176,7 +176,28 @@ export const es: Translation = {
     couldNotDelete: 'No se pudo eliminar tu cuenta',
   },
 
+  home: {
+    title: 'Partidas',
+    bullet: 'Bullet',
+    blitz: 'Blitz',
+    rapid: 'Rápidas',
+    custom: 'Personalizada',
+    createCustom: 'Crear personalizada',
+    joinByCode: 'Unirse con código',
+    customTimeControl: 'Ritmo personalizado',
+    noTimeLimit: 'Sin límite de tiempo',
+    timePerSide: 'Tiempo por bando',
+    incrementPerMove: 'Incremento por jugada',
+    playLocal: 'Jugar en local',
+    createOnlineRoom: 'Crear sala en línea',
+    findMatch: 'Buscar rival',
+    joinRoom: 'Unirse a la sala',
+    couldNotCreateRoom: 'No se pudo crear la sala.',
+    couldNotJoinRoom: 'No se pudo unir a la sala.',
+  },
+
   live: {
+    loadFailed: 'No se pudieron cargar las partidas en directo',
     title: 'En directo',
     empty: 'Ahora mismo no se está jugando ninguna partida.',
     watching: 'Viendo',
@@ -185,6 +206,7 @@ export const es: Translation = {
   },
 
   profile: {
+    noGames: 'Aún no hay partidas',
     title: 'Perfil',
     rating: 'Puntuación',
     played: 'Jugadas',

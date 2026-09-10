@@ -171,7 +171,28 @@ export const zh: Translation = {
     couldNotDelete: '无法删除你的账号',
   },
 
+  home: {
+    title: '对局',
+    bullet: '超快棋',
+    blitz: '快棋',
+    rapid: '中速棋',
+    custom: '自定义',
+    createCustom: '创建自定义',
+    joinByCode: '用房间码加入',
+    customTimeControl: '自定义时间',
+    noTimeLimit: '无时间限制',
+    timePerSide: '每方用时',
+    incrementPerMove: '每步加时',
+    playLocal: '本机对弈',
+    createOnlineRoom: '创建在线房间',
+    findMatch: '寻找对手',
+    joinRoom: '加入房间',
+    couldNotCreateRoom: '无法创建房间。',
+    couldNotJoinRoom: '无法加入房间。',
+  },
+
   live: {
+    loadFailed: '无法加载直播对局',
     title: '直播',
     empty: '目前没有正在进行的对局。',
     watching: '观战中',
@@ -180,6 +201,7 @@ export const zh: Translation = {
   },
 
   profile: {
+    noGames: '暂无对局',
     title: '我的',
     rating: '等级分',
     played: '已下',

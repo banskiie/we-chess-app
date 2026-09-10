@@ -18,6 +18,7 @@ import { getLibrary, getPgnText } from '@/api/games';
 import { parsePgnHeaders, parsePgnText } from '@/chess/pgn';
 import { addPlayedGame } from '@/study/db';
 import { C, F } from '@/theme';
+import { useT } from '@/i18n';
 import type { Game } from '@/types/api';
 
 function timeAgo(dateStr: string) {
@@ -153,6 +154,7 @@ const PAGE_SIZE = 20;
 const REFRESH_AFTER_MS = 30_000;
 
 export default function Profile() {
+  const t = useT();
   const { data: profile } = useQuery({
     queryKey: ['profile'],
     queryFn: getProfile,
@@ -208,7 +210,7 @@ export default function Profile() {
         </View>
       </View>
 
-      <Text style={styles.sectionTitle}>Recent Games</Text>
+      <Text style={styles.sectionTitle}>{t('profile.recentGames')}</Text>
 
       {isLoading ? (
         <View style={styles.center}>
@@ -247,7 +249,7 @@ export default function Profile() {
           ListEmptyComponent={
             <View style={styles.center}>
               <Ionicons name="game-controller-outline" size={40} color={C.border} />
-              <Text style={styles.emptyText}>No games yet</Text>
+              <Text style={styles.emptyText}>{t('profile.noGames')}</Text>
             </View>
           }
         />

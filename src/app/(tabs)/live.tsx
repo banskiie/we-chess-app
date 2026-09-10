@@ -15,6 +15,7 @@ import { useQuery } from '@tanstack/react-query';
 
 import { getLiveGamesWithOnline, type LiveGame } from '@/api/live';
 import { C, F, MAX_CONTENT_WIDTH } from '@/theme';
+import { useT } from '@/i18n';
 
 // How often the list re-reads while it is on screen. Short enough that a game
 // starting mid-session shows up without a pull, long enough that idling on this
@@ -23,6 +24,7 @@ const POLL_MS = 10_000;
 
 /** Watch games other people are playing. */
 export default function Live() {
+  const t = useT();
   const focused = useIsFocused();
 
   const { data, isPending, isError, refetch, isRefetching } = useQuery({
@@ -42,7 +44,7 @@ export default function Live() {
   return (
     <SafeAreaView style={s.container} edges={['top']}>
       <View style={s.header}>
-        <Text style={s.title}>Live</Text>
+        <Text style={s.title}>{t('live.title')}</Text>
         <Text style={s.count}>
           {isPending ? '' : `${data?.length ?? 0} ${data?.length === 1 ? 'game' : 'games'}`}
         </Text>
@@ -71,7 +73,7 @@ export default function Live() {
                 color={C.placeholder}
               />
               <Text style={s.emptyTitle}>
-                {isError ? "Couldn't load live games" : 'Nothing live right now'}
+                {isError ? t('live.loadFailed') : t('live.empty')}
               </Text>
               <Text style={s.emptyHint}>
                 {isError

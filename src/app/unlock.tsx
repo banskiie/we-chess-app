@@ -8,6 +8,7 @@ import { logout, refreshSession } from '@/api/auth';
 import { getRememberedUser, verifyPin, PIN_LENGTH } from '@/auth/pin';
 import { useAuth } from '@/stores/authStore';
 import { C, F } from '@/theme';
+import { useT } from '@/i18n';
 
 // Enough to stop idle guessing at a keypad, few enough that a fat-fingered
 // entry doesn't lock you out of your own phone. Past this, the password.
@@ -24,6 +25,7 @@ const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del'] as co
  * waiting.
  */
 export default function Unlock() {
+  const t = useT();
   const [pin, setPin] = useState('');
   const [attempts, setAttempts] = useState(0);
   const [shake, setShake] = useState(false);
@@ -75,7 +77,7 @@ export default function Unlock() {
   async function usePasswordInstead(tooManyTries: boolean) {
     await logout().catch(() => {});
     if (tooManyTries) {
-      Alert.alert('Too many attempts', 'Sign in with your password to set a new PIN.');
+      Alert.alert(t('unlock.tooManyTitle'), t('unlock.tooManyBody'));
     }
     router.replace('/login');
   }
@@ -92,13 +94,13 @@ export default function Unlock() {
         <View style={s.badge}>
           <Ionicons name="lock-open-outline" size={24} color={C.accent} />
         </View>
-        <Text style={s.title}>{who ? `Welcome back, ${who}` : 'Enter your PIN'}</Text>
+        <Text style={s.title}>{who ? t('unlock.welcomeBack', { name: who }) : t('unlock.enterPin')}</Text>
         <Text style={s.sub}>
           {attempts > 0
-            ? `Not quite — ${MAX_ATTEMPTS - attempts} ${
-                MAX_ATTEMPTS - attempts === 1 ? 'try' : 'tries'
-              } left`
-            : `Your ${PIN_LENGTH}-digit PIN gets you straight in`}
+            ? MAX_ATTEMPTS - attempts === 1
+              ? t('unlock.wrongOne')
+              : t('unlock.wrong', { left: MAX_ATTEMPTS - attempts })
+            : t('unlock.subtitle', { count: PIN_LENGTH })}
         </Text>
 
         <View style={[s.dots, shake && s.dotsWrong]}>
@@ -130,7 +132,7 @@ export default function Unlock() {
 
       <Pressable style={s.escape} onPress={() => usePasswordInstead(false)}>
         <Text style={s.escapeText}>
-          {who ? `Not ${who}? Sign in with a password` : 'Use my password instead'}
+          {who ? t('unlock.notYou', { name: who }) : t('unlock.usePassword')}
         </Text>
       </Pressable>
     </SafeAreaView>

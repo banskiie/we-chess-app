@@ -176,7 +176,28 @@ export const fr: Translation = {
     couldNotDelete: 'Impossible de supprimer votre compte',
   },
 
+  home: {
+    title: 'Parties',
+    bullet: 'Bullet',
+    blitz: 'Blitz',
+    rapid: 'Rapide',
+    custom: 'Personnalisée',
+    createCustom: 'Créer une partie',
+    joinByCode: 'Rejoindre avec un code',
+    customTimeControl: 'Cadence personnalisée',
+    noTimeLimit: 'Sans limite de temps',
+    timePerSide: 'Temps par camp',
+    incrementPerMove: 'Incrément par coup',
+    playLocal: 'Jouer en local',
+    createOnlineRoom: 'Créer un salon en ligne',
+    findMatch: 'Trouver un adversaire',
+    joinRoom: 'Rejoindre le salon',
+    couldNotCreateRoom: 'Impossible de créer le salon.',
+    couldNotJoinRoom: 'Impossible de rejoindre le salon.',
+  },
+
   live: {
+    loadFailed: 'Impossible de charger les parties en direct',
     title: 'En direct',
     empty: 'Aucune partie n’est en cours pour le moment.',
     watching: 'En train de regarder',
@@ -185,6 +206,7 @@ export const fr: Translation = {
   },
 
   profile: {
+    noGames: 'Aucune partie pour le moment',
     title: 'Profil',
     rating: 'Classement',
     played: 'Jouées',

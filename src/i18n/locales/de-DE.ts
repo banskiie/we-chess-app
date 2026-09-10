@@ -176,7 +176,28 @@ export const de: Translation = {
     couldNotDelete: 'Konto konnte nicht gelöscht werden',
   },
 
+  home: {
+    title: 'Partien',
+    bullet: 'Bullet',
+    blitz: 'Blitz',
+    rapid: 'Schnellschach',
+    custom: 'Eigene',
+    createCustom: 'Eigene erstellen',
+    joinByCode: 'Mit Code beitreten',
+    customTimeControl: 'Eigene Bedenkzeit',
+    noTimeLimit: 'Ohne Zeitlimit',
+    timePerSide: 'Zeit pro Seite',
+    incrementPerMove: 'Zeitgutschrift pro Zug',
+    playLocal: 'Lokal spielen',
+    createOnlineRoom: 'Online-Raum erstellen',
+    findMatch: 'Gegner suchen',
+    joinRoom: 'Raum beitreten',
+    couldNotCreateRoom: 'Raum konnte nicht erstellt werden.',
+    couldNotJoinRoom: 'Beitritt zum Raum nicht möglich.',
+  },
+
   live: {
+    loadFailed: 'Live-Partien konnten nicht geladen werden',
     title: 'Live',
     empty: 'Gerade wird keine Partie gespielt.',
     watching: 'Zuschauen',
@@ -185,6 +206,7 @@ export const de: Translation = {
   },
 
   profile: {
+    noGames: 'Noch keine Partien',
     title: 'Profil',
     rating: 'Wertung',
     played: 'Gespielt',

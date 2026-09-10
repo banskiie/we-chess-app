@@ -173,7 +173,28 @@ export const hi: Translation = {
     couldNotDelete: 'आपका खाता नहीं हटाया जा सका',
   },
 
+  home: {
+    title: 'गेम',
+    bullet: 'बुलेट',
+    blitz: 'ब्लिट्ज़',
+    rapid: 'रैपिड',
+    custom: 'कस्टम',
+    createCustom: 'कस्टम बनाएँ',
+    joinByCode: 'कोड से जुड़ें',
+    customTimeControl: 'कस्टम समय',
+    noTimeLimit: 'कोई समय सीमा नहीं',
+    timePerSide: 'प्रति पक्ष समय',
+    incrementPerMove: 'प्रति चाल वृद्धि',
+    playLocal: 'लोकल खेलें',
+    createOnlineRoom: 'ऑनलाइन रूम बनाएँ',
+    findMatch: 'प्रतिद्वंद्वी खोजें',
+    joinRoom: 'रूम में जुड़ें',
+    couldNotCreateRoom: 'रूम नहीं बनाया जा सका।',
+    couldNotJoinRoom: 'रूम में नहीं जुड़ा जा सका।',
+  },
+
   live: {
+    loadFailed: 'लाइव गेम लोड नहीं हो सके',
     title: 'लाइव',
     empty: 'अभी कोई गेम नहीं खेला जा रहा।',
     watching: 'देख रहे हैं',
@@ -182,6 +203,7 @@ export const hi: Translation = {
   },
 
   profile: {
+    noGames: 'अभी कोई गेम नहीं',
     title: 'प्रोफ़ाइल',
     rating: 'रेटिंग',
     played: 'खेले',

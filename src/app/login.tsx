@@ -16,10 +16,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import CopyrightFooter from '@/components/CopyrightFooter';
 import PasswordInput from '@/components/PasswordInput';
 import { C, F } from '@/theme';
+import { useT } from '@/i18n';
 
 import { login } from '@/api/auth';
 
 export default function Login() {
+  const t = useT();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -41,7 +43,7 @@ export default function Login() {
       // layout's routing effect, which is the one authority on where a signed-in
       // user lands — /welcome. Navigating from here as well used to race it.
     } catch (e: any) {
-      setError(e.message ?? 'Login failed.');
+      setError(e.message ?? t('auth.loginFailed'));
     } finally {
       setLoading(false);
     }
@@ -75,7 +77,7 @@ export default function Login() {
           <View style={styles.form}>
             <TextInput
               style={styles.input}
-              placeholder="Username"
+              placeholder={t('auth.username')}
               placeholderTextColor={C.placeholder}
               autoCapitalize="none"
               autoCorrect={false}
@@ -91,7 +93,7 @@ export default function Login() {
             <PasswordInput
               ref={passwordRef}
               style={styles.input}
-              placeholder="Password"
+              placeholder={t('auth.password')}
               autoComplete="current-password"
               textContentType="password"
               returnKeyType="done"
@@ -106,12 +108,12 @@ export default function Login() {
               {loading ? (
                 <ActivityIndicator color={C.bg} />
               ) : (
-                <Text style={styles.buttonText}>Log In</Text>
+                <Text style={styles.buttonText}>{t('auth.login')}</Text>
               )}
             </Pressable>
 
             <Pressable onPress={() => router.push('/register')}>
-              <Text style={styles.link}>Don&apos;t have an account? Register</Text>
+              <Text style={styles.link}>{t('auth.noAccount')}</Text>
             </Pressable>
           </View>
         </ScrollView>

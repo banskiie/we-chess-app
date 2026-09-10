@@ -174,7 +174,28 @@ export const tl: Translation = {
     couldNotDelete: 'Hindi mabura ang account mo',
   },
 
+  home: {
+    title: 'Mga laro',
+    bullet: 'Bullet',
+    blitz: 'Blitz',
+    rapid: 'Rapid',
+    custom: 'Custom',
+    createCustom: 'Gumawa ng custom',
+    joinByCode: 'Sumali gamit ang code',
+    customTimeControl: 'Custom na oras',
+    noTimeLimit: 'Walang takdang oras',
+    timePerSide: 'Oras bawat panig',
+    incrementPerMove: 'Dagdag kada galaw',
+    playLocal: 'Maglaro nang lokal',
+    createOnlineRoom: 'Gumawa ng online na silid',
+    findMatch: 'Maghanap ng kalaban',
+    joinRoom: 'Sumali sa silid',
+    couldNotCreateRoom: 'Hindi makagawa ng silid.',
+    couldNotJoinRoom: 'Hindi makasali sa silid.',
+  },
+
   live: {
+    loadFailed: 'Hindi ma-load ang mga live na laro',
     title: 'Live',
     empty: 'Walang larong nilalaro ngayon.',
     watching: 'Nanonood',
@@ -183,6 +204,7 @@ export const tl: Translation = {
   },
 
   profile: {
+    noGames: 'Wala pang laro',
     title: 'Profile',
     rating: 'Rating',
     played: 'Nalaro',

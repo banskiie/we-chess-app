@@ -15,11 +15,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import CopyrightFooter from '@/components/CopyrightFooter';
 import PasswordInput from '@/components/PasswordInput';
 import { C, F } from '@/theme';
+import { useT } from '@/i18n';
 
 import { register } from '@/api/auth';
 import { setPin, isValidPin, PIN_LENGTH } from '@/auth/pin';
 
 export default function Register() {
+  const t = useT();
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -53,7 +55,7 @@ export default function Register() {
       await setPin(pin).catch(() => false);
       // No navigation: the root layout routes off the new token.
     } catch (e: any) {
-      setError(e.message ?? 'Registration failed.');
+      setError(e.message ?? t('auth.registrationFailed'));
     } finally {
       setLoading(false);
     }
@@ -82,7 +84,7 @@ export default function Register() {
           <View style={styles.form}>
             <TextInput
               style={styles.input}
-              placeholder="Username"
+              placeholder={t('auth.username')}
               placeholderTextColor={C.placeholder}
               autoCapitalize="none"
               autoCorrect={false}
@@ -98,7 +100,7 @@ export default function Register() {
             <TextInput
               ref={emailRef}
               style={styles.input}
-              placeholder="Email"
+              placeholder={t('auth.email')}
               placeholderTextColor={C.placeholder}
               autoCapitalize="none"
               autoCorrect={false}
@@ -114,7 +116,7 @@ export default function Register() {
             <PasswordInput
               ref={passwordRef}
               style={styles.input}
-              placeholder="Password (min. 6 characters)"
+              placeholder={t('auth.passwordHint')}
               autoComplete="new-password"
               textContentType="newPassword"
               returnKeyType="next"
@@ -130,7 +132,7 @@ export default function Register() {
             <TextInput
               ref={pinRef}
               style={styles.input}
-              placeholder={`Quick-unlock PIN (${PIN_LENGTH} digits)`}
+              placeholder={t('auth.pinField', { count: PIN_LENGTH })}
               placeholderTextColor={C.placeholder}
               keyboardType="number-pad"
               inputMode="numeric"
@@ -156,12 +158,12 @@ export default function Register() {
               {loading ? (
                 <ActivityIndicator color={C.bg} />
               ) : (
-                <Text style={styles.buttonText}>Register</Text>
+                <Text style={styles.buttonText}>{t('auth.register')}</Text>
               )}
             </Pressable>
 
             <Pressable onPress={() => router.back()}>
-              <Text style={styles.link}>Already have an account? Log in</Text>
+              <Text style={styles.link}>{t('auth.haveAccount')}</Text>
             </Pressable>
           </View>
         </ScrollView>

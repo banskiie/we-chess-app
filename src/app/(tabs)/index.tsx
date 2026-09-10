@@ -18,6 +18,7 @@ import { SafeAreaView } from "react-native-safe-area-context"
 import { tc } from "@/chess/timeControls"
 import { useMatchmaking } from "@/socket/useMatchmaking"
 import { useCustomRoom } from "@/socket/useCustomRoom"
+import { useT } from "@/i18n"
 
 type IoniconsName = React.ComponentProps<typeof Ionicons>["name"]
 type ModeId = "bullet" | "blitz" | "rapid"
@@ -70,6 +71,7 @@ function clamp(val: number, min: number, max: number) {
 }
 
 export default function Games() {
+  const t = useT();
   const [selection, setSelection] = useState<Selection>(null)
   const [navigating, setNavigating] = useState(false)
   const [findingMatch, setFindingMatch] = useState(false)
@@ -162,7 +164,7 @@ export default function Games() {
     } catch (err) {
       Alert.alert(
         "Custom Online Room",
-        err instanceof Error ? err.message : "Could not create room.",
+        err instanceof Error ? err.message : t('home.couldNotCreateRoom'),
       )
     } finally {
       setCreatingRoom(false)
@@ -196,7 +198,7 @@ export default function Games() {
     } catch (err) {
       Alert.alert(
         "Join Room",
-        err instanceof Error ? err.message : "Could not join room.",
+        err instanceof Error ? err.message : t('home.couldNotJoinRoom'),
       )
     } finally {
       setJoiningRoom(false)
@@ -207,7 +209,9 @@ export default function Games() {
     setJoinModalVisible(false)
   }
 
-  const modeLabel = MODES.find((m) => m.id === selection?.modeId)?.label
+  // The mode id doubles as its translation key ('bullet' -> home.bullet), so
+  // the label never has to be carried alongside it.
+  const modeLabel = selection?.modeId ? t(`home.${selection.modeId}`) : undefined
 
   return (
     <SafeAreaView style={styles.container} edges={["top"]}>
@@ -215,7 +219,7 @@ export default function Games() {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scroll}
       >
-        <Text style={styles.title}>Games</Text>
+        <Text style={styles.title}>{t('home.title')}</Text>
 
         {MODES.map((mode) => (
           <View key={mode.id} style={styles.modeGroup}>
@@ -225,7 +229,7 @@ export default function Games() {
                 size={18}
                 color={C.subtext}
               />
-              <Text style={styles.modeTitle}>{mode.label}</Text>
+              <Text style={styles.modeTitle}>{t(`home.${mode.id}`)}</Text>
             </View>
 
             <View style={styles.variationGrid}>
@@ -266,17 +270,17 @@ export default function Games() {
         <View style={styles.modeGroup}>
           <View style={styles.modeHeader}>
             <Ionicons name="options-outline" size={18} color={C.subtext} />
-            <Text style={styles.modeTitle}>Custom</Text>
+            <Text style={styles.modeTitle}>{t('home.custom')}</Text>
           </View>
 
           <Pressable style={styles.customCard} onPress={handleCustomCardPress}>
             <Ionicons name="create-outline" size={16} color={C.subtext} />
-            <Text style={styles.variationLabel}>Create Custom</Text>
+            <Text style={styles.variationLabel}>{t('home.createCustom')}</Text>
           </Pressable>
 
           <Pressable style={styles.joinRoomCard} onPress={handleJoinCardPress}>
             <Ionicons name="key-outline" size={16} color={C.accent} />
-            <Text style={styles.joinRoomText}>Join Room by Code</Text>
+            <Text style={styles.joinRoomText}>{t('home.joinByCode')}</Text>
           </Pressable>
         </View>
       </ScrollView>
@@ -306,11 +310,11 @@ export default function Games() {
               {navigating ? (
                 <ActivityIndicator size="small" color="#A8D5B5" />
               ) : (
-                <Text style={styles.primaryBtnText}>Local</Text>
+                <Text style={styles.primaryBtnText}>{t('home.playLocal')}</Text>
               )}
             </Pressable>
             <Pressable style={styles.secondaryBtn} onPress={handleOnline}>
-              <Text style={styles.secondaryBtnText}>Find Match</Text>
+              <Text style={styles.secondaryBtnText}>{t('home.findMatch')}</Text>
             </Pressable>
           </View>
         </View>
@@ -325,13 +329,13 @@ export default function Games() {
       >
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Custom Time Control</Text>
+            <Text style={styles.modalTitle}>{t('home.customTimeControl')}</Text>
 
             <Pressable
               style={styles.toggleRow}
               onPress={() => setInfiniteTime((v) => !v)}
             >
-              <Text style={styles.stepperLabel}>No time limit</Text>
+              <Text style={styles.stepperLabel}>{t('home.noTimeLimit')}</Text>
               <Ionicons
                 name={infiniteTime ? "checkmark-circle" : "ellipse-outline"}
                 size={22}
@@ -345,7 +349,7 @@ export default function Games() {
                 infiniteTime && styles.stepperDisabled,
               ]}
             >
-              <Text style={styles.stepperLabel}>Time per side</Text>
+              <Text style={styles.stepperLabel}>{t('home.timePerSide')}</Text>
               <View style={styles.stepper}>
                 <Pressable
                   style={styles.stepperBtn}
@@ -373,7 +377,7 @@ export default function Games() {
                 infiniteTime && styles.stepperDisabled,
               ]}
             >
-              <Text style={styles.stepperLabel}>Increment per move</Text>
+              <Text style={styles.stepperLabel}>{t('home.incrementPerMove')}</Text>
               <View style={styles.stepper}>
                 <Pressable
                   style={styles.stepperBtn}
@@ -409,7 +413,7 @@ export default function Games() {
                 {navigating ? (
                   <ActivityIndicator size="small" color="#A8D5B5" />
                 ) : (
-                  <Text style={styles.primaryBtnText}>Play Local</Text>
+                  <Text style={styles.primaryBtnText}>{t('home.playLocal')}</Text>
                 )}
               </Pressable>
               <Pressable
@@ -420,7 +424,7 @@ export default function Games() {
                 {creatingRoom ? (
                   <ActivityIndicator size="small" color="#1C1C1E" />
                 ) : (
-                  <Text style={styles.confirmBtnText}>Create Online Room</Text>
+                  <Text style={styles.confirmBtnText}>{t('home.createOnlineRoom')}</Text>
                 )}
               </Pressable>
               <Pressable
@@ -500,7 +504,7 @@ export default function Games() {
       >
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Join Room</Text>
+            <Text style={styles.modalTitle}>{t('home.joinRoom')}</Text>
             <TextInput
               style={styles.roomCodeInput}
               value={joinCode}

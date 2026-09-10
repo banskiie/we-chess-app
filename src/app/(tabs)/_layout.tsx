@@ -13,7 +13,13 @@ type IoniconsName = React.ComponentProps<typeof Ionicons>['name'];
 // the text was the reason the bar needed two rows of height — dropping it hands
 // that space back to the board above.
 const TAB_PADDING_TOP = 6;
-const TAB_CONTENT_HEIGHT = 30;
+// 42 + 6 = 48dp of touchable height, which is the documented minimum for a
+// touch target on both platforms (Android's accessibility scanner and Apple's
+// HIG agree on it). It used to be 30, giving a 36dp row: the icons looked fine
+// but the strip you could actually hit was a third too short, and missing a tab
+// on a moving bus is exactly the kind of thing that never shows up in testing
+// on a desk. The icon itself is unchanged — this is the box around it.
+const TAB_CONTENT_HEIGHT = 42;
 // One size for every tab now. The old per-tab sizes (28/26/24) existed to
 // balance glyphs of different visual weight against their labels; with no labels
 // they just read as an uneven row.
@@ -22,7 +28,11 @@ const TAB_ICON = 21;
 // A common box so icons align by their centres rather than their tops.
 function TabIcon({ children }: { children: React.ReactNode }) {
   return (
-    <View style={{ height: TAB_ICON + 4, alignItems: 'center', justifyContent: 'center' }}>
+    // Fills the row rather than hugging the glyph, so the whole 48dp is
+    // pressable instead of just the icon's own box.
+    <View
+      style={{ height: TAB_CONTENT_HEIGHT, alignItems: 'center', justifyContent: 'center' }}
+    >
       {children}
     </View>
   );

@@ -173,7 +173,28 @@ export const ar: Translation = {
     couldNotDelete: 'تعذّر حذف حسابك',
   },
 
+  home: {
+    title: 'المباريات',
+    bullet: 'خاطفة',
+    blitz: 'سريعة',
+    rapid: 'متوسطة',
+    custom: 'مخصّصة',
+    createCustom: 'إنشاء مخصّصة',
+    joinByCode: 'الانضمام برمز',
+    customTimeControl: 'توقيت مخصّص',
+    noTimeLimit: 'بلا حد زمني',
+    timePerSide: 'الوقت لكل لاعب',
+    incrementPerMove: 'إضافة لكل نقلة',
+    playLocal: 'اللعب محليًا',
+    createOnlineRoom: 'إنشاء غرفة على الإنترنت',
+    findMatch: 'ابحث عن خصم',
+    joinRoom: 'الانضمام إلى الغرفة',
+    couldNotCreateRoom: 'تعذّر إنشاء الغرفة.',
+    couldNotJoinRoom: 'تعذّر الانضمام إلى الغرفة.',
+  },
+
   live: {
+    loadFailed: 'تعذّر تحميل المباريات المباشرة',
     title: 'مباشر',
     empty: 'لا توجد مباريات جارية الآن.',
     watching: 'تشاهد الآن',
@@ -182,6 +203,7 @@ export const ar: Translation = {
   },
 
   profile: {
+    noGames: 'لا توجد مباريات بعد',
     title: 'الملف الشخصي',
     rating: 'التصنيف',
     played: 'لُعبت',

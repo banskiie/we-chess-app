@@ -174,7 +174,28 @@ export const tr: Translation = {
     couldNotDelete: 'Hesabın silinemedi',
   },
 
+  home: {
+    title: 'Oyunlar',
+    bullet: 'Bullet',
+    blitz: 'Blitz',
+    rapid: 'Hızlı',
+    custom: 'Özel',
+    createCustom: 'Özel oluştur',
+    joinByCode: 'Kodla katıl',
+    customTimeControl: 'Özel süre',
+    noTimeLimit: 'Süre sınırı yok',
+    timePerSide: 'Taraf başına süre',
+    incrementPerMove: 'Hamle başına ekleme',
+    playLocal: 'Yerel oyna',
+    createOnlineRoom: 'Çevrimiçi oda oluştur',
+    findMatch: 'Rakip bul',
+    joinRoom: 'Odaya katıl',
+    couldNotCreateRoom: 'Oda oluşturulamadı.',
+    couldNotJoinRoom: 'Odaya katılınamadı.',
+  },
+
   live: {
+    loadFailed: 'Canlı oyunlar yüklenemedi',
     title: 'Canlı',
     empty: 'Şu anda oynanan bir oyun yok.',
     watching: 'İzleniyor',
@@ -183,6 +204,7 @@ export const tr: Translation = {
   },
 
   profile: {
+    noGames: 'Henüz oyun yok',
     title: 'Profil',
     rating: 'Puan',
     played: 'Oynanan',

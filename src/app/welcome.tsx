@@ -8,6 +8,7 @@ import CopyrightFooter from '@/components/CopyrightFooter';
 import { getCurrentGame } from '@/api/games';
 import { resignGame } from '@/socket/resignGame';
 import { C, F } from '@/theme';
+import { useT } from '@/i18n';
 
 // Where you land after signing in — every time, whether the way in was a
 // password or four digits. The two things people open this app to do are play
@@ -17,6 +18,7 @@ import { C, F } from '@/theme';
 // This is a replace() target, not a push(): there's nothing sensible to go
 // "back" to, and the tab bar is the way out of either choice.
 export default function Welcome() {
+  const t = useT();
   // A game left running — closed mid-match, or dropped by a bad connection.
   // The router used to jump straight into it before this screen ever showed,
   // which made signing in land somewhere different depending on state. It is
@@ -36,12 +38,12 @@ export default function Welcome() {
   function confirmResign() {
     if (!current) return;
     Alert.alert(
-      'Resign this game?',
-      'Your opponent wins. This cannot be undone.',
+      t('welcome.resignTitle'),
+      t('welcome.resignBody'),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: t('common.cancel'), style: 'cancel' },
         {
-          text: 'Resign',
+          text: t('welcome.resignAction'),
           style: 'destructive',
           onPress: async () => {
             setResigning(true);
@@ -52,7 +54,7 @@ export default function Welcome() {
               await refetch();
             } catch (e) {
               Alert.alert(
-                'Could not resign',
+                t('welcome.resignFailed'),
                 e instanceof Error ? e.message : 'Please try again.',
               );
             } finally {
@@ -70,7 +72,7 @@ export default function Welcome() {
         <View style={s.brand}>
           <Image style={s.logo} source={require('@/assets/images/logo-mark.png')} />
           <Text style={s.title}>We Chess</Text>
-          <Text style={s.subtitle}>What would you like to do?</Text>
+          <Text style={s.subtitle}>{t('welcome.question')}</Text>
         </View>
 
         <View style={s.choices}>
@@ -78,11 +80,11 @@ export default function Welcome() {
             <>
               <Choice
                 icon="play-circle-outline"
-                title="Back to your game"
+                title={t('welcome.resumeTitle')}
                 body={
                   current.status === 'waiting'
-                    ? 'Your room is still waiting for an opponent.'
-                    : 'You have a game in progress. Your clock is running.'
+                    ? t('welcome.resumeWaiting')
+                    : t('welcome.resumeOngoing')
                 }
                 highlight
                 disabled={resigning}
@@ -101,7 +103,7 @@ export default function Welcome() {
                   {resigning ? (
                     <ActivityIndicator color={C.danger} size="small" />
                   ) : (
-                    <Text style={s.resignText}>Resign it instead</Text>
+                    <Text style={s.resignText}>{t('welcome.resignInstead')}</Text>
                   )}
                 </Pressable>
               ) : null}
@@ -109,14 +111,14 @@ export default function Welcome() {
           ) : null}
           <Choice
             icon="game-controller-outline"
-            title="Play a game"
-            body="Find a match, start a custom room, or play on one device."
+            title={t('welcome.playTitle')}
+            body={t('welcome.playBody')}
             onPress={() => router.replace('/')}
           />
           <Choice
             icon="book-outline"
-            title="Study"
-            body="Load a PGN and go through it with the engine."
+            title={t('welcome.studyTitle')}
+            body={t('welcome.studyBody')}
             // openEditor tells the Study tab to open its PGN/FEN loader on
             // arrival — picking "Study" almost always means adding a game.
             onPress={() => router.replace('/reader?openEditor=1')}

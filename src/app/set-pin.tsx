@@ -8,6 +8,7 @@ import { logout } from '@/api/auth';
 import { setPin, PIN_LENGTH } from '@/auth/pin';
 import { useAuth } from '@/stores/authStore';
 import { C, F } from '@/theme';
+import { useT } from '@/i18n';
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del'] as const;
 
@@ -29,6 +30,7 @@ const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del'] as co
  * offers exactly that as its way out.
  */
 export default function SetPin() {
+  const t = useT();
   const [pin, setPinValue] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -45,7 +47,7 @@ export default function SetPin() {
         // is what establishes the account a PIN belongs to.
         setSaving(false);
         setPinValue('');
-        setError('Could not save that. Please sign in again.');
+        setError(t('setPin.failed'));
         return;
       }
       // Clears the router's `needsPin` branch. No navigation of our own: the
@@ -75,9 +77,9 @@ export default function SetPin() {
         <View style={s.badge}>
           <Ionicons name="keypad-outline" size={24} color={C.accent} />
         </View>
-        <Text style={s.title}>Choose a PIN</Text>
+        <Text style={s.title}>{t('setPin.title')}</Text>
         <Text style={[s.sub, !!error && s.subError]}>
-          {error || `${PIN_LENGTH} digits. This is how you reopen We Chess.`}
+          {error || t('setPin.subtitle', { count: PIN_LENGTH })}
         </Text>
 
         <View style={s.dots}>
@@ -105,7 +107,7 @@ export default function SetPin() {
       </View>
 
       <Pressable style={s.escape} onPress={signOut} disabled={saving}>
-        <Text style={s.escapeText}>Sign out instead</Text>
+        <Text style={s.escapeText}>{t('setPin.signOutInstead')}</Text>
       </Pressable>
     </SafeAreaView>
   );

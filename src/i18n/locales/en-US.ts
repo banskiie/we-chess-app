@@ -184,7 +184,28 @@ export const en = {
     couldNotDelete: 'Could not delete your account',
   },
 
+  home: {
+    title: 'Games',
+    bullet: 'Bullet',
+    blitz: 'Blitz',
+    rapid: 'Rapid',
+    custom: 'Custom',
+    createCustom: 'Create Custom',
+    joinByCode: 'Join Room by Code',
+    customTimeControl: 'Custom Time Control',
+    noTimeLimit: 'No time limit',
+    timePerSide: 'Time per side',
+    incrementPerMove: 'Increment per move',
+    playLocal: 'Play Local',
+    createOnlineRoom: 'Create Online Room',
+    findMatch: 'Find Match',
+    joinRoom: 'Join Room',
+    couldNotCreateRoom: 'Could not create room.',
+    couldNotJoinRoom: 'Could not join room.',
+  },
+
   live: {
+    loadFailed: "Couldn't load live games",
     title: 'Live',
     empty: 'No games are being played right now.',
     watching: 'Watching',
@@ -193,6 +214,7 @@ export const en = {
   },
 
   profile: {
+    noGames: 'No games yet',
     title: 'Profile',
     rating: 'Rating',
     played: 'Played',
