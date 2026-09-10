@@ -28,13 +28,27 @@ export type Language = {
   rtl?: boolean;
 };
 
+/**
+ * The languages offered in the picker.
+ *
+ * Arabic is TEMPORARILY WITHHELD. Its translation is complete and still
+ * shipped (see locales/ar-SA.ts), and the direction handling is fixed — but
+ * right-to-left rebuilds the entire layout, and none of the screens have been
+ * checked in that direction yet. Shipping it half-checked is worse than not
+ * offering it. Put the entry back once the RTL layout pass is done; nothing
+ * else needs changing.
+ *
+ * Withholding it is also safe for anyone who already picked it: isLanguageTag
+ * now rejects the saved value, so the next launch falls back to the device
+ * language and applies left-to-right on the way through.
+ */
 export const LANGUAGES: readonly Language[] = [
   { tag: 'en-US', label: 'English', english: 'English' },
   { tag: 'es-ES', label: 'Español', english: 'Spanish' },
   { tag: 'de-DE', label: 'Deutsch', english: 'German' },
   { tag: 'ru-RU', label: 'Русский', english: 'Russian' },
   { tag: 'fr-FR', label: 'Français', english: 'French' },
-  { tag: 'ar-SA', label: 'العربية', english: 'Arabic', rtl: true },
+  // { tag: 'ar-SA', label: 'العربية', english: 'Arabic', rtl: true },
   { tag: 'tl-PH', label: 'Tagalog', english: 'Tagalog' },
   { tag: 'tr-TR', label: 'Türkçe', english: 'Turkish' },
   { tag: 'zh-CN', label: '中文', english: 'Chinese' },
