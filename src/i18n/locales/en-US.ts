@@ -23,6 +23,7 @@ export const en = {
   },
 
   auth: {
+    agreeToTerms: 'By registering you agree to our Terms of Service and Privacy Policy.',
     username: 'Username',
     email: 'Email',
     password: 'Password',
@@ -123,6 +124,8 @@ export const en = {
   },
 
   settings: {
+    terms: 'Terms of service',
+    termsBody: 'The rules for using We Chess, including fair play.',
     title: 'Settings',
     privacy: 'Privacy',
     allowLiveTitle: 'Let others watch and save my games',

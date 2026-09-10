@@ -14,6 +14,7 @@ export const fr: Translation = {
   },
 
   auth: {
+    agreeToTerms: "En vous inscrivant, vous acceptez nos Conditions d'utilisation et notre Politique de confidentialité.",
     username: "Nom d'utilisateur",
     email: 'E-mail',
     password: 'Mot de passe',
@@ -115,6 +116,8 @@ export const fr: Translation = {
   },
 
   settings: {
+    terms: "Conditions d'utilisation",
+    termsBody: 'Les règles de We Chess, y compris le fair-play.',
     title: 'Réglages',
     privacy: 'Confidentialité',
     allowLiveTitle: 'Autoriser les autres à regarder et enregistrer mes parties',

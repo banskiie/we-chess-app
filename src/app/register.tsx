@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Linking,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -18,6 +19,7 @@ import { C, F } from '@/theme';
 import { useT } from '@/i18n';
 
 import { register } from '@/api/auth';
+import { PRIVACY_URL, TERMS_URL } from '@/config/env';
 import { setPin, isValidPin, PIN_LENGTH } from '@/auth/pin';
 
 export default function Register() {
@@ -162,6 +164,22 @@ export default function Register() {
               )}
             </Pressable>
 
+            {/* Consent shown at the moment of agreeing, not buried in Settings.
+                Both stores expect the rules to be findable, and a sign-up form is
+                where someone is actually deciding. */}
+            <Text style={styles.consent}>
+              {t('auth.agreeToTerms')}
+            </Text>
+            <View style={styles.legalRow}>
+              <Pressable onPress={() => Linking.openURL(TERMS_URL)} hitSlop={8}>
+                <Text style={styles.legalLink}>{t('settings.terms')}</Text>
+              </Pressable>
+              <Text style={styles.consent}>·</Text>
+              <Pressable onPress={() => Linking.openURL(PRIVACY_URL)} hitSlop={8}>
+                <Text style={styles.legalLink}>{t('settings.privacyPolicy')}</Text>
+              </Pressable>
+            </View>
+
             <Pressable onPress={() => router.back()}>
               <Text style={styles.link}>{t('auth.haveAccount')}</Text>
             </Pressable>
@@ -212,5 +230,15 @@ const styles = StyleSheet.create({
     marginTop: -4,
     paddingHorizontal: 2,
   },
+  consent: {
+    fontFamily: F.regular,
+    fontSize: 12,
+    color: C.subtext,
+    textAlign: 'center',
+    marginTop: 4,
+    lineHeight: 17,
+  },
+  legalRow: { flexDirection: 'row', justifyContent: 'center', gap: 10, marginTop: 2 },
+  legalLink: { fontFamily: F.semiBold, fontSize: 12, color: C.accent, paddingVertical: 4 },
   link: { textAlign: 'center', color: C.accent, marginTop: 8, fontSize: 15 },
 });

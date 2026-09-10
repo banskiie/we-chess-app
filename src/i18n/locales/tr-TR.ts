@@ -14,6 +14,7 @@ export const tr: Translation = {
   },
 
   auth: {
+    agreeToTerms: 'Kayıt olarak Hizmet Koşullarımızı ve Gizlilik Politikamızı kabul edersiniz.',
     username: 'Kullanıcı adı',
     email: 'E-posta',
     password: 'Parola',
@@ -113,6 +114,8 @@ export const tr: Translation = {
   },
 
   settings: {
+    terms: 'Hizmet koşulları',
+    termsBody: "We Chess'i kullanma kuralları, adil oyun dâhil.",
     title: 'Ayarlar',
     privacy: 'Gizlilik',
     allowLiveTitle: 'Oyunlarımı başkaları izleyebilsin ve kaydedebilsin',

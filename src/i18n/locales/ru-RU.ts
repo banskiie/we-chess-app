@@ -14,6 +14,7 @@ export const ru: Translation = {
   },
 
   auth: {
+    agreeToTerms: 'Регистрируясь, вы принимаете Условия использования и Политику конфиденциальности.',
     username: 'Имя пользователя',
     email: 'Электронная почта',
     password: 'Пароль',
@@ -114,6 +115,8 @@ export const ru: Translation = {
   },
 
   settings: {
+    terms: 'Условия использования',
+    termsBody: 'Правила использования We Chess, включая честную игру.',
     title: 'Настройки',
     privacy: 'Приватность',
     allowLiveTitle: 'Разрешить смотреть и сохранять мои партии',

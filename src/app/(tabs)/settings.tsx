@@ -10,7 +10,7 @@ import { LanguageSheet } from '@/components/LanguageSheet';
 import { languageOf, useLanguage, useT } from '@/i18n';
 
 import { logout, getProfile, updateProfile, type Profile } from '@/api/auth';
-import { PRIVACY_URL } from '@/config/env';
+import { PRIVACY_URL, TERMS_URL } from '@/config/env';
 
 export default function Settings() {
   const t = useT();
@@ -166,6 +166,21 @@ export default function Settings() {
             <Text style={styles.rowSubtitle}>
               What we collect, who sees it, and how to remove it.
             </Text>
+          </View>
+          <Ionicons name="open-outline" size={16} color={C.placeholder} />
+        </Pressable>
+        <Pressable
+          style={({ pressed }) => [
+            styles.linkRow,
+            styles.rowDivided,
+            pressed && styles.linkRowPressed,
+          ]}
+          onPress={() => Linking.openURL(TERMS_URL)}
+        >
+          <Ionicons name="document-text-outline" size={20} color={C.text} />
+          <View style={styles.switchText}>
+            <Text style={styles.rowTitle}>{t('settings.terms')}</Text>
+            <Text style={styles.rowSubtitle}>{t('settings.termsBody')}</Text>
           </View>
           <Ionicons name="open-outline" size={16} color={C.placeholder} />
         </Pressable>

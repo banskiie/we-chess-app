@@ -14,6 +14,7 @@ export const hi: Translation = {
   },
 
   auth: {
+    agreeToTerms: 'रजिस्टर करके आप हमारी सेवा की शर्तें और निजता नीति स्वीकार करते हैं।',
     username: 'उपयोगकर्ता नाम',
     email: 'ईमेल',
     password: 'पासवर्ड',
@@ -113,6 +114,8 @@ export const hi: Translation = {
   },
 
   settings: {
+    terms: 'सेवा की शर्तें',
+    termsBody: 'We Chess इस्तेमाल करने के नियम, निष्पक्ष खेल सहित।',
     title: 'सेटिंग्स',
     privacy: 'निजता',
     allowLiveTitle: 'दूसरों को मेरे गेम देखने और सहेजने दें',

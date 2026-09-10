@@ -14,6 +14,7 @@ export const es: Translation = {
   },
 
   auth: {
+    agreeToTerms: 'Al registrarte aceptas nuestros Términos del Servicio y la Política de Privacidad.',
     username: 'Nombre de usuario',
     email: 'Correo electrónico',
     password: 'Contraseña',
@@ -115,6 +116,8 @@ export const es: Translation = {
   },
 
   settings: {
+    terms: 'Términos del servicio',
+    termsBody: 'Las normas para usar We Chess, incluido el juego limpio.',
     title: 'Ajustes',
     privacy: 'Privacidad',
     allowLiveTitle: 'Permitir que vean y guarden mis partidas',

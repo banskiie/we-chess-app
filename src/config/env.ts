@@ -20,6 +20,16 @@ const site = (path: string) => `${ENV.WEB_URL.replace(/[/]+$/, "")}${path}`
  */
 export const PRIVACY_URL = site("/privacy")
 export const DELETE_ACCOUNT_URL = site("/delete-account")
+/**
+ * The terms people agree to by signing up.
+ *
+ * Linked from the sign-up form and from Settings. Neither store demands a
+ * separate terms document for a free app with no purchases, but both expect the
+ * rules to be findable when the app carries user-generated content — and a
+ * username shown to opponents and spectators is exactly that. It is also where
+ * the fair-play rules live, which is the part that matters for a chess app.
+ */
+export const TERMS_URL = site("/terms")
 
 /** Public link a spectator can open to follow a live game. */
 export function watchUrl(gameId: string): string {

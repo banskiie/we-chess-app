@@ -14,6 +14,7 @@ export const tl: Translation = {
   },
 
   auth: {
+    agreeToTerms: 'Sa pagrerehistro, sumasang-ayon ka sa aming Mga Tuntunin ng Serbisyo at Patakaran sa Privacy.',
     username: 'Username',
     email: 'Email',
     password: 'Password',
@@ -113,6 +114,8 @@ export const tl: Translation = {
   },
 
   settings: {
+    terms: 'Mga tuntunin ng serbisyo',
+    termsBody: 'Ang mga patakaran sa paggamit ng We Chess, kasama ang patas na paglalaro.',
     title: 'Mga setting',
     privacy: 'Privacy',
     allowLiveTitle: 'Payagan ang iba na panoorin at i-save ang mga laro ko',

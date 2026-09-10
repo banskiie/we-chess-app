@@ -14,6 +14,7 @@ export const zh: Translation = {
   },
 
   auth: {
+    agreeToTerms: '注册即表示你同意我们的服务条款和隐私政策。',
     username: '用户名',
     email: '邮箱',
     password: '密码',
@@ -113,6 +114,8 @@ export const zh: Translation = {
   },
 
   settings: {
+    terms: '服务条款',
+    termsBody: '使用 We Chess 的规则，包括公平竞赛。',
     title: '设置',
     privacy: '隐私',
     allowLiveTitle: '允许他人观看并保存我的对局',
