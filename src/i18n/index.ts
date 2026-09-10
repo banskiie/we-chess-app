@@ -55,22 +55,50 @@ type LanguageState = {
 };
 
 /**
+ * The direction this launch is actually laid out in.
+ *
+ * Read ONCE, here, because `I18nManager.isRTL` is a native constant captured
+ * when the module loads — calling forceRTL() does not update it for the rest of
+ * the session. Comparing against it after a change therefore compares against a
+ * value that is already out of date, which is a bug worth spelling out because
+ * it is invisible until the second change:
+ *
+ *   • Launch left-to-right. isRTL is false, and stays false all session.
+ *   • Pick Arabic. isRTL(false) !== true, so forceRTL(true) runs. The native
+ *     preference now says right-to-left.
+ *   • Pick English again. isRTL is STILL false, so a guard of
+ *     `isRTL === wantRtl` sees false === false and returns early — forceRTL is
+ *     never called, and the pending right-to-left preference survives.
+ *   • Restart. The app comes up right-to-left, in English.
+ *
+ * So the native call below is never gated on it. Only the RESTART question is,
+ * and that is what this constant is genuinely the right answer to: "is the
+ * direction we want different from the one already on screen?"
+ */
+const LAUNCHED_RTL = I18nManager.isRTL;
+
+/**
  * Applying a language means two separate things.
  *
  * i18n.locale decides which strings come out, and takes effect on the next
- * render. Writing direction does NOT: React Native decides left-to-right or
+ * render. Writing direction does NOT: React Native fixes left-to-right or
  * right-to-left when the view hierarchy is created, so I18nManager.forceRTL
- * only takes hold on the next launch. Switching to Arabic therefore translates
- * immediately but stays left-aligned until the app is reopened, which is why
- * the settings screen says so rather than pretending it is done.
+ * only takes hold on the next launch.
+ *
+ * Returns whether the app has to be restarted for the direction to match.
  */
 function apply(tag: LanguageTag): boolean {
   i18n.locale = tag;
   const wantRtl = !!languageOf(tag).rtl;
-  if (I18nManager.isRTL === wantRtl) return false;
+  // Always, unconditionally. Both calls are idempotent, and skipping them is
+  // what strands a stale preference (see above).
   I18nManager.allowRTL(wantRtl);
   I18nManager.forceRTL(wantRtl);
-  return true;
+  // Compared against what this launch was BUILT with, not against a value
+  // forceRTL has since invalidated. Picking Arabic and then changing your mind
+  // back to English before restarting therefore correctly asks for no restart:
+  // the direction on screen was right all along.
+  return wantRtl !== LAUNCHED_RTL;
 }
 
 export const useLanguage = create<LanguageState>((set) => ({

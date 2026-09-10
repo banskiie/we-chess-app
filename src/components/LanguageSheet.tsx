@@ -1,5 +1,6 @@
 import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import * as Updates from 'expo-updates';
 
 import { LANGUAGES, useLanguage, useT, type LanguageTag } from '@/i18n';
 import { C, F } from '@/theme';
@@ -14,7 +15,7 @@ import { C, F } from '@/theme';
  *
  * A switch takes effect immediately for text. Arabic also flips the writing
  * direction, which React Native can only apply when the view tree is built, so
- * that one asks for a restart instead of quietly half-applying.
+ * that one reloads the app rather than half-applying and looking broken.
  */
 export function LanguageSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const t = useT();
@@ -25,9 +26,22 @@ export function LanguageSheet({ visible, onClose }: { visible: boolean; onClose:
     if (tag === current) return onClose();
     const needsRestart = await setLanguage(tag);
     onClose();
-    if (needsRestart) {
-      // Deliberately AFTER the sheet closes, and worded in the language just
-      // chosen — it is the first thing that language says to them.
+    if (!needsRestart) return;
+
+    // Reload rather than ask. React Native fixes writing direction when the
+    // view hierarchy is built, so switching to or from Arabic needs the tree
+    // rebuilt — and telling someone to "close the app and open it again" is
+    // unreliable advice on Android, where swiping it out of Recents usually
+    // leaves the process alive and the direction unchanged. It then looks like
+    // the setting simply did not work.
+    //
+    // Worded in the language just chosen: it is the first thing that language
+    // says to them.
+    try {
+      await Updates.reloadAsync();
+    } catch {
+      // Reload is unavailable in some contexts. Fall back to asking, which is
+      // what this used to do unconditionally.
       Alert.alert(t('settings.restartTitle'), t('settings.restartBody'));
     }
   }
