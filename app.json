@@ -136,7 +136,8 @@
           ],
           "disableIOS": true
         }
-      ]
+      ],
+      "expo-localization"
     ],
     "experiments": {
       "typedRoutes": true,

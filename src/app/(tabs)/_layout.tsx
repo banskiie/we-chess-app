@@ -5,6 +5,7 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StockfishProvider } from '@/engine/StockfishProvider';
 import { C, F } from '@/theme';
+import { useT } from '@/i18n';
 
 type IoniconsName = React.ComponentProps<typeof Ionicons>['name'];
 
@@ -28,6 +29,7 @@ function TabIcon({ children }: { children: React.ReactNode }) {
 }
 
 export default function TabsLayout() {
+  const t = useT();
   // A fixed tabBarStyle.height opts the bar out of react-navigation's own
   // safe-area handling, so without this it sits UNDER Android's 3-button
   // nav bar (or gets clipped) since edge-to-edge draws the app behind system
@@ -78,7 +80,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Games',
+          title: t('tabs.home'),
           tabBarIcon: ({ color }) => (
             <TabIcon>
               <MaterialCommunityIcons name="chess-knight" size={TAB_ICON} color={color} />
@@ -89,7 +91,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="live"
         options={{
-          title: 'Live',
+          title: t('tabs.live'),
           tabBarIcon: ({ focused, color }) => (
             <TabIcon>
               <Ionicons
@@ -107,7 +109,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="reader"
         options={{
-          title: 'Study',
+          title: t('tabs.study'),
           tabBarIcon: ({ focused, color }) => (
             <TabIcon>
               <Ionicons
@@ -122,7 +124,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="profile"
         options={{
-          title: 'User',
+          title: t('tabs.profile'),
           tabBarIcon: ({ focused, color }) => (
             <TabIcon>
               <Ionicons
@@ -137,7 +139,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="settings"
         options={{
-          title: 'Settings',
+          title: t('tabs.settings'),
           tabBarIcon: ({ focused, color }) => (
             <TabIcon>
               <Ionicons

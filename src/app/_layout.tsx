@@ -20,6 +20,7 @@ import { SessionKeeper } from '@/components/SessionKeeper';
 import { AppLock } from '@/components/AppLock';
 import { useIncomingPgn } from '@/study/useIncomingPgn';
 import { usePendingPgn } from '@/study/pendingPgn';
+import { useLanguage, useLanguageBootstrap } from '@/i18n';
 import { C, F } from '@/theme';
 
 SplashScreen.preventAutoHideAsync();
@@ -35,11 +36,15 @@ export default function RootLayout() {
   const unlocked = useAuth((s) => s.unlocked);
   const needsPin = useAuth((s) => s.needsPin);
   const pgnPending = usePendingPgn((s) => s.pending);
+  const langReady = useLanguage((s) => s.ready);
   const navState = useRootNavigationState();
   const resumedRef = useRef(false);
 
   // A .pgn the phone asked this app to open (see app.json's file handlers).
   useIncomingPgn();
+
+  // The saved language, read once before anything draws.
+  useLanguageBootstrap();
 
   const [fontsLoaded] = useFonts({
     SourceSansPro_400Regular,
@@ -53,8 +58,10 @@ export default function RootLayout() {
   // yet — so the initial route showed for a frame regardless of auth, a
   // flash of the wrong screen (and of protected content to a signed-out user).
   useEffect(() => {
-    if (fontsLoaded && ready) SplashScreen.hideAsync();
-  }, [fontsLoaded, ready]);
+    // Also waits on the language: uncovering the app before it is read would
+    // show one frame of English to someone who chose something else.
+    if (fontsLoaded && ready && langReady) SplashScreen.hideAsync();
+  }, [fontsLoaded, ready, langReady]);
 
   // Preload the move sound effects once so playback is instant on first move.
   useEffect(() => {

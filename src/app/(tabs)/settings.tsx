@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { router } from 'expo-router';
 import { ActivityIndicator, Alert, Linking, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -5,11 +6,16 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import CopyrightFooter from '@/components/CopyrightFooter';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { C, F, MAX_CONTENT_WIDTH } from '@/theme';
+import { LanguageSheet } from '@/components/LanguageSheet';
+import { languageOf, useLanguage, useT } from '@/i18n';
 
 import { logout, getProfile, updateProfile, type Profile } from '@/api/auth';
 import { PRIVACY_URL } from '@/config/env';
 
 export default function Settings() {
+  const t = useT();
+  const language = useLanguage((s) => s.language);
+  const [languageOpen, setLanguageOpen] = useState(false);
   const queryClient = useQueryClient();
   const { data: profile } = useQuery({ queryKey: ['profile'], queryFn: getProfile });
 
@@ -37,14 +43,14 @@ export default function Settings() {
   // keypad, which is not what logging out means.
   function confirmLogout() {
     Alert.alert(
-      'Log out?',
+      t('settings.logoutTitle'),
       profile?.username
-        ? `${profile.username} will be signed out of this device. Your PIN is removed too — sign back in with your password.`
-        : 'You will be signed out of this device. Your PIN is removed too — sign back in with your password.',
+        ? t('settings.logoutBody', { name: profile.username })
+        : t('settings.logoutBodyNoName'),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: t('common.cancel'), style: 'cancel' },
         {
-          text: 'Log out',
+          text: t('settings.logout'),
           style: 'destructive',
           onPress: async () => {
             await logout();
@@ -65,19 +71,15 @@ export default function Settings() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <Text style={styles.title}>Settings</Text>
+      <Text style={styles.title}>{t('settings.title')}</Text>
 
       {/* Privacy */}
-      <Text style={styles.sectionLabel}>Privacy</Text>
+      <Text style={styles.sectionLabel}>{t('settings.privacy')}</Text>
       <View style={styles.section}>
         <View style={styles.switchRow}>
           <View style={styles.switchText}>
-            <Text style={styles.rowTitle}>Let others watch and save my games</Text>
-            <Text style={styles.rowSubtitle}>
-              Your pass-and-play games appear on the spectator website while you play, and
-              you can share a link to them. Your finished online matches can also be
-              downloaded as PGN by other players. Turn this off and neither happens.
-            </Text>
+            <Text style={styles.rowTitle}>{t('settings.allowLiveTitle')}</Text>
+            <Text style={styles.rowSubtitle}>{t('settings.allowLiveBody')}</Text>
           </View>
           {profile ? (
             <Switch
@@ -95,10 +97,8 @@ export default function Settings() {
 
         <View style={[styles.switchRow, styles.switchRowDivided]}>
           <View style={styles.switchText}>
-            <Text style={styles.rowTitle}>Hide my name from spectators</Text>
-            <Text style={styles.rowSubtitle}>
-              You show as “Anonymous” to anyone watching, rather than by username.
-            </Text>
+            <Text style={styles.rowTitle}>{t('settings.hideNameTitle')}</Text>
+            <Text style={styles.rowSubtitle}>{t('settings.hideNameBody')}</Text>
           </View>
           {profile ? (
             <Switch
@@ -116,7 +116,25 @@ export default function Settings() {
       </View>
 
       {/* Account */}
-      <Text style={styles.sectionLabel}>Account</Text>
+      {/* Language. Above Account because it changes what every row below it
+          says — someone who opened Settings because the app is in a language
+          they cannot read needs to find this without reading anything. */}
+      <Text style={styles.sectionLabel}>{t('settings.language')}</Text>
+      <View style={styles.section}>
+        <Pressable
+          style={({ pressed }) => [styles.linkRow, pressed && styles.linkRowPressed]}
+          onPress={() => setLanguageOpen(true)}
+        >
+          <Ionicons name="language-outline" size={20} color={C.text} />
+          <View style={styles.switchText}>
+            <Text style={styles.rowTitle}>{languageOf(language).label}</Text>
+            <Text style={styles.rowSubtitle}>{t('settings.languageBody')}</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={16} color={C.placeholder} />
+        </Pressable>
+      </View>
+
+      <Text style={styles.sectionLabel}>{t('settings.account')}</Text>
       <View style={styles.section}>
         <Pressable
           style={({ pressed }) => [styles.linkRow, pressed && styles.linkRowPressed]}
@@ -124,21 +142,19 @@ export default function Settings() {
         >
           <Ionicons name="person-circle-outline" size={20} color={C.text} />
           <View style={styles.switchText}>
-            <Text style={styles.rowTitle}>{profile?.username ?? 'Your account'}</Text>
-            <Text style={styles.rowSubtitle}>
-              Change your username, email or password — or delete your account.
-            </Text>
+            <Text style={styles.rowTitle}>{profile?.username ?? t('settings.accountDetails')}</Text>
+            <Text style={styles.rowSubtitle}>{t('settings.accountDetails')}</Text>
           </View>
           <Ionicons name="chevron-forward" size={16} color={C.placeholder} />
         </Pressable>
         <Pressable style={[styles.row, styles.rowDivided]} onPress={confirmLogout}>
-          <Text style={styles.rowTextDanger}>Log Out</Text>
+          <Text style={styles.rowTextDanger}>{t('settings.logout')}</Text>
         </Pressable>
       </View>
 
       {/* About. The privacy policy has to be reachable from inside the app,
           not just from the store listing — see PRIVACY_URL. */}
-      <Text style={styles.sectionLabel}>About</Text>
+      <Text style={styles.sectionLabel}>{t('settings.about')}</Text>
       <View style={styles.section}>
         <Pressable
           style={({ pressed }) => [styles.linkRow, pressed && styles.linkRowPressed]}
@@ -146,7 +162,7 @@ export default function Settings() {
         >
           <Ionicons name="shield-checkmark-outline" size={20} color={C.text} />
           <View style={styles.switchText}>
-            <Text style={styles.rowTitle}>Privacy policy</Text>
+            <Text style={styles.rowTitle}>{t('settings.privacyPolicy')}</Text>
             <Text style={styles.rowSubtitle}>
               What we collect, who sees it, and how to remove it.
             </Text>
@@ -158,6 +174,8 @@ export default function Settings() {
       {/* `marginTop: auto` parks this at the bottom of the screen without a
           spacer view, however few sections are above it. */}
       <CopyrightFooter style={styles.footer} />
+
+      <LanguageSheet visible={languageOpen} onClose={() => setLanguageOpen(false)} />
     </SafeAreaView>
   );
 }
