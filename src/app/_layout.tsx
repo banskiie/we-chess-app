@@ -17,6 +17,7 @@ import { useBoardTheme } from '@/stores/boardThemeStore';
 import { queryClient } from '@/api/queryClient';
 import { initSounds } from '@/audio/sounds';
 import { SessionKeeper } from '@/components/SessionKeeper';
+import { AppLock } from '@/components/AppLock';
 import { useIncomingPgn } from '@/study/useIncomingPgn';
 import { C, F } from '@/theme';
 
@@ -31,6 +32,7 @@ export default function RootLayout() {
   const ready = useAuth((s) => s.ready);
   const token = useAuth((s) => s.token);
   const unlocked = useAuth((s) => s.unlocked);
+  const needsPin = useAuth((s) => s.needsPin);
   const navState = useRootNavigationState();
   const resumedRef = useRef(false);
 
@@ -109,6 +111,15 @@ export default function RootLayout() {
       return;
     }
 
+    // Signed in on an account that has no PIN yet. The PIN now guards every
+    // entry into the app, which only holds if every account has one — so this
+    // is the one screen still placed between signing in and the app, and only
+    // accounts predating the sign-up PIN field ever see it.
+    if (needsPin) {
+      router.replace('/set-pin');
+      return;
+    }
+
     // Once per app session, not on every navigation.
     if (resumedRef.current) return;
     resumedRef.current = true;
@@ -120,7 +131,7 @@ export default function RootLayout() {
     // progress is offered ON the welcome screen instead, so the way back to it
     // is visible rather than automatic.
     router.replace('/welcome');
-  }, [navState?.key, ready, token, unlocked]);
+  }, [navState?.key, ready, token, unlocked, needsPin]);
 
   if (!fontsLoaded) return null;
 
@@ -140,6 +151,7 @@ export default function RootLayout() {
           {/* Both are full-screen keypads with their own titles and their own
               way out; a nav bar over them would add a second, worse one. */}
           <Stack.Screen name="unlock" options={{ headerShown: false }} />
+          <Stack.Screen name="set-pin" options={{ headerShown: false }} />
           {/* No header: the page has its own "Already have an account? Log in"
               link back to sign-in, so a nav bar would only add a title we already
               removed from the page itself. */}
@@ -165,6 +177,9 @@ export default function RootLayout() {
         {/* Renews the session while the app is in use, so it cannot expire
             mid-game. Renders nothing. */}
         <SessionKeeper />
+        {/* Puts the PIN gate back up whenever the app leaves the foreground, so
+            reopening it asks for the PIN. Renders nothing. */}
+        <AppLock />
       </QueryClientProvider>
     </GestureHandlerRootView>
   );

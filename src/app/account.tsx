@@ -26,7 +26,6 @@ import {
   type Profile,
 } from '@/api/auth';
 import {
-  clearPin,
   hasPin,
   isValidPin,
   renameRememberedUser,
@@ -112,12 +111,6 @@ export default function Account() {
     setPinValue('');
     setPinSet(true);
     Alert.alert('PIN set', 'Next time you open We Chess, your PIN gets you straight in.');
-  }
-
-  async function removePin() {
-    await clearPin();
-    setPinSet(false);
-    Alert.alert('PIN removed', 'You will sign in with your password from now on.');
   }
 
   // ── delete ───────────────────────────────────────────────────────────────
@@ -251,47 +244,32 @@ export default function Account() {
 
               {/* ── quick unlock ── */}
               <Text style={s.sectionLabel}>Quick unlock</Text>
-              {pinSet ? (
-                <>
-                  <View style={s.section}>
-                    <View style={[s.row, s.rowLast]}>
-                      <Text style={s.rowLabel}>PIN</Text>
-                      <Text style={s.pinSetText}>Set — you can unlock without your password</Text>
-                    </View>
-                  </View>
-                  <Action
-                    label="Remove PIN"
-                    icon="lock-open-outline"
-                    disabled={busy}
-                    onPress={removePin}
-                  />
-                </>
-              ) : (
-                <>
-                  <View style={s.section}>
-                    <Field
-                      label={`New PIN (${PIN_LENGTH} digits)`}
-                      value={pin}
-                      onChangeText={(t) => setPinValue(t.replace(/[^0-9]/g, ''))}
-                      keyboardType="number-pad"
-                      maxLength={PIN_LENGTH}
-                      secureTextEntry
-                      placeholder="••••"
-                      last
-                    />
-                  </View>
-                  <Text style={s.hint}>
-                    A PIN unlocks the session already on this phone — it is not a
-                    second password, and it only works on this device.
-                  </Text>
-                  <Action
-                    label="Set PIN"
-                    icon="keypad-outline"
-                    disabled={!isValidPin(pin) || busy}
-                    onPress={savePin}
-                  />
-                </>
-              )}
+              {/* No "remove" any more: the PIN is what reopens the app after it
+                  is closed or backgrounded, so an account without one would have
+                  no gate at all. It can be CHANGED, not taken away. */}
+              <View style={s.section}>
+                <Field
+                  label={pinSet ? `New PIN (${PIN_LENGTH} digits)` : `PIN (${PIN_LENGTH} digits)`}
+                  value={pin}
+                  onChangeText={(t) => setPinValue(t.replace(/[^0-9]/g, ''))}
+                  keyboardType="number-pad"
+                  maxLength={PIN_LENGTH}
+                  secureTextEntry
+                  placeholder="••••"
+                  last
+                />
+              </View>
+              <Text style={s.hint}>
+                {pinSet
+                  ? 'Your PIN opens We Chess each time you come back to it. Enter a new one to replace it.'
+                  : 'Your PIN opens We Chess each time you come back to it. It unlocks the session already on this phone — it is not a second password, and it only works on this device.'}
+              </Text>
+              <Action
+                label={pinSet ? 'Change PIN' : 'Set PIN'}
+                icon="keypad-outline"
+                disabled={!isValidPin(pin) || busy}
+                onPress={savePin}
+              />
 
               {/* ── delete ── */}
               <Text style={[s.sectionLabel, s.dangerLabel]}>Danger zone</Text>

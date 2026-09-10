@@ -1,7 +1,7 @@
 import * as SecureStore from "expo-secure-store"
 import { api, TOKEN_KEY } from "./client"
 import { useAuth } from "@/stores/authStore"
-import { clearPin, clearRememberedUser, setRememberedUser } from "@/auth/pin"
+import { clearPin, clearRememberedUser, hasPin, setRememberedUser } from "@/auth/pin"
 import { queryClient } from "./queryClient"
 import { useGame } from "@/stores/gameStore"
 
@@ -9,7 +9,10 @@ export async function login(username: string, password: string) {
   const { data } = await api.post("/auth/login", { username, password })
   await SecureStore.setItemAsync(TOKEN_KEY, data.access_token)
   await setRememberedUser(username)
-  useAuth.getState().signIn(data.access_token)
+  // Asked BEFORE the store is touched, so the router sees a fully resolved
+  // state and never has to await anything of its own. setRememberedUser above
+  // is what makes this answer about THIS account rather than the last one.
+  useAuth.getState().signIn(data.access_token, !(await hasPin()))
   return data
 }
 
@@ -17,7 +20,9 @@ export async function register(username: string, email: string, password: string
   const { data } = await api.post("/auth/register", { username, email, password })
   await SecureStore.setItemAsync(TOKEN_KEY, data.access_token)
   await setRememberedUser(username)
-  useAuth.getState().signIn(data.access_token)
+  // Registration always sets a PIN from the sign-up form, so there is never
+  // one to ask for here.
+  useAuth.getState().signIn(data.access_token, false)
   return data
 }
 

@@ -20,9 +20,26 @@ type AuthState = {
   //
   // Deliberately not persisted: a lock that survives a restart is not a lock.
   unlocked: boolean
+  /**
+   * Signed in, but this account has no PIN on this device.
+   *
+   * The PIN now guards every entry into the app, which only works if every
+   * account has one — so an account without one is sent to choose a PIN before
+   * it reaches the app. Registration has required a PIN since it moved onto the
+   * sign-up form, so in practice this is only ever true for accounts created
+   * before that, signing in with a password.
+   *
+   * Resolved at the same moments as `unlocked` — during hydrate, and by login()
+   * BEFORE it touches the store — so the router never has to ask an async
+   * question of its own. That async question is what used to make sign-in a
+   * race between three screens.
+   */
+  needsPin: boolean
   hydrate: () => Promise<void>
   /** Password accepted. A session begins, already unlocked. */
-  signIn: (token: string) => void
+  signIn: (token: string, needsPin: boolean) => void
+  /** A PIN now exists — stop routing to the keypad that creates one. */
+  pinCreated: () => void
   /** The PIN was accepted — let this launch through. */
   unlock: () => void
   /**
@@ -36,6 +53,15 @@ type AuthState = {
    * skipped on every launch with a working network.
    */
   replaceToken: (token: string) => void
+  /**
+   * Put the gate back up.
+   *
+   * Called when the app leaves the foreground, so returning to it asks for the
+   * PIN again. That is the whole point of the PIN now: it guards every entry
+   * into the app, not just a cold launch. A no-op when the account has no PIN,
+   * because there would be nothing to open the gate with.
+   */
+  lock: () => void
   /** Signed out. Nothing of the session is left in memory. */
   signOut: () => void
 }
@@ -44,6 +70,7 @@ export const useAuth = create<AuthState>((set) => ({
   token: null,
   ready: false,
   unlocked: false,
+  needsPin: false,
   hydrate: async () => {
     // `ready` MUST end up true whatever happens in here: the splash screen and
     // the router both wait on it, so a secure-store read that rejects (a locked
@@ -57,15 +84,19 @@ export const useAuth = create<AuthState>((set) => ({
       // flips, the answer is already known. That is what lets the routing effect
       // be a plain synchronous branch.
       const locked = token ? await hasPin() : false
-      set({ token, unlocked: !locked })
+      // A session with no PIN is not gated — there is nothing to gate it with —
+      // but it IS sent to choose one, so the next launch is gated.
+      set({ token, unlocked: !locked, needsPin: !!token && !locked })
     } catch {
-      set({ token: null, unlocked: false })
+      set({ token: null, unlocked: false, needsPin: false })
     } finally {
       set({ ready: true })
     }
   },
-  signIn: (token) => set({ token, unlocked: true }),
+  signIn: (token, needsPin) => set({ token, unlocked: true, needsPin }),
   unlock: () => set({ unlocked: true }),
+  pinCreated: () => set({ needsPin: false }),
   replaceToken: (token) => set({ token }),
-  signOut: () => set({ token: null, unlocked: false }),
+  lock: () => set({ unlocked: false }),
+  signOut: () => set({ token: null, unlocked: false, needsPin: false }),
 }))

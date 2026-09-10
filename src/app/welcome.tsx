@@ -1,10 +1,12 @@
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { ActivityIndicator, Alert, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import CopyrightFooter from '@/components/CopyrightFooter';
 import { getCurrentGame } from '@/api/games';
+import { resignGame } from '@/socket/resignGame';
 import { C, F } from '@/theme';
 
 // Where you land after signing in — every time, whether the way in was a
@@ -22,12 +24,45 @@ export default function Welcome() {
   //
   // Failure is silent on purpose. This is an extra door, so an offline phone
   // should show the normal two choices, not an error.
-  const { data: current } = useQuery({
+  const { data: current, refetch } = useQuery({
     queryKey: ['current-game'],
     queryFn: getCurrentGame,
     retry: false,
     staleTime: 0,
   });
+
+  const [resigning, setResigning] = useState(false);
+
+  function confirmResign() {
+    if (!current) return;
+    Alert.alert(
+      'Resign this game?',
+      'Your opponent wins. This cannot be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Resign',
+          style: 'destructive',
+          onPress: async () => {
+            setResigning(true);
+            try {
+              await resignGame(current.id);
+              // Refetch rather than assume: the card must disappear because the
+              // SERVER says the game is over, not because we asked it to be.
+              await refetch();
+            } catch (e) {
+              Alert.alert(
+                'Could not resign',
+                e instanceof Error ? e.message : 'Please try again.',
+              );
+            } finally {
+              setResigning(false);
+            }
+          },
+        },
+      ],
+    );
+  }
 
   return (
     <SafeAreaView style={s.safe}>
@@ -40,17 +75,37 @@ export default function Welcome() {
 
         <View style={s.choices}>
           {current ? (
-            <Choice
-              icon="play-circle-outline"
-              title="Back to your game"
-              body={
-                current.status === 'waiting'
-                  ? 'Your room is still waiting for an opponent.'
-                  : 'You have a game in progress. Your clock may be running.'
-              }
-              highlight
-              onPress={() => router.replace(`/game/${current.id}`)}
-            />
+            <>
+              <Choice
+                icon="play-circle-outline"
+                title="Back to your game"
+                body={
+                  current.status === 'waiting'
+                    ? 'Your room is still waiting for an opponent.'
+                    : 'You have a game in progress. Your clock is running.'
+                }
+                highlight
+                disabled={resigning}
+                onPress={() => router.replace(`/game/${current.id}`)}
+              />
+              {/* The other half of the choice. Coming back to a game you have
+                  decided not to finish should not mean opening the board just to
+                  reach a Resign button — and walking away instead leaves an
+                  opponent watching a clock tick down for nothing. */}
+              {current.status !== 'waiting' ? (
+                <Pressable
+                  style={({ pressed }) => [s.resign, pressed && s.resignPressed]}
+                  disabled={resigning}
+                  onPress={confirmResign}
+                >
+                  {resigning ? (
+                    <ActivityIndicator color={C.danger} size="small" />
+                  ) : (
+                    <Text style={s.resignText}>Resign it instead</Text>
+                  )}
+                </Pressable>
+              ) : null}
+            </>
           ) : null}
           <Choice
             icon="game-controller-outline"
@@ -80,16 +135,24 @@ function Choice({
   body,
   onPress,
   highlight,
+  disabled,
 }: {
   icon: React.ComponentProps<typeof Ionicons>['name'];
   title: string;
   body: string;
   onPress: () => void;
   highlight?: boolean;
+  disabled?: boolean;
 }) {
   return (
     <Pressable
-      style={({ pressed }) => [s.card, highlight && s.cardLive, pressed && s.cardPressed]}
+      style={({ pressed }) => [
+        s.card,
+        highlight && s.cardLive,
+        pressed && s.cardPressed,
+        disabled && s.cardDisabled,
+      ]}
+      disabled={disabled}
       onPress={onPress}
     >
       <View style={s.cardIcon}>
@@ -128,6 +191,10 @@ const s = StyleSheet.create({
   // that gets the accent border. Uses the accent, not C.live — this is emphasis
   // on a menu, not a live-status indicator.
   cardLive: { borderColor: C.accent },
+  cardDisabled: { opacity: 0.5 },
+  resign: { alignSelf: 'center', paddingVertical: 12, paddingHorizontal: 18, minHeight: 44, justifyContent: 'center' },
+  resignPressed: { opacity: 0.6 },
+  resignText: { fontFamily: F.semiBold, fontSize: 14, color: C.danger },
   cardIcon: {
     width: 44,
     height: 44,
