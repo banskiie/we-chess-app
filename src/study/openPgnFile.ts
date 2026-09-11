@@ -1,4 +1,4 @@
-import * as LegacyFileSystem from 'expo-file-system/legacy';
+import { File } from 'expo-file-system';
 import { addPgnFile } from '@/study/db';
 import { hashPgn, parsePgnHeaders, splitPgnGames } from '@/chess/pgn';
 
@@ -25,9 +25,18 @@ function nameFromUri(uri: string): string {
  * Take a .pgn the phone handed us — from a file manager, a mail attachment, a
  * chat app — and put it in the library.
  *
- * The legacy filesystem module is the one that can read a `content://` URI at
- * all; the new `File` API works on paths inside the app's own sandbox, which an
- * incoming share is never in.
+ * Read through the NEW `File` API, which hands every `content://` address to
+ * Android's ContentResolver — document providers and plain content providers
+ * alike (see expo-file-system's FileSystemPath: SAFDocumentFile for the one,
+ * ContentProviderFile for "any other content URI").
+ *
+ * This used the legacy module, on the belief that it was the one that could read
+ * a content URI at all. It can read exactly one kind: its check is
+ * `host.startsWith("com.android.externalstorage")`, and it throws "Unsupported
+ * scheme" for everything else. That excludes the Downloads provider — which is
+ * what a file manager hands over for anything in Downloads — and Drive, Gmail,
+ * WhatsApp and every other app's shared file. Opening a .pgn failed for nearly
+ * every real way one reaches the phone.
  *
  * Keyed by CONTENT, exactly as the in-app importer is: opening the same file
  * twice updates the same rows rather than filling the library with copies of
@@ -37,7 +46,7 @@ function nameFromUri(uri: string): string {
  * that knows whether that deserves a dialog.
  */
 export async function openPgnFile(uri: string): Promise<OpenedPgn> {
-  const text = await LegacyFileSystem.readAsStringAsync(uri);
+  const text = await new File(uri).text();
   const chunks = splitPgnGames(text);
   if (chunks.length === 0) throw new Error('That file has no games in it.');
 

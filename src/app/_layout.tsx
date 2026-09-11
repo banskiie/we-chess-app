@@ -133,7 +133,18 @@ export default function RootLayout() {
     // destination — someone who tapped a file in their file manager asked to be
     // taken to that file, which beats the default landing screen. Without this
     // the two navigations raced and the file lost about half the time.
-    if (pgnPending) return;
+    //
+    // It also counts AS this launch's landing. The one-time /welcome below only
+    // has to happen if nothing else chose where the launch goes — and the file
+    // did. Without marking it, the moment the import finished and cleared the
+    // queue this effect woke up (pgnPending is a dependency), saw no landing had
+    // happened yet this session, and replaced the study board with /welcome. So
+    // on every cold start or reload the file imported into the library and then
+    // the board it had just opened on was taken away.
+    if (pgnPending) {
+      resumedRef.current = true;
+      return;
+    }
 
     // Once per app session, not on every navigation.
     if (resumedRef.current) return;
