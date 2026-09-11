@@ -70,8 +70,15 @@ export default function Welcome() {
     <SafeAreaView style={s.safe}>
       <View style={s.content}>
         <View style={s.brand}>
-          <Image style={s.logo} source={require('@/assets/images/logo-mark.png')} />
-          <Text style={s.title}>We Chess Live</Text>
+          {/* The mark spells out WE CHESS LIVE, so it is the heading — a text
+              title under it only said the same thing again. */}
+          <Image
+            style={s.logo}
+            source={require('@/assets/images/logo-mark.png')}
+            resizeMode="contain"
+            accessibilityRole="header"
+            accessibilityLabel="We Chess Live"
+          />
           <Text style={s.subtitle}>{t('welcome.question')}</Text>
         </View>
 
@@ -173,8 +180,8 @@ const s = StyleSheet.create({
   content: { flex: 1, justifyContent: 'center', paddingHorizontal: 24 },
 
   brand: { alignItems: 'center', marginBottom: 36 },
-  logo: { width: 72, height: 72, marginBottom: 8 },
-  title: { fontFamily: F.bold, fontSize: 30, color: C.text },
+  // The lockup's own proportions (964 x 808), so it is never cropped.
+  logo: { width: 170, aspectRatio: 964 / 808, marginBottom: 8 },
   subtitle: { fontFamily: F.regular, fontSize: 15, color: C.subtext, marginTop: 6 },
 
   choices: { gap: 12 },

@@ -68,9 +68,16 @@ export default function Login() {
           keyboardDismissMode="on-drag"
           showsVerticalScrollIndicator={false}
         >
+          {/* The mark spells out WE CHESS LIVE, so it is the heading — a text
+              title under it only said the same thing again. */}
           <View style={styles.brand}>
-            <Image style={styles.logo} source={require('@/assets/images/logo-mark.png')} />
-            <Text style={styles.title}>We Chess Live</Text>
+            <Image
+              style={styles.logo}
+              source={require('@/assets/images/logo-mark.png')}
+              resizeMode="contain"
+              accessibilityRole="header"
+              accessibilityLabel="We Chess Live"
+            />
           </View>
 
           <View style={styles.form}>
@@ -158,9 +165,9 @@ const styles = StyleSheet.create({
   },
   // The mark has a transparent background: black line art, with only its own
   // face and chess piece filled white, sitting straight on the cream page.
+  // Sized by its own proportions (964 x 808), so it is never cropped.
   brand: { alignItems: 'center', marginBottom: 40 },
-  logo: { width: 96, height: 96, marginBottom: 8 },
-  title: { fontFamily: F.bold, fontSize: 40, textAlign: 'center', color: C.text },
+  logo: { width: 220, aspectRatio: 964 / 808 },
   form: { gap: 12 },
   input: {
     borderWidth: 1,
