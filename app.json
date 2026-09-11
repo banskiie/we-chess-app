@@ -85,13 +85,51 @@
           "data": [
             {
               "scheme": "file",
+              "host": "*",
+              "mimeType": "*/*",
+              "pathPattern": ".*\\.pgn"
+            },
+            {
+              "scheme": "file",
+              "host": "*",
+              "mimeType": "*/*",
+              "pathPattern": ".*\\..*\\.pgn"
+            },
+            {
+              "scheme": "file",
+              "host": "*",
+              "mimeType": "*/*",
+              "pathPattern": ".*\\..*\\..*\\.pgn"
+            },
+            {
+              "scheme": "file",
+              "host": "*",
+              "mimeType": "*/*",
+              "pathPattern": ".*\\..*\\..*\\..*\\.pgn"
+            },
+            {
+              "scheme": "content",
+              "host": "*",
               "mimeType": "*/*",
               "pathPattern": ".*\\.pgn"
             },
             {
               "scheme": "content",
+              "host": "*",
               "mimeType": "*/*",
-              "pathPattern": ".*\\.pgn"
+              "pathPattern": ".*\\..*\\.pgn"
+            },
+            {
+              "scheme": "content",
+              "host": "*",
+              "mimeType": "*/*",
+              "pathPattern": ".*\\..*\\..*\\.pgn"
+            },
+            {
+              "scheme": "content",
+              "host": "*",
+              "mimeType": "*/*",
+              "pathPattern": ".*\\..*\\..*\\..*\\.pgn"
             }
           ]
         }

@@ -1,29 +1,37 @@
 import { create } from "zustand"
 
 /**
- * Whether a .pgn the phone handed us is still waiting to be opened.
+ * The .pgn the phone has handed us and we have not opened yet.
  *
- * This exists to settle a race, not to hold data. Two things navigate on
- * launch: the root layout, which sends every signed-in user to /welcome, and
- * the incoming-file handler, which sends them to the study board with the file
- * open. Both fire off the same session becoming ready, and whichever resolved
- * last won — so tapping a .pgn in a file manager landed on /welcome about as
- * often as it landed on the board.
+ * Two things read this. The root layout and the unlock screen stand down while a
+ * file is waiting, so they do not race its navigation onto the study board. And
+ * useIncomingPgn imports it, once there is a signed-in, unlocked session to
+ * import it into.
  *
- * Marking the file as pending BEFORE the session resolves lets the layout stand
- * down: a file the user explicitly asked this app to open is a stronger signal
- * about where they want to be than the default landing screen.
+ * It holds the URL itself — not just a flag — because the thing that RECEIVES a
+ * file (+native-intent, outside React) is not the thing that OPENS it (a hook,
+ * inside it, which has to wait for the session). Something has to carry the file
+ * between the two.
  */
 type PendingPgn = {
+  /** The file waiting to be opened, as the OS gave it to us. */
+  url: string | null
+  /** Whether a file is waiting. Derived, kept so readers need not know the URL. */
   pending: boolean
-  /** A file has arrived and has not been routed to yet. */
-  mark: () => void
-  /** Routed to, or given up on. Either way the layout stops standing down. */
+  /** A file arrived. Replaces any earlier one still waiting — the newest wins. */
+  receive: (url: string) => void
+  /** Opened, or given up on. Either way nothing is waiting any more. */
   clear: () => void
 }
 
 export const usePendingPgn = create<PendingPgn>((set) => ({
+  url: null,
   pending: false,
-  mark: () => set({ pending: true }),
-  clear: () => set({ pending: false }),
+  receive: (url) => set({ url, pending: true }),
+  clear: () => set({ url: null, pending: false }),
 }))
+
+/** Whether this is a file the phone is asking us to open, rather than a link. */
+export function isFileUrl(url: string | null | undefined): boolean {
+  return !!url && /^(content|file):\/\//i.test(url)
+}
