@@ -42,6 +42,7 @@ import { Canvas, Path, Skia } from '@shopify/react-native-skia';
 import ChessBoard, { LICHESS_BROWN } from './ChessBoard';
 import { playMoveSound } from '@/audio/sounds';
 import { C, F } from '@/theme';
+import { KeyboardAvoid } from '@/components/KeyboardAvoid';
 import type { Color } from '@/types/api';
 import { uciToMove } from '@/chess/uci';
 import { findOpening } from '@/chess/openings';
@@ -151,10 +152,11 @@ const ARROW_OPACITY = 0.55;
 // third grey. The grey is the same mid-tone the eval bar's ticks use, chosen
 // because it reads against both the light and dark squares.
 const ARROW_RANK_COLOR = ['#15803D', '#FFFFFF', '#808080'];
-// The same three identities as text on the dark panel. The arrow greens/greys
-// are tuned to sit UNDER pieces at 55% opacity, which makes them too dark to
-// read as type on C.card — these are lightened equivalents of the same hues.
-const LINE_RANK_TEXT = ['#4ADE80', '#F2F2F7', '#9AA3AD'];
+// The same three identities as text on the panel: green for the best line,
+// then the "white" arrow's line, then grey. On the light panel the best line's
+// green reads as it is, and the second line takes the ink colour — a literal
+// white would vanish against a white card.
+const LINE_RANK_TEXT = ['#15803D', C.text, '#7A828C'];
 
 // One candidate line from the host's live MultiPV search.
 export type BoardLine = {
@@ -1691,7 +1693,9 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
   // real screen space.
   if (editorVisible) {
     return (
-      <View style={styles.container}>
+      // Shrinks the PGN box rather than letting the keyboard sit on top of it —
+      // and on the Set button below it, which is the whole point of the screen.
+      <KeyboardAvoid style={styles.container}>
         <View style={styles.editorHeader}>
           <Pressable style={styles.editorBackBtn} onPress={() => setEditorVisible(false)}>
             <Ionicons name="chevron-back" size={20} color={C.text} />
@@ -1763,7 +1767,7 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
             </Pressable>
           </View>
         )}
-      </View>
+      </KeyboardAvoid>
     );
   }
 
@@ -2117,7 +2121,7 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
           this one takes typing, and needs the keyboard-avoiding room. */}
       {notesOpen && onSaveNote ? (
         <Modal visible transparent animationType="fade" onRequestClose={() => setNotesOpen(false)}>
-          <View style={styles.modalRoot}>
+          <KeyboardAvoid style={styles.modalRoot}>
             <Pressable style={styles.backdrop} onPress={() => setNotesOpen(false)} />
             <View style={styles.sheet}>
               <View style={styles.sheetHandle} />
@@ -2175,7 +2179,7 @@ const StudyBoard = forwardRef<StudyBoardHandle, StudyBoardProps>(function StudyB
                 </Pressable>
               </View>
             </View>
-          </View>
+          </KeyboardAvoid>
         </Modal>
       ) : null}
 
@@ -3198,10 +3202,10 @@ const styles = StyleSheet.create({
     paddingTop: 24,
     textAlign: 'center',
   },
-  // Warm-tinted card with a heavier left edge — a sticky note, legible against
-  // the dark board rather than a literal yellow square pasted onto it.
+  // Warm-tinted card with a heavier left edge — a sticky note, set off from
+  // the page rather than a literal yellow square pasted onto it.
   noteCard: {
-    backgroundColor: '#2A2318',
+    backgroundColor: '#FFF4E3',
     borderRadius: 10,
     borderLeftWidth: 3,
     borderLeftColor: C.accent,

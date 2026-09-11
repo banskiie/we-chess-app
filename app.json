@@ -1,12 +1,12 @@
 {
   "expo": {
-    "name": "We Chess",
+    "name": "We Chess Live",
     "slug": "we-chess-app",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "wechessapp",
-    "userInterfaceStyle": "automatic",
+    "userInterfaceStyle": "light",
     "ios": {
       "bundleIdentifier": "com.wechess.app",
       "supportsTablet": true,
@@ -158,9 +158,9 @@
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 220,
           "resizeMode": "contain",
-          "backgroundColor": "#1E3C72",
+          "backgroundColor": "#F4F1EA",
           "dark": {
-            "backgroundColor": "#1E3C72"
+            "backgroundColor": "#F4F1EA"
           }
         }
       ],

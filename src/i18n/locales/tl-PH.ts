@@ -26,7 +26,7 @@ export const tl: Translation = {
     haveAccount: 'May account ka na? Mag-log in',
     noAccount: 'Wala pang account? Magrehistro',
     pinField: 'PIN para sa mabilis na pagbukas ({{count}} numero)',
-    pinFieldHint: 'Ito ang gagamitin mo para muling buksan ang We Chess nang hindi tinatype ang password.',
+    pinFieldHint: 'Ito ang gagamitin mo para muling buksan ang We Chess Live nang hindi tinatype ang password.',
   },
 
   unlock: {
@@ -43,7 +43,7 @@ export const tl: Translation = {
 
   setPin: {
     title: 'Pumili ng PIN',
-    subtitle: '{{count}} numero. Ito ang magbubukas muli ng We Chess.',
+    subtitle: '{{count}} numero. Ito ang magbubukas muli ng We Chess Live.',
     failed: 'Hindi na-save. Mag-log in muli.',
     signOutInstead: 'Mag-sign out na lang',
   },
@@ -104,7 +104,7 @@ export const tl: Translation = {
     downloadPgnHint: 'I-save ang file sa isang folder sa telepono, mabubuksan mula sa file manager mo.',
     notSavedTitle: 'Hindi na-save',
     notSavedAndroid:
-      'Kailangan ng We Chess ng folder na pagse-save-an. Pumili kapag tinanong, at doon na dadaan ang lahat ng susunod na download nang hindi na nagtatanong.',
+      'Kailangan ng We Chess Live ng folder na pagse-save-an. Pumili kapag tinanong, at doon na dadaan ang lahat ng susunod na download nang hindi na nagtatanong.',
     notSavedIos: 'Gamitin ang Share para i-save ang PGN na ito sa Files app.',
     couldNotShare: 'Hindi maibahagi',
     couldNotShareBody: 'Hindi naipasa ang PGN sa share sheet. Walang nabago sa laro mo.',
@@ -115,7 +115,7 @@ export const tl: Translation = {
 
   settings: {
     terms: 'Mga tuntunin ng serbisyo',
-    termsBody: 'Ang mga patakaran sa paggamit ng We Chess, kasama ang patas na paglalaro.',
+    termsBody: 'Ang mga patakaran sa paggamit ng We Chess Live, kasama ang patas na paglalaro.',
     title: 'Mga setting',
     privacy: 'Privacy',
     allowLiveTitle: 'Payagan ang iba na panoorin at i-save ang mga laro ko',
@@ -137,7 +137,7 @@ export const tl: Translation = {
       'Mala-log out ka sa device na ito. Matatanggal din ang PIN mo — mag-log in muli gamit ang password.',
     restartTitle: 'I-restart para matapos',
     restartBody:
-      'Binabasa ang Arabic mula kanan pakaliwa, kaya kailangang itayo muli ang buong layout. Isara ang We Chess at buksan muli para matapos ang paglipat.',
+      'Binabasa ang Arabic mula kanan pakaliwa, kaya kailangang itayo muli ang buong layout. Isara ang We Chess Live at buksan muli para matapos ang paglipat.',
   },
 
   account: {
@@ -159,13 +159,13 @@ export const tl: Translation = {
     pinLabel: 'PIN ({{count}} numero)',
     newPinLabel: 'Bagong PIN ({{count}} numero)',
     pinHintSet:
-      'Binubuksan ng PIN mo ang We Chess sa tuwing babalik ka. Maglagay ng bago para palitan ito.',
+      'Binubuksan ng PIN mo ang We Chess Live matapos itong isara. Maglagay ng bago para palitan ito.',
     pinHintUnset:
-      'Binubuksan ng PIN mo ang We Chess sa tuwing babalik ka. Ina-unlock nito ang session na nasa telepono na — hindi ito pangalawang password, at dito lang ito gumagana sa device na ito.',
+      'Binubuksan ng PIN mo ang We Chess Live matapos itong isara. Ina-unlock nito ang session na nasa telepono na — hindi ito pangalawang password, at dito lang ito gumagana sa device na ito.',
     setPin: 'Itakda ang PIN',
     changePin: 'Palitan ang PIN',
     pinSet: 'Naitakda ang PIN',
-    pinSetBody: 'Sa susunod mong pagbukas ng We Chess, papasukin ka agad ng PIN mo.',
+    pinSetBody: 'Sa susunod mong pagbukas ng We Chess Live, papasukin ka agad ng PIN mo.',
     couldNotSetPin: 'Hindi maitakda ang PIN',
     couldNotSetPinBody: 'Mag-log in muli at subukan ulit.',
     dangerZone: 'Delikadong bahagi',

@@ -681,7 +681,7 @@ export default function Reader() {
     Alert.alert(
       'Not saved',
       Platform.OS === 'android'
-        ? 'We Chess needs a folder to save into. Choose one when asked, and every later download goes there without asking again.'
+        ? 'We Chess Live needs a folder to save into. Choose one when asked, and every later download goes there without asking again.'
         : 'Use Share to save this PGN with the Files app.',
     );
   }, [currentPgn]);

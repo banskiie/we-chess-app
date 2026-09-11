@@ -35,7 +35,7 @@ export const en = {
     haveAccount: 'Already have an account? Log in',
     noAccount: "Don't have an account? Register",
     pinField: 'Quick-unlock PIN ({{count}} digits)',
-    pinFieldHint: 'This is how you reopen We Chess without typing your password.',
+    pinFieldHint: 'This is how you reopen We Chess Live without typing your password.',
   },
 
   unlock: {
@@ -52,7 +52,7 @@ export const en = {
 
   setPin: {
     title: 'Choose a PIN',
-    subtitle: '{{count}} digits. This is how you reopen We Chess.',
+    subtitle: '{{count}} digits. This is how you reopen We Chess Live.',
     failed: 'Could not save that. Please sign in again.',
     signOutInstead: 'Sign out instead',
   },
@@ -113,7 +113,7 @@ export const en = {
     downloadPgnHint: 'Save the file to a folder on this phone, openable from your file manager.',
     notSavedTitle: 'Not saved',
     notSavedAndroid:
-      'We Chess needs a folder to save into. Choose one when asked, and every later download goes there without asking again.',
+      'We Chess Live needs a folder to save into. Choose one when asked, and every later download goes there without asking again.',
     notSavedIos: 'Use Share to save this PGN with the Files app.',
     couldNotShare: 'Could not share',
     couldNotShareBody:
@@ -125,7 +125,7 @@ export const en = {
 
   settings: {
     terms: 'Terms of service',
-    termsBody: 'The rules for using We Chess, including fair play.',
+    termsBody: 'The rules for using We Chess Live, including fair play.',
     title: 'Settings',
     privacy: 'Privacy',
     allowLiveTitle: 'Let others watch and save my games',
@@ -147,7 +147,7 @@ export const en = {
       'You will be signed out of this device. Your PIN is removed too — sign back in with your password.',
     restartTitle: 'Restart to finish',
     restartBody:
-      'Arabic reads right to left, so the whole layout has to be rebuilt. Close We Chess and open it again to finish switching.',
+      'Arabic reads right to left, so the whole layout has to be rebuilt. Close We Chess Live and open it again to finish switching.',
   },
 
   account: {
@@ -169,13 +169,13 @@ export const en = {
     pinLabel: 'PIN ({{count}} digits)',
     newPinLabel: 'New PIN ({{count}} digits)',
     pinHintSet:
-      'Your PIN opens We Chess each time you come back to it. Enter a new one to replace it.',
+      'Your PIN opens We Chess Live after it has been closed. Enter a new one to replace it.',
     pinHintUnset:
-      'Your PIN opens We Chess each time you come back to it. It unlocks the session already on this phone — it is not a second password, and it only works on this device.',
+      'Your PIN opens We Chess Live after it has been closed. It unlocks the session already on this phone — it is not a second password, and it only works on this device.',
     setPin: 'Set PIN',
     changePin: 'Change PIN',
     pinSet: 'PIN set',
-    pinSetBody: 'Next time you open We Chess, your PIN gets you straight in.',
+    pinSetBody: 'Next time you open We Chess Live, your PIN gets you straight in.',
     couldNotSetPin: 'Could not set a PIN',
     couldNotSetPinBody: 'Please sign in again and try once more.',
     dangerZone: 'Danger zone',

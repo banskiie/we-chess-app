@@ -54,12 +54,11 @@ export default function Unlock() {
         // A .pgn opened from outside is waiting: let ITS handler choose where
         // to go, which is the study board with that file open.
         //
-        // This case is not rare — it is the normal one. Opening a file from a
-        // file manager sends We Chess to the background first, AppLock locks
-        // it, and so every such open arrives here. Replacing to /welcome as
-        // well raced the file handler's own navigation: the board only won
-        // because importing the file happened to take a moment longer, so at
-        // best there was a flash of the welcome screen, and it was luck.
+        // Opening a file when We Chess was not running starts it fresh, and a
+        // fresh start with a PIN arrives here. Replacing to /welcome as well
+        // raced the file handler's own navigation: the board only won because
+        // importing the file happened to take a moment longer, so at best
+        // there was a flash of the welcome screen, and it was luck.
         if (usePendingPgn.getState().pending) return;
         // Otherwise go where the root layout sends every signed-in launch. This
         // used to replace('/'), which mounted the tabs navigator (and its

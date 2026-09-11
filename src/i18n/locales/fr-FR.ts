@@ -26,7 +26,7 @@ export const fr: Translation = {
     haveAccount: 'Déjà un compte ? Connectez-vous',
     noAccount: 'Pas encore de compte ? Inscrivez-vous',
     pinField: 'Code PIN d’accès rapide ({{count}} chiffres)',
-    pinFieldHint: 'C’est ainsi que vous rouvrez We Chess sans taper votre mot de passe.',
+    pinFieldHint: 'C’est ainsi que vous rouvrez We Chess Live sans taper votre mot de passe.',
   },
 
   unlock: {
@@ -43,7 +43,7 @@ export const fr: Translation = {
 
   setPin: {
     title: 'Choisissez un code PIN',
-    subtitle: '{{count}} chiffres. C’est ainsi que vous rouvrez We Chess.',
+    subtitle: '{{count}} chiffres. C’est ainsi que vous rouvrez We Chess Live.',
     failed: 'Enregistrement impossible. Reconnectez-vous.',
     signOutInstead: 'Se déconnecter plutôt',
   },
@@ -105,7 +105,7 @@ export const fr: Translation = {
       'Enregistrez le fichier dans un dossier de ce téléphone, accessible depuis votre gestionnaire de fichiers.',
     notSavedTitle: 'Non enregistré',
     notSavedAndroid:
-      'We Chess a besoin d’un dossier où enregistrer. Choisissez-en un quand on vous le demande : les téléchargements suivants iront là sans nouvelle question.',
+      'We Chess Live a besoin d’un dossier où enregistrer. Choisissez-en un quand on vous le demande : les téléchargements suivants iront là sans nouvelle question.',
     notSavedIos: 'Utilisez Partager pour enregistrer ce PGN dans l’app Fichiers.',
     couldNotShare: 'Partage impossible',
     couldNotShareBody:
@@ -117,7 +117,7 @@ export const fr: Translation = {
 
   settings: {
     terms: "Conditions d'utilisation",
-    termsBody: 'Les règles de We Chess, y compris le fair-play.',
+    termsBody: 'Les règles de We Chess Live, y compris le fair-play.',
     title: 'Réglages',
     privacy: 'Confidentialité',
     allowLiveTitle: 'Autoriser les autres à regarder et enregistrer mes parties',
@@ -139,7 +139,7 @@ export const fr: Translation = {
       'Vous serez déconnecté de cet appareil. Votre code PIN est également supprimé — reconnectez-vous avec votre mot de passe.',
     restartTitle: 'Redémarrez pour terminer',
     restartBody:
-      'L’arabe se lit de droite à gauche : toute la mise en page doit être reconstruite. Fermez We Chess et rouvrez-le pour terminer le changement.',
+      'L’arabe se lit de droite à gauche : toute la mise en page doit être reconstruite. Fermez We Chess Live et rouvrez-le pour terminer le changement.',
   },
 
   account: {
@@ -161,13 +161,13 @@ export const fr: Translation = {
     pinLabel: 'Code PIN ({{count}} chiffres)',
     newPinLabel: 'Nouveau code PIN ({{count}} chiffres)',
     pinHintSet:
-      'Votre code PIN ouvre We Chess chaque fois que vous y revenez. Saisissez-en un nouveau pour le remplacer.',
+      'Votre code PIN ouvre We Chess Live après sa fermeture. Saisissez-en un nouveau pour le remplacer.',
     pinHintUnset:
-      'Votre code PIN ouvre We Chess chaque fois que vous y revenez. Il déverrouille la session déjà présente sur ce téléphone : ce n’est pas un second mot de passe et il ne vaut que sur cet appareil.',
+      'Votre code PIN ouvre We Chess Live après sa fermeture. Il déverrouille la session déjà présente sur ce téléphone : ce n’est pas un second mot de passe et il ne vaut que sur cet appareil.',
     setPin: 'Définir le code PIN',
     changePin: 'Changer le code PIN',
     pinSet: 'Code PIN défini',
-    pinSetBody: 'À la prochaine ouverture de We Chess, votre code vous fera entrer directement.',
+    pinSetBody: 'À la prochaine ouverture de We Chess Live, votre code vous fera entrer directement.',
     couldNotSetPin: 'Impossible de définir le code PIN',
     couldNotSetPinBody: 'Reconnectez-vous et réessayez.',
     dangerZone: 'Zone sensible',

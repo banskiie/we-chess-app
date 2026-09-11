@@ -71,7 +71,7 @@ export default function Welcome() {
       <View style={s.content}>
         <View style={s.brand}>
           <Image style={s.logo} source={require('@/assets/images/logo-mark.png')} />
-          <Text style={s.title}>We Chess</Text>
+          <Text style={s.title}>We Chess Live</Text>
           <Text style={s.subtitle}>{t('welcome.question')}</Text>
         </View>
 

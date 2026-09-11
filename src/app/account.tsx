@@ -2,8 +2,6 @@ import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  KeyboardAvoidingView,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -34,6 +32,7 @@ import {
 } from '@/auth/pin';
 import { C, F, MAX_CONTENT_WIDTH } from '@/theme';
 import { useT } from '@/i18n';
+import { KeyboardAvoid } from '@/components/KeyboardAvoid';
 
 /**
  * Account details: who you are, your password, and the way out.
@@ -159,10 +158,7 @@ export default function Account() {
         </Pressable>
       </View>
 
-      <KeyboardAvoidingView
-        style={s.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
+      <KeyboardAvoid style={s.flex}>
         <ScrollView
           contentContainerStyle={s.content}
           keyboardShouldPersistTaps="handled"
@@ -247,11 +243,15 @@ export default function Account() {
               {/* ── quick unlock ── */}
               <Text style={s.sectionLabel}>{t('account.quickUnlock')}</Text>
               {/* No "remove" any more: the PIN is what reopens the app after it
-                  is closed or backgrounded, so an account without one would have
-                  no gate at all. It can be CHANGED, not taken away. */}
+                  is closed, so an account without one would have no gate at
+                  all. It can be CHANGED, not taken away. */}
               <View style={s.section}>
                 <Field
-                  label={pinSet ? `New PIN (${PIN_LENGTH} digits)` : `PIN (${PIN_LENGTH} digits)`}
+                  label={
+                    pinSet
+                      ? t('account.newPinLabel', { count: PIN_LENGTH })
+                      : t('account.pinLabel', { count: PIN_LENGTH })
+                  }
                   value={pin}
                   onChangeText={(t) => setPinValue(t.replace(/[^0-9]/g, ''))}
                   keyboardType="number-pad"
@@ -262,9 +262,7 @@ export default function Account() {
                 />
               </View>
               <Text style={s.hint}>
-                {pinSet
-                  ? 'Your PIN opens We Chess each time you come back to it. Enter a new one to replace it.'
-                  : 'Your PIN opens We Chess each time you come back to it. It unlocks the session already on this phone — it is not a second password, and it only works on this device.'}
+                {pinSet ? t('account.pinHintSet') : t('account.pinHintUnset')}
               </Text>
               <Action
                 label={pinSet ? t('account.changePin') : t('account.setPin')}
@@ -298,7 +296,7 @@ export default function Account() {
             </>
           )}
         </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardAvoid>
     </SafeAreaView>
   );
 }

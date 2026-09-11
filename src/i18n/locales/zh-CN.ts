@@ -26,7 +26,7 @@ export const zh: Translation = {
     haveAccount: '已有账号？去登录',
     noAccount: '还没有账号？去注册',
     pinField: '快速解锁 PIN（{{count}} 位数字）',
-    pinFieldHint: '以后无需输入密码，用它即可重新打开 We Chess。',
+    pinFieldHint: '以后无需输入密码，用它即可重新打开 We Chess Live。',
   },
 
   unlock: {
@@ -43,7 +43,7 @@ export const zh: Translation = {
 
   setPin: {
     title: '设置 PIN',
-    subtitle: '{{count}} 位数字。以后用它重新打开 We Chess。',
+    subtitle: '{{count}} 位数字。以后用它重新打开 We Chess Live。',
     failed: '保存失败，请重新登录。',
     signOutInstead: '改为退出登录',
   },
@@ -104,7 +104,7 @@ export const zh: Translation = {
     downloadPgnHint: '将文件保存到手机的文件夹，可在文件管理器中打开。',
     notSavedTitle: '未保存',
     notSavedAndroid:
-      'We Chess 需要一个保存文件夹。系统询问时选择一个，之后的下载都会直接存到那里。',
+      'We Chess Live 需要一个保存文件夹。系统询问时选择一个，之后的下载都会直接存到那里。',
     notSavedIos: '使用「分享」把此 PGN 保存到「文件」App。',
     couldNotShare: '无法分享',
     couldNotShareBody: 'PGN 无法传给分享菜单。你的对局未作更改。',
@@ -115,7 +115,7 @@ export const zh: Translation = {
 
   settings: {
     terms: '服务条款',
-    termsBody: '使用 We Chess 的规则，包括公平竞赛。',
+    termsBody: '使用 We Chess Live 的规则，包括公平竞赛。',
     title: '设置',
     privacy: '隐私',
     allowLiveTitle: '允许他人观看并保存我的对局',
@@ -135,7 +135,7 @@ export const zh: Translation = {
     logoutBodyNoName: '你将从此设备退出。你的 PIN 也会被删除——请用密码重新登录。',
     restartTitle: '重启以完成切换',
     restartBody:
-      '阿拉伯语从右向左阅读，整个界面布局需要重建。请关闭 We Chess 再重新打开以完成切换。',
+      '阿拉伯语从右向左阅读，整个界面布局需要重建。请关闭 We Chess Live 再重新打开以完成切换。',
   },
 
   account: {
@@ -156,13 +156,13 @@ export const zh: Translation = {
     quickUnlock: '快速解锁',
     pinLabel: 'PIN（{{count}} 位数字）',
     newPinLabel: '新 PIN（{{count}} 位数字）',
-    pinHintSet: '每次回到 We Chess 时都用 PIN 打开。输入新的即可替换。',
+    pinHintSet: '关闭 We Chess Live 后再次打开时，用 PIN 进入。输入新的即可替换。',
     pinHintUnset:
-      '每次回到 We Chess 时都用 PIN 打开。它解锁的是本机上已有的会话——它不是第二个密码，且只在本设备有效。',
+      '关闭 We Chess Live 后再次打开时，用 PIN 进入。它解锁的是本机上已有的会话——它不是第二个密码，且只在本设备有效。',
     setPin: '设置 PIN',
     changePin: '修改 PIN',
     pinSet: 'PIN 已设置',
-    pinSetBody: '下次打开 We Chess 时，PIN 会直接带你进入。',
+    pinSetBody: '下次打开 We Chess Live 时，PIN 会直接带你进入。',
     couldNotSetPin: '无法设置 PIN',
     couldNotSetPinBody: '请重新登录后再试一次。',
     dangerZone: '危险区域',

@@ -528,7 +528,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 16,
   },
-  clockRowActive: { borderColor: C.accent, backgroundColor: '#3A2810' },
+  clockRowActive: { borderColor: C.accent, backgroundColor: C.accentMuted },
   clockNameRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   clockAvatar: {
     width: 36,
@@ -654,7 +654,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: 'rgba(28, 28, 30, 0.88)',
+    backgroundColor: 'rgba(244, 241, 234, 0.94)',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 16,

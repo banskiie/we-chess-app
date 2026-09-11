@@ -26,7 +26,7 @@ export const es: Translation = {
     haveAccount: '¿Ya tienes cuenta? Inicia sesión',
     noAccount: '¿No tienes cuenta? Regístrate',
     pinField: 'PIN de acceso rápido ({{count}} dígitos)',
-    pinFieldHint: 'Así vuelves a abrir We Chess sin escribir tu contraseña.',
+    pinFieldHint: 'Así vuelves a abrir We Chess Live sin escribir tu contraseña.',
   },
 
   unlock: {
@@ -43,7 +43,7 @@ export const es: Translation = {
 
   setPin: {
     title: 'Elige un PIN',
-    subtitle: '{{count}} dígitos. Así vuelves a abrir We Chess.',
+    subtitle: '{{count}} dígitos. Así vuelves a abrir We Chess Live.',
     failed: 'No se pudo guardar. Vuelve a iniciar sesión.',
     signOutInstead: 'Cerrar sesión en su lugar',
   },
@@ -105,7 +105,7 @@ export const es: Translation = {
       'Guarda el archivo en una carpeta de este teléfono, accesible desde tu gestor de archivos.',
     notSavedTitle: 'No se guardó',
     notSavedAndroid:
-      'We Chess necesita una carpeta donde guardar. Elige una cuando te lo pida y las siguientes descargas irán ahí sin preguntar.',
+      'We Chess Live necesita una carpeta donde guardar. Elige una cuando te lo pida y las siguientes descargas irán ahí sin preguntar.',
     notSavedIos: 'Usa Compartir para guardar este PGN con la app Archivos.',
     couldNotShare: 'No se pudo compartir',
     couldNotShareBody:
@@ -117,7 +117,7 @@ export const es: Translation = {
 
   settings: {
     terms: 'Términos del servicio',
-    termsBody: 'Las normas para usar We Chess, incluido el juego limpio.',
+    termsBody: 'Las normas para usar We Chess Live, incluido el juego limpio.',
     title: 'Ajustes',
     privacy: 'Privacidad',
     allowLiveTitle: 'Permitir que vean y guarden mis partidas',
@@ -139,7 +139,7 @@ export const es: Translation = {
       'Se cerrará tu sesión en este dispositivo. Tu PIN también se elimina: vuelve a entrar con tu contraseña.',
     restartTitle: 'Reinicia para terminar',
     restartBody:
-      'El árabe se lee de derecha a izquierda, así que hay que reconstruir toda la disposición. Cierra We Chess y ábrelo otra vez para terminar el cambio.',
+      'El árabe se lee de derecha a izquierda, así que hay que reconstruir toda la disposición. Cierra We Chess Live y ábrelo otra vez para terminar el cambio.',
   },
 
   account: {
@@ -161,13 +161,13 @@ export const es: Translation = {
     pinLabel: 'PIN ({{count}} dígitos)',
     newPinLabel: 'PIN nuevo ({{count}} dígitos)',
     pinHintSet:
-      'Tu PIN abre We Chess cada vez que vuelves. Introduce uno nuevo para sustituirlo.',
+      'Tu PIN abre We Chess Live después de haberla cerrado. Introduce uno nuevo para sustituirlo.',
     pinHintUnset:
-      'Tu PIN abre We Chess cada vez que vuelves. Desbloquea la sesión que ya está en este teléfono: no es una segunda contraseña y solo funciona en este dispositivo.',
+      'Tu PIN abre We Chess Live después de haberla cerrado. Desbloquea la sesión que ya está en este teléfono: no es una segunda contraseña y solo funciona en este dispositivo.',
     setPin: 'Establecer PIN',
     changePin: 'Cambiar PIN',
     pinSet: 'PIN establecido',
-    pinSetBody: 'La próxima vez que abras We Chess, tu PIN te dará paso directo.',
+    pinSetBody: 'La próxima vez que abras We Chess Live, tu PIN te dará paso directo.',
     couldNotSetPin: 'No se pudo establecer el PIN',
     couldNotSetPinBody: 'Vuelve a iniciar sesión e inténtalo otra vez.',
     dangerZone: 'Zona de riesgo',

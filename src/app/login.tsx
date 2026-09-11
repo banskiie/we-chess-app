@@ -2,8 +2,6 @@ import { useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
-  KeyboardAvoidingView,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -14,6 +12,7 @@ import {
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import CopyrightFooter from '@/components/CopyrightFooter';
+import { KeyboardAvoid } from '@/components/KeyboardAvoid';
 import PasswordInput from '@/components/PasswordInput';
 import { C, F } from '@/theme';
 import { languageOf, useLanguage, useT } from '@/i18n';
@@ -55,13 +54,9 @@ export default function Login() {
 
   return (
     <SafeAreaView style={styles.safe}>
-      {/* iOS needs KeyboardAvoidingView to lift the content; on Android the
-          window is resized for us (softwareKeyboardLayoutMode defaults to
-          "resize"), which shrinks the ScrollView's viewport instead. */}
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
+      {/* Lifts the form above the keyboard on both platforms — Android no
+          longer resizes an edge-to-edge window for it (see KeyboardAvoid). */}
+      <KeyboardAvoid style={styles.flex}>
         {/* flexGrow + centered content keeps the form vertically centered when
             there's room, and lets it scroll once the keyboard eats the space —
             so the button is always reachable on short screens.
@@ -75,7 +70,7 @@ export default function Login() {
         >
           <View style={styles.brand}>
             <Image style={styles.logo} source={require('@/assets/images/logo-mark.png')} />
-            <Text style={styles.title}>We Chess</Text>
+            <Text style={styles.title}>We Chess Live</Text>
           </View>
 
           <View style={styles.form}>
@@ -110,7 +105,7 @@ export default function Login() {
 
             <Pressable style={styles.button} onPress={handleLogin} disabled={loading}>
               {loading ? (
-                <ActivityIndicator color={C.bg} />
+                <ActivityIndicator color="#1C1C1E" />
               ) : (
                 <Text style={styles.buttonText}>{t('auth.login')}</Text>
               )}
@@ -141,7 +136,7 @@ export default function Login() {
         </ScrollView>
 
         <CopyrightFooter />
-      </KeyboardAvoidingView>
+      </KeyboardAvoid>
 
       <LanguageSheet visible={languageOpen} onClose={() => setLanguageOpen(false)} />
     </SafeAreaView>
@@ -161,9 +156,8 @@ const styles = StyleSheet.create({
     // sits better under the logo than true centring does.
     paddingBottom: 80,
   },
-  // The mark carries its own light plate. It is black line art, so on this
-  // screen's navy it would otherwise be invisible; a rounded light badge reads
-  // as intentional where a bare white rectangle reads as a missing cut-out.
+  // The mark has a transparent background: black line art, with only its own
+  // face and chess piece filled white, sitting straight on the cream page.
   brand: { alignItems: 'center', marginBottom: 40 },
   logo: { width: 96, height: 96, marginBottom: 8 },
   title: { fontFamily: F.bold, fontSize: 40, textAlign: 'center', color: C.text },
@@ -187,7 +181,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: 4,
   },
-  buttonText: { fontFamily: F.bold, color: C.bg, fontSize: 18 },
+  buttonText: { fontFamily: F.bold, color: '#1C1C1E', fontSize: 18 },
   link: { textAlign: 'center', color: C.accent, marginTop: 8, fontSize: 15 },
   language: {
     flexDirection: 'row',

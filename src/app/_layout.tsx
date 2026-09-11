@@ -6,6 +6,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
 import * as NavigationBar from 'expo-navigation-bar';
+import { StatusBar } from 'expo-status-bar';
 import {
   SourceSansPro_400Regular,
   SourceSansPro_600SemiBold,
@@ -17,7 +18,6 @@ import { useBoardTheme } from '@/stores/boardThemeStore';
 import { queryClient } from '@/api/queryClient';
 import { initSounds } from '@/audio/sounds';
 import { SessionKeeper } from '@/components/SessionKeeper';
-import { AppLock } from '@/components/AppLock';
 import { useIncomingPgn } from '@/study/useIncomingPgn';
 import { usePendingPgn } from '@/study/pendingPgn';
 import { useLanguage, useLanguageBootstrap } from '@/i18n';
@@ -78,9 +78,10 @@ export default function RootLayout() {
     // Edge-to-edge Android forces the system nav bar transparent — its
     // background color can no longer be set directly (older
     // setBackgroundColorAsync/setButtonStyleAsync APIs were removed). Only
-    // the icon contrast ("style") is controllable; without setting it to
-    // 'dark' explicitly it can render as an opaque light scrim, showing as a
-    // stark white strip below our own dark tab bar. No-op on iOS/web.
+    // the icon contrast ("style") is controllable. 'dark' means dark buttons,
+    // which is what a light app needs; left unset it follows the phone's own
+    // theme, and a phone in dark mode drew light buttons on our light tab bar.
+    // No-op on iOS/web.
     if (Platform.OS !== 'android') return;
     NavigationBar.setStyle('dark');
   }, []);
@@ -120,8 +121,8 @@ export default function RootLayout() {
       return;
     }
 
-    // Signed in on an account that has no PIN yet. The PIN now guards every
-    // entry into the app, which only holds if every account has one — so this
+    // Signed in on an account that has no PIN yet. The PIN guards every fresh
+    // start of the app, which only holds if every account has one — so this
     // is the one screen still placed between signing in and the app, and only
     // accounts predating the sign-up PIN field ever see it.
     if (needsPin) {
@@ -163,6 +164,9 @@ export default function RootLayout() {
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
+      {/* Dark clock and icons: every screen is light now. Left to the system,
+          a phone in dark mode drew them white on the cream page. */}
+      <StatusBar style="dark" />
       <QueryClientProvider client={queryClient}>
         <Stack
           screenOptions={{
@@ -203,9 +207,13 @@ export default function RootLayout() {
         {/* Renews the session while the app is in use, so it cannot expire
             mid-game. Renders nothing. */}
         <SessionKeeper />
-        {/* Puts the PIN gate back up whenever the app leaves the foreground, so
-            reopening it asks for the PIN. Renders nothing. */}
-        <AppLock />
+        {/* No lock on leaving the foreground. It used to put the PIN gate back
+            up the moment the app was backgrounded, which replaced whatever was
+            open with the keypad — so stepping out to pick a file to upload threw
+            away the study board you were in the middle of. The PIN is asked for
+            when the app starts fresh: hydrate() gates any stored session with a
+            PIN, and that runs when the app starts — after it was closed, or
+            after the system cleared it from memory. */}
       </QueryClientProvider>
     </GestureHandlerRootView>
   );

@@ -26,7 +26,7 @@ export const tr: Translation = {
     haveAccount: 'Hesabın var mı? Giriş yap',
     noAccount: 'Hesabın yok mu? Kayıt ol',
     pinField: 'Hızlı giriş PIN’i ({{count}} hane)',
-    pinFieldHint: 'We Chess’i parolanı yazmadan yeniden açmanı sağlar.',
+    pinFieldHint: 'We Chess Live’ı parolanı yazmadan yeniden açmanı sağlar.',
   },
 
   unlock: {
@@ -43,7 +43,7 @@ export const tr: Translation = {
 
   setPin: {
     title: 'Bir PIN seç',
-    subtitle: '{{count}} hane. We Chess’i bununla yeniden açacaksın.',
+    subtitle: '{{count}} hane. We Chess Live’ı bununla yeniden açacaksın.',
     failed: 'Kaydedilemedi. Lütfen tekrar giriş yap.',
     signOutInstead: 'Bunun yerine çıkış yap',
   },
@@ -104,7 +104,7 @@ export const tr: Translation = {
     downloadPgnHint: 'Dosyayı bu telefondaki bir klasöre kaydet, dosya yöneticinden açılabilir.',
     notSavedTitle: 'Kaydedilmedi',
     notSavedAndroid:
-      'We Chess’in kaydedeceği bir klasöre ihtiyacı var. Sorulduğunda birini seç; sonraki indirmeler tekrar sorulmadan oraya gider.',
+      'We Chess Live’ın kaydedeceği bir klasöre ihtiyacı var. Sorulduğunda birini seç; sonraki indirmeler tekrar sorulmadan oraya gider.',
     notSavedIos: 'Bu PGN’i Dosyalar uygulamasına kaydetmek için Paylaş’ı kullan.',
     couldNotShare: 'Paylaşılamadı',
     couldNotShareBody: 'PGN paylaşım menüsüne aktarılamadı. Oyunun değişmedi.',
@@ -115,7 +115,7 @@ export const tr: Translation = {
 
   settings: {
     terms: 'Hizmet koşulları',
-    termsBody: "We Chess'i kullanma kuralları, adil oyun dâhil.",
+    termsBody: "We Chess Live'ı kullanma kuralları, adil oyun dâhil.",
     title: 'Ayarlar',
     privacy: 'Gizlilik',
     allowLiveTitle: 'Oyunlarımı başkaları izleyebilsin ve kaydedebilsin',
@@ -137,7 +137,7 @@ export const tr: Translation = {
       'Bu cihazdan çıkış yapacaksın. PIN’in de silinir — parolanla tekrar giriş yap.',
     restartTitle: 'Tamamlamak için yeniden başlat',
     restartBody:
-      'Arapça sağdan sola okunur, bu yüzden tüm yerleşimin yeniden kurulması gerekir. Değişimi tamamlamak için We Chess’i kapatıp yeniden aç.',
+      'Arapça sağdan sola okunur, bu yüzden tüm yerleşimin yeniden kurulması gerekir. Değişimi tamamlamak için We Chess Live’ı kapatıp yeniden aç.',
   },
 
   account: {
@@ -159,13 +159,13 @@ export const tr: Translation = {
     pinLabel: 'PIN ({{count}} hane)',
     newPinLabel: 'Yeni PIN ({{count}} hane)',
     pinHintSet:
-      'PIN’in her geri döndüğünde We Chess’i açar. Değiştirmek için yenisini gir.',
+      'PIN’in, kapatıldıktan sonra We Chess Live’ı açar. Değiştirmek için yenisini gir.',
     pinHintUnset:
-      'PIN’in her geri döndüğünde We Chess’i açar. Bu telefonda zaten duran oturumun kilidini açar: ikinci bir parola değildir ve yalnızca bu cihazda geçerlidir.',
+      'PIN’in, kapatıldıktan sonra We Chess Live’ı açar. Bu telefonda zaten duran oturumun kilidini açar: ikinci bir parola değildir ve yalnızca bu cihazda geçerlidir.',
     setPin: 'PIN belirle',
     changePin: 'PIN’i değiştir',
     pinSet: 'PIN belirlendi',
-    pinSetBody: 'We Chess’i bir sonraki açışında PIN’in seni doğrudan içeri alacak.',
+    pinSetBody: 'We Chess Live’ı bir sonraki açışında PIN’in seni doğrudan içeri alacak.',
     couldNotSetPin: 'PIN belirlenemedi',
     couldNotSetPinBody: 'Lütfen tekrar giriş yapıp yeniden dene.',
     dangerZone: 'Tehlikeli alan',

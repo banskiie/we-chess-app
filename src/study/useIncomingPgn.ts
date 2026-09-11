@@ -110,7 +110,7 @@ export function useIncomingPgn() {
     if (!looksLikePgn(file.fileName)) {
       Alert.alert(
         t('study.notAPgnTitle'),
-        `We Chess can only open .pgn files, and "${file.fileName ?? 'that file'}" is not one.`,
+        `We Chess Live can only open .pgn files, and "${file.fileName ?? 'that file'}" is not one.`,
       );
       return;
     }

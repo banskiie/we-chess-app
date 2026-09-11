@@ -32,7 +32,7 @@ function evalColor(e: StoredEval): string {
 }
 
 const RESULT_TINT: Record<string, string> = {
-  '1-0': '#F2F2F7',
+  '1-0': C.text,
   '0-1': '#8E8E93',
   '1/2-1/2': C.subtext,
 };

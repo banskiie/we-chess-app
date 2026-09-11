@@ -8,7 +8,7 @@ import { C, F } from '@/theme';
  */
 export default function CopyrightFooter({ style }: { style?: StyleProp<TextStyle> }) {
   return (
-    <Text style={[styles.text, style]}>© {new Date().getFullYear()} We Chess</Text>
+    <Text style={[styles.text, style]}>© {new Date().getFullYear()} We Chess Live</Text>
   );
 }
 

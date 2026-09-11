@@ -2,8 +2,6 @@ import { useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Linking,
-  KeyboardAvoidingView,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -14,6 +12,7 @@ import {
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import CopyrightFooter from '@/components/CopyrightFooter';
+import { KeyboardAvoid } from '@/components/KeyboardAvoid';
 import PasswordInput from '@/components/PasswordInput';
 import { C, F } from '@/theme';
 import { useT } from '@/i18n';
@@ -65,13 +64,9 @@ export default function Register() {
 
   return (
     <SafeAreaView style={styles.safe}>
-      {/* iOS needs KeyboardAvoidingView to lift the content; on Android the
-          window is resized for us (softwareKeyboardLayoutMode defaults to
-          "resize"), which shrinks the ScrollView's viewport instead. */}
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
+      {/* Lifts the form above the keyboard on both platforms — Android no
+          longer resizes an edge-to-edge window for it (see KeyboardAvoid). */}
+      <KeyboardAvoid style={styles.flex}>
         {/* flexGrow + centered content keeps the form vertically centered when
             there's room, and lets it scroll once the keyboard eats the space —
             with three fields this page runs out of room first.
@@ -147,7 +142,7 @@ export default function Register() {
               onChangeText={(t) => setPinValue(t.replace(/[^0-9]/g, ''))}
             />
             <Text style={styles.hint}>
-              This is how you reopen We Chess without typing your password.
+              This is how you reopen We Chess Live without typing your password.
             </Text>
 
             {error ? <Text style={styles.error}>{error}</Text> : null}
@@ -158,7 +153,7 @@ export default function Register() {
               disabled={loading || !ready}
             >
               {loading ? (
-                <ActivityIndicator color={C.bg} />
+                <ActivityIndicator color="#1C1C1E" />
               ) : (
                 <Text style={styles.buttonText}>{t('auth.register')}</Text>
               )}
@@ -187,7 +182,7 @@ export default function Register() {
         </ScrollView>
 
         <CopyrightFooter />
-      </KeyboardAvoidingView>
+      </KeyboardAvoid>
     </SafeAreaView>
   );
 }
@@ -222,7 +217,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   buttonOff: { opacity: 0.45 },
-  buttonText: { fontFamily: F.bold, color: C.bg, fontSize: 18 },
+  buttonText: { fontFamily: F.bold, color: '#1C1C1E', fontSize: 18 },
   hint: {
     fontFamily: F.regular,
     fontSize: 12.5,

@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
-  KeyboardAvoidingView,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -15,6 +13,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ChessboardRef, Move, MoveResult } from 'react-native-chessboard';
 import GameBoard from './GameBoard';
+import { KeyboardAvoid } from '@/components/KeyboardAvoid';
 import { Share } from 'react-native';
 import { saveLocalGame } from '@/api/games';
 import { watchUrl } from '@/config/env';
@@ -257,7 +256,7 @@ export default function LocalGame({
     const url = watchUrl(gameId);
     try {
       await Share.share({
-        message: `Watch this game live on We Chess: ${url}`,
+        message: `Watch this game live on We Chess Live: ${url}`,
         url,
       });
     } catch {
@@ -388,10 +387,7 @@ export default function LocalGame({
       // needs it explicitly so "Continue" clears Android's 3-button nav bar
       // instead of sitting flush against (or behind) it under edge-to-edge.
       <SafeAreaView style={s.flex1} edges={['bottom']}>
-      <KeyboardAvoidingView
-        style={s.flex1}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      >
+      <KeyboardAvoid style={s.flex1}>
         <ScrollView
           contentContainerStyle={s.setupScroll}
           keyboardShouldPersistTaps="handled"
@@ -446,7 +442,7 @@ export default function LocalGame({
             <Text style={s.continueBtnText}>Continue</Text>
           </Pressable>
         </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardAvoid>
       </SafeAreaView>
     );
   }

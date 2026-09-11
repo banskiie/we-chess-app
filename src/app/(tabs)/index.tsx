@@ -19,6 +19,7 @@ import { tc } from "@/chess/timeControls"
 import { useMatchmaking } from "@/socket/useMatchmaking"
 import { useCustomRoom } from "@/socket/useCustomRoom"
 import { useT } from "@/i18n"
+import { KeyboardAvoid } from "@/components/KeyboardAvoid"
 
 type IoniconsName = React.ComponentProps<typeof Ionicons>["name"]
 type ModeId = "bullet" | "blitz" | "rapid"
@@ -502,7 +503,9 @@ export default function Games() {
         animationType="fade"
         onRequestClose={handleJoinCancel}
       >
-        <View style={styles.modalBackdrop}>
+        {/* Keeps the card — the code field and the Join button under it —
+            above the keyboard, which otherwise covers its lower half. */}
+        <KeyboardAvoid style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>{t('home.joinRoom')}</Text>
             <TextInput
@@ -538,7 +541,7 @@ export default function Games() {
               </Pressable>
             </View>
           </View>
-        </View>
+        </KeyboardAvoid>
       </Modal>
     </SafeAreaView>
   )
@@ -568,7 +571,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  variationCellActive: { backgroundColor: "#3A2810" },
+  variationCellActive: { backgroundColor: C.accentMuted },
   variationLabel: { fontFamily: F.semiBold, fontSize: 14, color: C.text },
   variationLabelActive: { color: C.accent },
 

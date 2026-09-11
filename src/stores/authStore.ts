@@ -19,11 +19,18 @@ type AuthState = {
   // optional shortcut, never a toll gate the app puts up by itself.
   //
   // Deliberately not persisted: a lock that survives a restart is not a lock.
+  //
+  // And deliberately only ever set false by hydrate(), which runs when the app
+  // starts. Switching to another app and back keeps it unlocked; it takes the
+  // app being closed, or cleared from memory by the system, to ask again. An
+  // earlier version also locked on every trip to the background, and that
+  // replaced whatever screen was open — a study board mid-analysis included —
+  // with the keypad each time someone stepped out to pick a file.
   unlocked: boolean
   /**
    * Signed in, but this account has no PIN on this device.
    *
-   * The PIN now guards every entry into the app, which only works if every
+   * The PIN guards every fresh start of the app, which only works if every
    * account has one — so an account without one is sent to choose a PIN before
    * it reaches the app. Registration has required a PIN since it moved onto the
    * sign-up form, so in practice this is only ever true for accounts created
@@ -53,15 +60,6 @@ type AuthState = {
    * skipped on every launch with a working network.
    */
   replaceToken: (token: string) => void
-  /**
-   * Put the gate back up.
-   *
-   * Called when the app leaves the foreground, so returning to it asks for the
-   * PIN again. That is the whole point of the PIN now: it guards every entry
-   * into the app, not just a cold launch. A no-op when the account has no PIN,
-   * because there would be nothing to open the gate with.
-   */
-  lock: () => void
   /** Signed out. Nothing of the session is left in memory. */
   signOut: () => void
 }
@@ -97,6 +95,5 @@ export const useAuth = create<AuthState>((set) => ({
   unlock: () => set({ unlocked: true }),
   pinCreated: () => set({ needsPin: false }),
   replaceToken: (token) => set({ token }),
-  lock: () => set({ unlocked: false }),
   signOut: () => set({ token: null, unlocked: false, needsPin: false }),
 }))

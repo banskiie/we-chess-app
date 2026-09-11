@@ -1,9 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
   Modal,
-  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -12,6 +10,7 @@ import {
 } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { C, F } from '@/theme';
+import { KeyboardAvoid } from '@/components/KeyboardAvoid';
 
 /** What the viewer chose to save, and under what identity. */
 export type SavePayload = (
@@ -87,17 +86,15 @@ type Stage = 'choose' | 'game' | 'study';
  * every row in the library reads the same, which is exactly what makes a shared
  * PGN useless to whoever receives it.
  *
- * Structurally this mirrors the notes sheet in StudyBoard, which is the pattern
- * in this app that is known to take typing inside a Modal. It deliberately has
- * NO ScrollView: on Android that swallows the keyboard resize, so the sheet
- * stops lifting and the field — and the Save button under it — end up beneath
- * the keyboard, unreachable. Every stage is kept short enough not to need one.
+ * Structurally this mirrors the notes sheet in StudyBoard. It deliberately has
+ * NO ScrollView: every stage is kept short enough to sit above the keyboard
+ * whole, which is what keeps the field and the Save button under it reachable.
  *
- * The two platforms then need OPPOSITE things, which is why the root is
- * conditional. Android resizes the window when the keyboard opens, so a plain
- * View is already lifted and a KeyboardAvoidingView on top of that fights it.
- * iOS does not resize at all — the keyboard overlays the app — so without a
- * KeyboardAvoidingView a bottom sheet simply ends up underneath it.
+ * The root is a KeyboardAvoid, on both platforms, which lifts the sheet by
+ * exactly as much as the keyboard covers it. This used to be a plain View on
+ * Android, on the belief that Android resized the window for the keyboard. An
+ * edge-to-edge window is not resized — and the app, Modals included, is
+ * edge-to-edge — so on Android the sheet stayed put and the keyboard covered it.
  */
 export function SaveSheet({
   visible,
@@ -182,15 +179,11 @@ export function SaveSheet({
     });
   };
 
-  // See the note above: iOS needs the sheet lifted, Android must be left alone.
-  const Root = Platform.OS === 'ios' ? KeyboardAvoidingView : View;
-  const rootProps = Platform.OS === 'ios' ? ({ behavior: 'padding' } as const) : {};
-
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       {/* Backdrop is a SIBLING of the sheet, not its parent, so a tap on a
           field inside can't fall through and dismiss it mid-edit. */}
-      <Root style={s.root} {...rootProps}>
+      <KeyboardAvoid style={s.root}>
         <Pressable style={s.backdrop} onPress={busy ? undefined : onClose} />
         <View style={s.sheet}>
           <View style={s.handle} />
@@ -383,7 +376,7 @@ export function SaveSheet({
             </View>
           )}
         </View>
-      </Root>
+      </KeyboardAvoid>
     </Modal>
   );
 }

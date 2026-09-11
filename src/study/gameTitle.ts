@@ -22,5 +22,5 @@ export function gameTitle(headers: PgnHeaders, fileId?: string): string {
 
   const named = !!headers.event && (fileId === STUDY_FILE_ID || !players);
   if (named) return headers.event as string;
-  return players ?? headers.event ?? 'We Chess game';
+  return players ?? headers.event ?? 'We Chess Live game';
 }

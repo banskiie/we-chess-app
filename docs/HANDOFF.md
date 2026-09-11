@@ -1,4 +1,4 @@
-# We Chess — Handoff
+# We Chess Live — Handoff
 
 Everything needed to pick this project up on a machine that has never seen it.
 Start here, then follow the links at the bottom for depth.
@@ -280,7 +280,17 @@ Carried forward — none of these are blocking, all are real.
 - **The PIN is device-local.** It never reaches the server, so it does not follow
   an account to a new phone. Making it server-side would turn it into a real
   credential needing hashing and rate limiting — a deliberate open question, not
-  an oversight. See [`AUTH.md`](AUTH.md).
+  an oversight.
+- **The PIN is asked for on a fresh start only** — after the app was closed, or
+  cleared from memory by the system. Switching to another app and back does not
+  lock it; an earlier version did, and that threw away whatever screen was open
+  every time someone stepped out to pick a file. The gate is set by
+  `authStore.hydrate()`, which runs when the root layout mounts.
+- **Every text field sits inside `KeyboardAvoid`** (`src/components/KeyboardAvoid.tsx`).
+  Android does not resize an edge-to-edge window for the keyboard, Modals
+  included, so React Native's KeyboardAvoidingView with Android's `behavior`
+  left undefined did nothing there. A new screen or sheet with a text field
+  needs one around it.
 - **`web/privacy` wording may be stale** now that accounts default to
   `allowLiveSpectate: true`.
 - **Backend containerisation for local dev** was deferred. Only Postgres and
