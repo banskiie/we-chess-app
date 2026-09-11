@@ -8,7 +8,7 @@
     "scheme": "wechessapp",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "bundleIdentifier": "com.anonymous.wechessapp",
+      "bundleIdentifier": "com.wechess.app",
       "supportsTablet": true,
       "infoPlist": {
         "LSSupportsOpeningDocumentsInPlace": true,
@@ -49,7 +49,7 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.anonymous.wechessapp",
+      "package": "com.wechess.app",
       "intentFilters": [
         {
           "action": "VIEW",

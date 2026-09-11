@@ -16,9 +16,6 @@
     },
     "production": {
       "autoIncrement": true,
-      "android": {
-        "buildType": "apk"
-      },
       "env": {
         "EXPO_PUBLIC_API_URL": "https://api-wcl.we-chess.com",
         "EXPO_PUBLIC_WEB_URL": "https://live.we-chess.com"
@@ -29,6 +26,12 @@
       "autoIncrement": false,
       "ios": {
         "simulator": true
+      }
+    },
+    "production-apk": {
+      "extends": "production",
+      "android": {
+        "buildType": "apk"
       }
     }
   },
