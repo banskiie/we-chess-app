@@ -237,12 +237,21 @@ export default function Reader() {
   useEffect(() => {
     let cancelled = false;
     reloadLibrary().then((g) => {
-      // Open the first game so the board isn't empty on a restart.
-      if (!cancelled && g.length > 0) setSelectedId((prev) => prev ?? g[0].id);
+      // Open the first game so the board isn't empty on a restart — but NOT
+      // when this screen was opened to show a particular game. A .pgn opened
+      // from a file manager arrives exactly that way, on a cold start, and this
+      // default used to claim the selection first: the board showed whatever
+      // happened to be first in the library, started analysing it, and only
+      // then switched to the file that was actually opened.
+      if (cancelled || g.length === 0 || gameIdParam) return;
+      setSelectedId((prev) => prev ?? g[0].id);
     });
     return () => {
       cancelled = true;
     };
+    // Mount-time only: gameIdParam is read as it was when the screen opened,
+    // which is the one moment the question applies.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reloadLibrary]);
 
   // The library row for the open game — needed whole (not just its moves) so a

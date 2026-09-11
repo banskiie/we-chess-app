@@ -16,12 +16,16 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import CopyrightFooter from '@/components/CopyrightFooter';
 import PasswordInput from '@/components/PasswordInput';
 import { C, F } from '@/theme';
-import { useT } from '@/i18n';
+import { languageOf, useLanguage, useT } from '@/i18n';
+import { LanguageSheet } from '@/components/LanguageSheet';
+import Ionicons from '@expo/vector-icons/Ionicons';
 
 import { login } from '@/api/auth';
 
 export default function Login() {
   const t = useT();
+  const language = useLanguage((s) => s.language);
+  const [languageOpen, setLanguageOpen] = useState(false);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -115,11 +119,31 @@ export default function Login() {
             <Pressable onPress={() => router.push('/register')}>
               <Text style={styles.link}>{t('auth.noAccount')}</Text>
             </Pressable>
+
+            {/* Reachable before signing in, because that is exactly when it is
+                needed most: someone whose phone language we do not ship, or who
+                opened the app in a language they cannot read, has no other way
+                to Settings until they are already past the one screen they
+                cannot understand. Labelled in the CURRENT language's own name,
+                so it is recognisable whatever the rest of the screen says. */}
+            <Pressable
+              style={({ pressed }) => [styles.language, pressed && styles.languagePressed]}
+              onPress={() => setLanguageOpen(true)}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={t('settings.language')}
+            >
+              <Ionicons name="language-outline" size={16} color={C.subtext} />
+              <Text style={styles.languageText}>{languageOf(language).label}</Text>
+              <Ionicons name="chevron-down" size={14} color={C.subtext} />
+            </Pressable>
           </View>
         </ScrollView>
 
         <CopyrightFooter />
       </KeyboardAvoidingView>
+
+      <LanguageSheet visible={languageOpen} onClose={() => setLanguageOpen(false)} />
     </SafeAreaView>
   );
 }
@@ -165,4 +189,19 @@ const styles = StyleSheet.create({
   },
   buttonText: { fontFamily: F.bold, color: C.bg, fontSize: 18 },
   link: { textAlign: 'center', color: C.accent, marginTop: 8, fontSize: 15 },
+  language: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'center',
+    gap: 6,
+    marginTop: 18,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    minHeight: 44,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: C.border,
+  },
+  languagePressed: { backgroundColor: C.card },
+  languageText: { fontFamily: F.semiBold, fontSize: 14, color: C.subtext },
 });

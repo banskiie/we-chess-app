@@ -7,6 +7,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { logout, refreshSession } from '@/api/auth';
 import { getRememberedUser, verifyPin, PIN_LENGTH } from '@/auth/pin';
 import { useAuth } from '@/stores/authStore';
+import { usePendingPgn } from '@/study/pendingPgn';
 import { C, F } from '@/theme';
 import { useT } from '@/i18n';
 
@@ -50,11 +51,20 @@ export default function Unlock() {
         // awaited: the session is already valid, so this only extends it, and
         // making someone watch a spinner for that would be absurd.
         void refreshSession();
-        // Go where the root layout sends every signed-in launch. This used to
-        // replace('/'), which mounted the tabs navigator (and its Stockfish
-        // provider) for the one frame before the layout's routing effect —
-        // woken by `unlocked` flipping — replaced it with /welcome anyway.
-        // Naming the same destination here removes that throwaway mount.
+        // A .pgn opened from outside is waiting: let ITS handler choose where
+        // to go, which is the study board with that file open.
+        //
+        // This case is not rare — it is the normal one. Opening a file from a
+        // file manager sends We Chess to the background first, AppLock locks
+        // it, and so every such open arrives here. Replacing to /welcome as
+        // well raced the file handler's own navigation: the board only won
+        // because importing the file happened to take a moment longer, so at
+        // best there was a flash of the welcome screen, and it was luck.
+        if (usePendingPgn.getState().pending) return;
+        // Otherwise go where the root layout sends every signed-in launch. This
+        // used to replace('/'), which mounted the tabs navigator (and its
+        // Stockfish provider) for one frame before the layout's routing effect
+        // replaced it with /welcome anyway.
         router.replace('/welcome');
         return;
       }
