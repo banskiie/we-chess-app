@@ -18,37 +18,44 @@ website are deployed and live. The latest code is on `main` in all three repos.
 
 | Repo | Latest commit | Deployed? |
 |---|---|---|
-| `app/` | `aed5caf` — the WE CHESS LIVE logo | Built (below); not yet in either store |
+| `app/` | `4bf00ce` — logo sizing, Android splash, Settings scrolls, bigger tab icons | Built (below); not yet in either store |
 | `web/` | `86284b6` — the WE CHESS LIVE logo | **Not yet.** Run the web `deploy.sh` (see Deploying) |
 | `server/` | `be9cc28` — checkmate/draw no longer leave a side to move | Yes |
 
-### Latest production builds — all from `aed5caf`, all on the `banskiie17` Expo account
+### Latest production builds — all from `4bf00ce`, all on the `banskiie17` Expo account
 
-| Build | Number | Use | Artifact |
+| Build | Number | Use | Build page |
 |---|---|---|---|
-| Android `.aab` | versionCode **6** | Upload to Play Console | [download](https://expo.dev/artifacts/eas/s6Gzqp8jcLFDPby9rNIu1LPmFweoRlhge1jSRxO1ihc.aab) |
-| Android `.apk` | versionCode 7 | Sideloading / testers only — Play rejects APKs | [download](https://expo.dev/artifacts/eas/kqHyBaYAIgKouZT689ODn_nFrZEtthB-jTlStvdojmE.apk) |
-| iOS `.ipa` | buildNumber **10** | Submit to App Store Connect | [download](https://expo.dev/artifacts/eas/VabogT1LoiogsIchztyJSe_5S5rJZGaeKHvqzwHEX0o.ipa) · build id `ef2f046c-a1ae-461f-9497-7bc7400bc7f2` |
+| Android `.aab` | versionCode **8** | Upload to Play Console | [9e16cc00](https://expo.dev/accounts/banskiie17/projects/we-chess-app/builds/9e16cc00-15cf-437a-a257-0624083768ca) |
+| Android `.apk` | versionCode 9 | Sideloading / testers only — Play rejects APKs | [fa22ff95](https://expo.dev/accounts/banskiie17/projects/we-chess-app/builds/fa22ff95-c3f5-44d6-b1f7-3299de5687f2) |
+| iOS `.ipa` | buildNumber **12** | Submit to App Store Connect | [4b52066c](https://expo.dev/accounts/banskiie17/projects/we-chess-app/builds/4b52066c-b60a-4f3e-8c81-a01bfc77bb79) |
 
-EAS artifact links expire 30 days after the build. Every build is also on the
-[project's build page](https://expo.dev/accounts/banskiie17/projects/we-chess-app/builds).
-Earlier builds (versionCode ≤ 5, iOS ≤ 9) carry the old logo — do not ship them.
+Each build page has the download. EAS artifacts expire 30 days after the build;
+every build is on the
+[project's build list](https://expo.dev/accounts/banskiie17/projects/we-chess-app/builds).
+**Do not ship anything older:** Android ≤ 7 and iOS ≤ 11 either carry the old
+logo or draw the new one at full size on login, cut off on the Android splash.
 
 ### What is left, in order
 
-1. **Submit iOS build 10.** An automatic submit failed because `eas.json` has no
+1. **Submit iOS build 12.** Automatic submit fails because `eas.json` has no
    `ascAppId`. Either the owner runs this interactively (EAS asks which app):
    ```bash
-   npx eas-cli@latest submit -p ios --id ef2f046c-a1ae-461f-9497-7bc7400bc7f2
+   npx eas-cli@latest submit -p ios --id 4b52066c-b60a-4f3e-8c81-a01bfc77bb79
    ```
    or get the app's **Apple ID** (a number, App Store Connect → the app → App
    Information → General Information) and add it to `eas.json` under
-   `submit.production.ios.ascAppId`; after that, submits run unattended. Build
-   **9** was probably already uploaded once — App Store Connect rejected a second
-   upload of it as "build number 9 already used". Check TestFlight.
-2. **Upload Android versionCode 6** in Play Console → Production (or a testing
+   `submit.production.ios.ascAppId`; after that, submits run unattended.
+   Builds 9–11 may already be in TestFlight — App Store Connect refused a second
+   upload of 9, and **build 11 was made outside these sessions** (probably by
+   the owner). None of them should go to review; 12 supersedes them.
+2. **Upload Android versionCode 8** in Play Console → Production (or a testing
    track) → Create new release. Play only accepts a higher versionCode than any
-   previously uploaded file.
+   previously uploaded file. As of 12 Sep the owner had created the Play app
+   (`We Chess Live`, `com.wechess.app`, Game, Free) and was filling in the
+   setup tasks — *Sign in details* needs a dedicated reviewer account, typed
+   in by the owner. Suggested release notes and reviewer instructions were
+   drafted in the session; rewrite as needed.
 3. **Rename both store listings to "We Chess Live."** The builds carry the name;
    the listings do not follow automatically.
 4. **Deploy the website** (the new colours shipped earlier; the new logo has not).
@@ -59,8 +66,11 @@ Earlier builds (versionCode ≤ 5, iOS ≤ 9) carry the old logo — do not ship
    **demo account for Apple's reviewer** (the app requires sign-in). Create a
    dedicated reviewer account; the owner types its credentials into App Store
    Connect themselves.
-6. **Two checks still owed on a real phone** (the emulator cannot do them — see
+6. **Checks still owed on a real phone** (the emulator cannot do them — see
    "Testing on the emulator"):
+   - install the new build and watch the **splash**: the whole WE CHESS LIVE
+     lockup should show, nothing clipped (it was only checked by simulating
+     Android's circle mask);
    - press Home mid-study, come back → same screen, **no** PIN prompt;
    - a real keyboard over each text field (login, register, account, local-game
      names, Join Room, Save sheet, Study notes, Paste PGN) → field and its button
@@ -82,7 +92,11 @@ Earlier builds (versionCode ≤ 5, iOS ≤ 9) carry the old logo — do not ship
   `web/src/app/globals.css` mirrors it by hand. **Change both together.**
 - **Logo:** the panda over "WE CHESS LIVE" — WE CHESS black, LIVE orange. The
   master transparent file is `app/assets/images/logo-mark.png` (964×808). On
-  login and welcome the logo *is* the heading (no text title under it).
+  login and welcome the logo *is* the heading (no text title under it). LIVE
+  was built from the logo's own letters (E reused; I and L from E's stem and
+  arm; V from the W's stroke, mirrored), so it matches the typeface.
+- **Settings scrolls** (it did not, and the bottom rows were unreachable), and
+  the **tab bar icons are 26dp** (were 21).
 - **PIN:** asked for only on a fresh start (app closed, or cleared from memory
   by the OS). Switching apps no longer locks it. Required at registration.
 - **Keyboard:** every text field is wrapped in `KeyboardAvoid` (see gotchas).
@@ -308,7 +322,7 @@ deploying. Deploy the server before distributing an app build that depends on it
 
 Build numbers are **remote** (`appVersionSource: "remote"` + `autoIncrement`):
 EAS bumps them on every build — never set `versionCode` / `buildNumber` in
-`app.json`. As of this writing Android is at **7**, iOS at **10**. Check with
+`app.json`. As of this writing Android is at **9**, iOS at **12**. Check with
 `npx eas-cli@latest build:version:get -p android` (or `-p ios`).
 
 A build takes about 20 minutes; `npx eas-cli@latest build:view <id> --json`
@@ -331,6 +345,17 @@ by exactly how much the keyboard covers it. **A new screen or sheet with a text
 field needs one.** It measures with `measure()`, not `measureInWindow()`: on
 Android the latter subtracts the status-bar height on ordinary screens but not
 in Modals.
+
+**Size an `<Image>` from `require()` with width AND height.** React Native
+gives it the file's pixel size as a default width and height; a style with
+only `width` + `aspectRatio` keeps the default height and sizes the width off
+it, so the logo drew at 964dp — wider than the screen. Set both.
+
+**The Android splash shows only a 192dp circle of a 288dp icon** (Android 12+
+SplashScreen API). Anything wider than it is tall loses its corners. The
+lockup is therefore 150dp on Android (`expo-splash-screen` →
+`android.imageWidth` in `app.json`) and 220dp on iOS, which has no mask. The
+adaptive launcher icon has the same constraint (a 66% safe circle).
 
 **Socket.IO namespaces share a Manager.** `/lobby` and `/game` share one
 socket.io-client Manager per host; `query` is locked by whichever namespace
