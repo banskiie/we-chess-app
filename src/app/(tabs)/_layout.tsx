@@ -20,10 +20,9 @@ const TAB_PADDING_TOP = 6;
 // on a moving bus is exactly the kind of thing that never shows up in testing
 // on a desk. The icon itself is unchanged — this is the box around it.
 const TAB_CONTENT_HEIGHT = 42;
-// One size for every tab now. The old per-tab sizes (28/26/24) existed to
-// balance glyphs of different visual weight against their labels; with no labels
-// they just read as an uneven row.
-const TAB_ICON = 21;
+// One size for every tab. 26 rather than the platform's 24: with no labels the
+// glyph is the whole signal, and at 21 the row read as a strip of specks.
+const TAB_ICON = 26;
 
 // A common box so icons align by their centres rather than their tops.
 function TabIcon({ children }: { children: React.ReactNode }) {
@@ -31,7 +30,12 @@ function TabIcon({ children }: { children: React.ReactNode }) {
     // Fills the row rather than hugging the glyph, so the whole 48dp is
     // pressable instead of just the icon's own box.
     <View
-      style={{ height: TAB_CONTENT_HEIGHT, alignItems: 'center', justifyContent: 'center' }}
+      style={{
+        height: TAB_CONTENT_HEIGHT,
+        width: '100%',
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
     >
       {children}
     </View>
@@ -81,9 +85,12 @@ export default function TabsLayout() {
           borderTopColor: C.border,
         },
         tabBarShowLabel: false,
-        // marginBottom existed to sit the icon above its label; with no label it
-        // just pushes the glyph off centre.
-        tabBarIconStyle: { marginBottom: 0 },
+        // The navigator puts every icon in a fixed 24x24 box on Android (31x28
+        // on iOS) and draws it at that size — which is why the glyphs stayed
+        // small whatever size they were given. Let the box fill the row, so the
+        // icon is the size set above and centred in the whole touch target.
+        // marginBottom existed to sit the icon above a label; there is none.
+        tabBarIconStyle: { width: '100%', height: TAB_CONTENT_HEIGHT, marginBottom: 0 },
         headerShown: false,
       }}
     >

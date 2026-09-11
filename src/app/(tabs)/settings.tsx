@@ -1,6 +1,16 @@
 import { useState } from 'react';
 import { router } from 'expo-router';
-import { ActivityIndicator, Alert, Linking, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  Linking,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import CopyrightFooter from '@/components/CopyrightFooter';
@@ -71,6 +81,11 @@ export default function Settings() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
+      {/* Scrolls. It used to be a plain column, and on a phone the privacy
+          explanations alone push About, Terms and the footer under the tab bar
+          — out of reach, since nothing would move. flexGrow on the content
+          keeps the footer parked at the bottom whenever it all DOES fit. */}
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
       <Text style={styles.title}>{t('settings.title')}</Text>
 
       {/* Privacy */}
@@ -187,8 +202,10 @@ export default function Settings() {
       </View>
 
       {/* `marginTop: auto` parks this at the bottom of the screen without a
-          spacer view, however few sections are above it. */}
+          spacer view when everything fits, and after the last section when it
+          does not. */}
       <CopyrightFooter style={styles.footer} />
+      </ScrollView>
 
       <LanguageSheet visible={languageOpen} onClose={() => setLanguageOpen(false)} />
     </SafeAreaView>
@@ -196,11 +213,12 @@ export default function Settings() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: C.bg,
+  container: { flex: 1, backgroundColor: C.bg },
+  content: {
+    flexGrow: 1,
     paddingHorizontal: 24,
     paddingTop: 32,
+    paddingBottom: 16,
     // Centred and capped, so a tablet reads as a column rather than stretching
     // every row from edge to edge.
     width: '100%',

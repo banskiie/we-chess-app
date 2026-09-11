@@ -165,9 +165,12 @@ const styles = StyleSheet.create({
   },
   // The mark has a transparent background: black line art, with only its own
   // face and chess piece filled white, sitting straight on the cream page.
-  // Sized by its own proportions (964 x 808), so it is never cropped.
+  // Both dimensions, in the lockup's own proportions (964 x 808). Not width +
+  // aspectRatio: an Image from require() also gets the file's pixel size as a
+  // default width AND height, so the height stayed 808 and aspectRatio sized
+  // the width off it — the logo drew at full size, wider than the screen.
   brand: { alignItems: 'center', marginBottom: 40 },
-  logo: { width: 220, aspectRatio: 964 / 808 },
+  logo: { width: 220, height: Math.round((220 * 808) / 964) },
   form: { gap: 12 },
   input: {
     borderWidth: 1,

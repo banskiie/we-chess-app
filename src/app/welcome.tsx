@@ -180,8 +180,9 @@ const s = StyleSheet.create({
   content: { flex: 1, justifyContent: 'center', paddingHorizontal: 24 },
 
   brand: { alignItems: 'center', marginBottom: 36 },
-  // The lockup's own proportions (964 x 808), so it is never cropped.
-  logo: { width: 170, aspectRatio: 964 / 808, marginBottom: 8 },
+  // Both dimensions, in the lockup's own proportions (964 x 808) — width +
+  // aspectRatio drew it at the file's full pixel size (see login.tsx).
+  logo: { width: 170, height: Math.round((170 * 808) / 964), marginBottom: 8 },
   subtitle: { fontFamily: F.regular, fontSize: 15, color: C.subtext, marginTop: 6 },
 
   choices: { gap: 12 },

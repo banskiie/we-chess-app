@@ -161,6 +161,9 @@
           "backgroundColor": "#F4F1EA",
           "dark": {
             "backgroundColor": "#F4F1EA"
+          },
+          "android": {
+            "imageWidth": 150
           }
         }
       ],
