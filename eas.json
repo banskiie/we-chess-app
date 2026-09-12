@@ -23,7 +23,7 @@
     },
     "ios-simulator": {
       "extends": "production",
-      "autoIncrement": false,
+      "autoIncrement": true,
       "ios": {
         "simulator": true
       }
