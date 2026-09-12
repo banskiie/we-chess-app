@@ -13,6 +13,7 @@ import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import CopyrightFooter from '@/components/CopyrightFooter';
 import { KeyboardAvoid } from '@/components/KeyboardAvoid';
+import { ScreenBackground } from '@/components/ScreenBackground';
 import PasswordInput from '@/components/PasswordInput';
 import { C, F } from '@/theme';
 import { languageOf, useLanguage, useT } from '@/i18n';
@@ -53,105 +54,107 @@ export default function Login() {
   }
 
   return (
-    <SafeAreaView style={styles.safe}>
-      {/* Lifts the form above the keyboard on both platforms — Android no
-          longer resizes an edge-to-edge window for it (see KeyboardAvoid). */}
-      <KeyboardAvoid style={styles.flex}>
-        {/* flexGrow + centered content keeps the form vertically centered when
-            there's room, and lets it scroll once the keyboard eats the space —
-            so the button is always reachable on short screens.
-            keyboardShouldPersistTaps="handled" means tapping Log In while the
-            keyboard is open submits on the FIRST tap instead of just dismissing. */}
-        <ScrollView
-          contentContainerStyle={styles.content}
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
-          showsVerticalScrollIndicator={false}
-        >
-          {/* The mark spells out WE CHESS LIVE, so it is the heading — a text
-              title under it only said the same thing again. */}
-          <View style={styles.brand}>
-            <Image
-              style={styles.logo}
-              source={require('@/assets/images/logo-mark.png')}
-              resizeMode="contain"
-              accessibilityRole="header"
-              accessibilityLabel="We Chess Live"
-            />
-          </View>
+    <ScreenBackground>
+      <SafeAreaView style={styles.safe}>
+        {/* Lifts the form above the keyboard on both platforms — Android no
+            longer resizes an edge-to-edge window for it (see KeyboardAvoid). */}
+        <KeyboardAvoid style={styles.flex}>
+          {/* flexGrow + centered content keeps the form vertically centered when
+              there's room, and lets it scroll once the keyboard eats the space —
+              so the button is always reachable on short screens.
+              keyboardShouldPersistTaps="handled" means tapping Log In while the
+              keyboard is open submits on the FIRST tap instead of just dismissing. */}
+          <ScrollView
+            contentContainerStyle={styles.content}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            showsVerticalScrollIndicator={false}
+          >
+            {/* The mark spells out WE CHESS LIVE, so it is the heading — a text
+                title under it only said the same thing again. */}
+            <View style={styles.brand}>
+              <Image
+                style={styles.logo}
+                source={require('@/assets/images/logo-mark.png')}
+                resizeMode="contain"
+                accessibilityRole="header"
+                accessibilityLabel="We Chess Live"
+              />
+            </View>
 
-          <View style={styles.form}>
-            <TextInput
-              style={styles.input}
-              placeholder={t('auth.username')}
-              placeholderTextColor={C.placeholder}
-              autoCapitalize="none"
-              autoCorrect={false}
-              autoComplete="username"
-              textContentType="username"
-              returnKeyType="next"
-              // Keep the keyboard up while moving to the password field.
-              submitBehavior="submit"
-              onSubmitEditing={() => passwordRef.current?.focus()}
-              value={username}
-              onChangeText={setUsername}
-            />
-            <PasswordInput
-              ref={passwordRef}
-              style={styles.input}
-              placeholder={t('auth.password')}
-              autoComplete="current-password"
-              textContentType="password"
-              returnKeyType="done"
-              onSubmitEditing={handleLogin}
-              value={password}
-              onChangeText={setPassword}
-            />
+            <View style={styles.form}>
+              <TextInput
+                style={styles.input}
+                placeholder={t('auth.username')}
+                placeholderTextColor={C.placeholder}
+                autoCapitalize="none"
+                autoCorrect={false}
+                autoComplete="username"
+                textContentType="username"
+                returnKeyType="next"
+                // Keep the keyboard up while moving to the password field.
+                submitBehavior="submit"
+                onSubmitEditing={() => passwordRef.current?.focus()}
+                value={username}
+                onChangeText={setUsername}
+              />
+              <PasswordInput
+                ref={passwordRef}
+                style={styles.input}
+                placeholder={t('auth.password')}
+                autoComplete="current-password"
+                textContentType="password"
+                returnKeyType="done"
+                onSubmitEditing={handleLogin}
+                value={password}
+                onChangeText={setPassword}
+              />
 
-            {error ? <Text style={styles.error}>{error}</Text> : null}
+              {error ? <Text style={styles.error}>{error}</Text> : null}
 
-            <Pressable style={styles.button} onPress={handleLogin} disabled={loading}>
-              {loading ? (
-                <ActivityIndicator color="#1C1C1E" />
-              ) : (
-                <Text style={styles.buttonText}>{t('auth.login')}</Text>
-              )}
-            </Pressable>
+              <Pressable style={styles.button} onPress={handleLogin} disabled={loading}>
+                {loading ? (
+                  <ActivityIndicator color="#1C1C1E" />
+                ) : (
+                  <Text style={styles.buttonText}>{t('auth.login')}</Text>
+                )}
+              </Pressable>
 
-            <Pressable onPress={() => router.push('/register')}>
-              <Text style={styles.link}>{t('auth.noAccount')}</Text>
-            </Pressable>
+              <Pressable onPress={() => router.push('/register')}>
+                <Text style={styles.link}>{t('auth.noAccount')}</Text>
+              </Pressable>
 
-            {/* Reachable before signing in, because that is exactly when it is
-                needed most: someone whose phone language we do not ship, or who
-                opened the app in a language they cannot read, has no other way
-                to Settings until they are already past the one screen they
-                cannot understand. Labelled in the CURRENT language's own name,
-                so it is recognisable whatever the rest of the screen says. */}
-            <Pressable
-              style={({ pressed }) => [styles.language, pressed && styles.languagePressed]}
-              onPress={() => setLanguageOpen(true)}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel={t('settings.language')}
-            >
-              <Ionicons name="language-outline" size={16} color={C.subtext} />
-              <Text style={styles.languageText}>{languageOf(language).label}</Text>
-              <Ionicons name="chevron-down" size={14} color={C.subtext} />
-            </Pressable>
-          </View>
-        </ScrollView>
+              {/* Reachable before signing in, because that is exactly when it is
+                  needed most: someone whose phone language we do not ship, or who
+                  opened the app in a language they cannot read, has no other way
+                  to Settings until they are already past the one screen they
+                  cannot understand. Labelled in the CURRENT language's own name,
+                  so it is recognisable whatever the rest of the screen says. */}
+              <Pressable
+                style={({ pressed }) => [styles.language, pressed && styles.languagePressed]}
+                onPress={() => setLanguageOpen(true)}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel={t('settings.language')}
+              >
+                <Ionicons name="language-outline" size={16} color={C.subtext} />
+                <Text style={styles.languageText}>{languageOf(language).label}</Text>
+                <Ionicons name="chevron-down" size={14} color={C.subtext} />
+              </Pressable>
+            </View>
+          </ScrollView>
 
-        <CopyrightFooter />
-      </KeyboardAvoid>
+          <CopyrightFooter />
+        </KeyboardAvoid>
 
-      <LanguageSheet visible={languageOpen} onClose={() => setLanguageOpen(false)} />
-    </SafeAreaView>
+        <LanguageSheet visible={languageOpen} onClose={() => setLanguageOpen(false)} />
+      </SafeAreaView>
+    </ScreenBackground>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: C.bg },
+  safe: { flex: 1 },
   flex: { flex: 1 },
   content: {
     flexGrow: 1,

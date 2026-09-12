@@ -26,6 +26,7 @@ export const MAX_BEST_LINES = 3;
 // Persisted settings keys.
 const SETTING_BEST_LINES = 'study.bestLines';
 const SETTING_PANELS_OPEN = 'study.panelsOpen';
+const SETTING_SHOW_ENGINE = 'study.showEngine';
 
 export type StudySettings = {
   // False until the stored values have been read back. Callers that ACT on a
@@ -39,6 +40,12 @@ export type StudySettings = {
   setPanelsOpen: (open: boolean) => void;
   showArrows: boolean;
   setShowArrows: (v: boolean) => void;
+  // Whether the engine's OUTPUT is drawn at all — arrows, eval bar, best lines
+  // and move-quality marks. Hiding is not disabling: the engine keeps searching
+  // and the results keep being stored, so turning it back on shows the numbers
+  // already in hand rather than starting a fresh sweep.
+  showEngine: boolean;
+  setShowEngine: (v: boolean) => void;
   bestLines: number;
   changeBestLines: (n: number) => void;
 };
@@ -54,18 +61,25 @@ export function useStudySettings(): StudySettings {
   const [ready, setReady] = useState(false);
   const [panelsOpen, setPanelsOpenState] = useState(false);
   const [showArrows, setShowArrows] = useState(true);
+  const [showEngine, setShowEngineState] = useState(true);
   const [bestLines, setBestLines] = useState(1);
 
   // Restore saved settings. Degrades silently on a client without expo-sqlite —
   // getSetting returns null and the defaults stand.
   useEffect(() => {
     let cancelled = false;
-    Promise.all([getSetting(SETTING_BEST_LINES), getSetting(SETTING_PANELS_OPEN)]).then(
-      ([lines, panels]) => {
+    Promise.all([
+      getSetting(SETTING_BEST_LINES),
+      getSetting(SETTING_PANELS_OPEN),
+      getSetting(SETTING_SHOW_ENGINE),
+    ]).then(
+      ([lines, panels, engine]) => {
         if (cancelled) return;
         const n = Number(lines);
         if (n >= 1 && n <= MAX_BEST_LINES) setBestLines(n);
         setPanelsOpenState(panels === '1');
+        // Nothing stored means never turned off — default on.
+        setShowEngineState(engine !== '0');
         // Also reached when nothing was stored (getSetting resolves null rather
         // than rejecting), which is the correct moment: the defaults are final.
         setReady(true);
@@ -90,12 +104,19 @@ export function useStudySettings(): StudySettings {
     void setSetting(SETTING_PANELS_OPEN, open ? '1' : '0');
   }, []);
 
+  const setShowEngine = useCallback((v: boolean) => {
+    setShowEngineState(v);
+    void setSetting(SETTING_SHOW_ENGINE, v ? '1' : '0');
+  }, []);
+
   return {
     ready,
     panelsOpen,
     setPanelsOpen,
     showArrows,
     setShowArrows,
+    showEngine,
+    setShowEngine,
     bestLines,
     changeBestLines,
   };

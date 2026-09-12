@@ -48,6 +48,8 @@ export type StateUpdate = {
   whiteOnline?: boolean
   blackOnline?: boolean
   finishReason?: string | null
+  // Sent on the connect snapshot only: whether anyone may watch this game.
+  watchable?: boolean
 }
 
 export type AnalysisRow = {

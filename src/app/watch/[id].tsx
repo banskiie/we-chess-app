@@ -26,6 +26,9 @@ const pieceCount = (fen: string) => (fen.split(' ')[0].match(/[a-zA-Z]/g) || [])
 
 function formatClock(ms: number | null) {
   if (ms == null) return '—';
+  // Untimed games are passed as Infinity rather than their stored 0, which
+  // would render 0:00 and read as a flag having fallen.
+  if (!Number.isFinite(ms)) return '∞';
   const total = Math.max(0, Math.floor(ms / 1000));
   const m = Math.floor(total / 60);
   const s = total % 60;
@@ -112,24 +115,27 @@ export default function Watch() {
   // ── local clock tick ─────────────────────────────────────────────────────
   // The server sends authoritative times with every move; this only keeps the
   // side to move counting down in between, so the clock doesn't look frozen.
+  // The baseline is `state.clocksAt`, stamped in the same update as the clocks.
+  // A ref written in an effect ran a render too late, so the frame that received
+  // a new clock charged the previous move's thinking time to the wrong side.
   const [tick, setTick] = useState(0);
+  const untimed = state.whiteTimeMs === 0 && state.blackTimeMs === 0;
   useEffect(() => {
-    if (status !== 'ongoing') return;
+    if (status !== 'ongoing' || untimed) return;
     const t = setInterval(() => setTick((n) => n + 1), 1000);
     return () => clearInterval(t);
-  }, [status]);
-  const syncedAt = useRef(Date.now());
-  useEffect(() => {
-    syncedAt.current = Date.now();
-  }, [state.whiteTimeMs, state.blackTimeMs, state.moves.length]);
+  }, [status, untimed]);
 
-  const elapsed = status === 'ongoing' ? Date.now() - syncedAt.current : 0;
-  const whiteMs =
-    state.whiteTimeMs != null && state.turn === 'w'
+  const elapsed =
+    status === 'ongoing' && state.clocksAt && !untimed ? Date.now() - state.clocksAt : 0;
+  const whiteMs = untimed
+    ? Infinity
+    : state.whiteTimeMs != null && state.turn === 'w'
       ? state.whiteTimeMs - elapsed
       : state.whiteTimeMs;
-  const blackMs =
-    state.blackTimeMs != null && state.turn === 'b'
+  const blackMs = untimed
+    ? Infinity
+    : state.blackTimeMs != null && state.turn === 'b'
       ? state.blackTimeMs - elapsed
       : state.blackTimeMs;
   void tick; // the interval exists to re-render; the values above read the clock

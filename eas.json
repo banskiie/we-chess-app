@@ -36,6 +36,11 @@
     }
   },
   "submit": {
-    "production": {}
+    "production": {
+      "ios": {
+        "appleId": "Anaiditsch@yahoo.de",
+        "appleTeamId": "PQ59CSJR92"
+      }
+    }
   }
 }

@@ -107,24 +107,25 @@ export async function savePgnToDevice(pgn: string, name: string): Promise<boolea
 }
 
 /**
- * Hand a PGN to whatever the phone can send it with, and keep a copy.
+ * Hand a PGN to whatever the phone can send it with.
  *
  * A FILE rather than a wall of text: a coach who receives a .pgn can open it in
  * their own board, which is the whole point of sending it. The message fallback
  * exists because the share sheet isn't guaranteed to be available, and a PGN
  * pasted into a chat is still better than nothing.
  *
- * The device copy is written FIRST. Sharing suspends the app while the sheet is
- * up, and on some devices the return never resolves — doing the save after that
- * means it sometimes never happens.
+ * Sharing does NOT save a copy to the device. It used to call savePgnToDevice
+ * first, which on Android means the Storage Access Framework folder picker —
+ * so the first share of every install opened a file manager and demanded a
+ * folder before the share sheet appeared, to keep a copy nobody had asked for.
+ * Keeping a copy is what the separate Download action is for; sending one is
+ * this. The cache file below is a courier, not storage.
  *
  * Returns false when the viewer dismissed the sheet without sending, so the
  * caller can tell "cancelled" from "failed" — only the latter is worth a dialog.
  */
 export async function sharePgn(pgn: string, name: string): Promise<boolean> {
   const filename = `${safeName(name)}.pgn`;
-
-  await savePgnToDevice(pgn, name);
 
   if (await Sharing.isAvailableAsync()) {
     const file = new File(Paths.cache, filename);

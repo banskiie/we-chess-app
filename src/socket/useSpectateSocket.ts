@@ -15,6 +15,8 @@ export type SpectateState = {
   result: string | null
   whiteTimeMs: number | null
   blackTimeMs: number | null
+  // When those clocks arrived, stamped in the same update — see gameStore.
+  clocksAt: number
   whiteName: string | null
   blackName: string | null
   whiteOnline: boolean
@@ -31,6 +33,7 @@ const EMPTY: SpectateState = {
   result: null,
   whiteTimeMs: null,
   blackTimeMs: null,
+  clocksAt: 0,
   whiteName: null,
   blackName: null,
   whiteOnline: false,
@@ -125,6 +128,12 @@ export function useSpectateSocket(gameId: string | undefined) {
           result: s.result !== undefined ? s.result : prev.result,
           whiteTimeMs: s.whiteTimeMs ?? prev.whiteTimeMs,
           blackTimeMs: s.blackTimeMs ?? prev.blackTimeMs,
+          // Only re-stamp when clocks actually arrived — an update that omits
+          // them must not reset the countdown baseline.
+          clocksAt:
+            s.whiteTimeMs !== undefined || s.blackTimeMs !== undefined
+              ? Date.now()
+              : prev.clocksAt,
           whiteName: s.whiteName ?? prev.whiteName,
           blackName: s.blackName ?? prev.blackName,
           whiteOnline: s.whiteOnline ?? prev.whiteOnline,

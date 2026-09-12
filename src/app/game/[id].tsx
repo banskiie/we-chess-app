@@ -68,10 +68,12 @@ export default function GameScreen() {
   const playerColor = useGame((s) => s.playerColor)
   const whiteTimeMs = useGame((s) => s.whiteTimeMs)
   const blackTimeMs = useGame((s) => s.blackTimeMs)
+  const clocksAt = useGame((s) => s.clocksAt)
   const whiteName = useGame((s) => s.whiteName)
   const blackName = useGame((s) => s.blackName)
   const whiteOnline = useGame((s) => s.whiteOnline)
   const blackOnline = useGame((s) => s.blackOnline)
+  const watchable = useGame((s) => s.watchable)
   const result = useGame((s) => s.result)
   const finishReason = useGame((s) => s.finishReason)
   const moves = useGame((s) => s.moves)
@@ -205,20 +207,27 @@ export default function GameScreen() {
   // coalesced, so each missed tick silently ADDED a second to the clock and the
   // error only grew. On your own game screen that is worse than cosmetic: the
   // clock you are playing to would read later than the one the server flags on.
+  // The baseline is `clocksAt` from the store, stamped in the same update as the
+  // clocks themselves. It used to be a ref written in an effect, which runs
+  // AFTER render: the render that received a new clock still held the previous
+  // move's timestamp, so it subtracted that whole move's thinking time from the
+  // side that had just been handed the move, and only the next tick corrected
+  // it. With an increment that dip hid under the time being added; without one
+  // the clock visibly jumped backwards.
   const [, setTick] = useState(0)
-  const syncedAt = useRef(Date.now())
+
+  // A custom room set to "no time limit" stores 0/0 and never counts down.
+  // Without this it renders 0:00, which reads as both sides having flagged.
+  const untimed = whiteTimeMs === 0 && blackTimeMs === 0
 
   useEffect(() => {
-    syncedAt.current = Date.now()
-  }, [whiteTimeMs, blackTimeMs, moves.length])
-
-  useEffect(() => {
-    if (status !== "ongoing" || !turn) return
+    if (status !== "ongoing" || !turn || untimed) return
     const tick = setInterval(() => setTick((n) => n + 1), 250)
     return () => clearInterval(tick)
-  }, [status, turn])
+  }, [status, turn, untimed])
 
-  const elapsed = status === "ongoing" && turn ? Date.now() - syncedAt.current : 0
+  const elapsed =
+    status === "ongoing" && turn && clocksAt && !untimed ? Date.now() - clocksAt : 0
   const displayWhite = Math.max(0, turn === "w" ? whiteTimeMs - elapsed : whiteTimeMs)
   const displayBlack = Math.max(0, turn === "b" ? blackTimeMs - elapsed : blackTimeMs)
 
@@ -260,10 +269,9 @@ export default function GameScreen() {
   const myName = playerColor === "w" ? whiteName : blackName
   const myOnline = playerColor === "w" ? whiteOnline : blackOnline
 
-  const opponentTime =
-    playerColor === "w" ? formatClock(displayBlack) : formatClock(displayWhite)
-  const myTime =
-    playerColor === "w" ? formatClock(displayWhite) : formatClock(displayBlack)
+  const clockText = (ms: number) => (untimed ? "∞" : formatClock(ms))
+  const opponentTime = playerColor === "w" ? clockText(displayBlack) : clockText(displayWhite)
+  const myTime = playerColor === "w" ? clockText(displayWhite) : clockText(displayBlack)
   const opponentColor: Color = playerColor === "w" ? "b" : "w"
 
   return (
@@ -292,6 +300,16 @@ export default function GameScreen() {
           `mountFen`, so switching Game↔Moves blanked it back to the start until
           the next move snapped it forward. */}
       <View style={s.content}>
+        {/* Anyone can watch an ongoing game unless both players opted out, so
+            say so rather than leaving players to discover an audience. The
+            server decides (isWatchableBy) — this only reports it. */}
+        {status === "ongoing" && watchable && (
+          <View style={s.liveBadge}>
+            <View style={s.liveDot} />
+            <Text style={s.liveText}>LIVE</Text>
+          </View>
+        )}
+
         {/* Opponent (top) */}
         <PlayerRow
           name={opponentName}
@@ -526,6 +544,20 @@ const s = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8,
   },
+  // Mirrors the watch screen's badge so the same state reads the same way on
+  // both sides of the glass.
+  liveBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "center",
+    gap: 6,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: 10,
+    backgroundColor: C.accentMuted,
+  },
+  liveDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: C.accent },
+  liveText: { fontFamily: F.bold, fontSize: 11, color: C.accent, letterSpacing: 0.6 },
   board: { alignSelf: "center" },
   boardPlaceholder: { flex: 1, alignItems: "center", justifyContent: "center" },
   // Covers the (still-mounted) board when the Moves tab is active.

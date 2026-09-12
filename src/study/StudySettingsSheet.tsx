@@ -22,7 +22,8 @@ export function StudySettingsSheet({
   onFlip,
   settings,
 }: StudySettingsSheetProps) {
-  const { showArrows, setShowArrows, bestLines, changeBestLines } = settings;
+  const { showArrows, setShowArrows, showEngine, setShowEngine, bestLines, changeBestLines } =
+    settings;
 
   const theme = useBoardTheme((s) => s.theme);
   const setTheme = useBoardTheme((s) => s.setTheme);
@@ -65,12 +66,29 @@ export function StudySettingsSheet({
             </View>
           </View>
 
+          {/* Hides the engine's output — arrows, eval bar, best lines and the
+              move-quality marks — without stopping it. The search still runs and
+              its results are still stored, so this is a clean board to think
+              against, not a different analysis. */}
           <View style={s.settingRow}>
+            <Ionicons name="eye-off-outline" size={20} color={C.text} />
+            <Text style={s.settingLabel}>Show engine analysis</Text>
+            <Switch
+              value={showEngine}
+              onValueChange={setShowEngine}
+              trackColor={{ false: C.border, true: C.accent }}
+              thumbColor="#F2F2F7"
+              ios_backgroundColor={C.border}
+            />
+          </View>
+
+          <View style={[s.settingRow, !showEngine && s.settingRowOff]}>
             <Ionicons name="arrow-forward-outline" size={20} color={C.text} />
             <Text style={s.settingLabel}>Show move arrows</Text>
             <Switch
-              value={showArrows}
+              value={showArrows && showEngine}
               onValueChange={setShowArrows}
+              disabled={!showEngine}
               trackColor={{ false: C.border, true: C.accent }}
               thumbColor="#F2F2F7"
               ios_backgroundColor={C.border}
@@ -80,14 +98,14 @@ export function StudySettingsSheet({
           {/* Segmented rather than a slider: a slider would mean pulling in
               @react-native-community/slider, a native module and therefore
               another rebuild, to pick between three discrete values. */}
-          <View style={[s.settingRow, !showArrows && s.settingRowOff]}>
+          <View style={[s.settingRow, (!showArrows || !showEngine) && s.settingRowOff]}>
             <Ionicons name="git-branch-outline" size={20} color={C.text} />
             <Text style={s.settingLabel}>Best lines</Text>
             <View style={s.segmented}>
               {Array.from({ length: MAX_BEST_LINES }, (_, i) => i + 1).map((n) => (
                 <Pressable
                   key={n}
-                  disabled={!showArrows}
+                  disabled={!showArrows || !showEngine}
                   onPress={() => changeBestLines(n)}
                   style={[s.segment, bestLines === n && s.segmentActive]}
                 >

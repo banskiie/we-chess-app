@@ -8,8 +8,8 @@
     "scheme": "wechessapp",
     "userInterfaceStyle": "light",
     "ios": {
-      "bundleIdentifier": "com.wechess.app",
-      "supportsTablet": true,
+      "bundleIdentifier": "com.wechesslive.app",
+      "supportsTablet": false,
       "infoPlist": {
         "LSSupportsOpeningDocumentsInPlace": true,
         "UTImportedTypeDeclarations": [

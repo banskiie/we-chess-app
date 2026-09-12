@@ -13,11 +13,19 @@ type GameState = {
   playerColor: Color | null
   whiteTimeMs: number
   blackTimeMs: number
+  // When the clocks above were received. Stamped in the SAME update as them so
+  // a render can never pair new clocks with an older baseline — doing this in an
+  // effect meant the render that showed a new clock still subtracted the whole
+  // previous move's thinking time from it.
+  clocksAt: number
   incrementMs: number
   whiteName: string
   blackName: string
   whiteOnline: boolean
   blackOnline: boolean
+  // Whether this game may be watched — drives the LIVE badge. Sent on the
+  // connect snapshot only, so it keeps its value across move updates.
+  watchable: boolean
   lastMove: string | null
   result: string | null
   finishReason: string | null
@@ -34,11 +42,13 @@ const initial = {
   playerColor: null,
   whiteTimeMs: 0,
   blackTimeMs: 0,
+  clocksAt: 0,
   incrementMs: 0,
   whiteName: "White",
   blackName: "Black",
   whiteOnline: false,
   blackOnline: false,
+  watchable: false,
   lastMove: null,
   result: null,
   finishReason: null,
@@ -64,11 +74,19 @@ export const useGame = create<GameState>((set) => ({
       playerColor: s.playerColor ?? prev.playerColor,
       whiteTimeMs: s.whiteTimeMs ?? prev.whiteTimeMs,
       blackTimeMs: s.blackTimeMs ?? prev.blackTimeMs,
+      // Only re-stamp when clocks actually arrived: an update that omits them
+      // keeps the previous values, and resetting the baseline there would hand
+      // the side to move back the time they had already spent.
+      clocksAt:
+        s.whiteTimeMs !== undefined || s.blackTimeMs !== undefined
+          ? Date.now()
+          : prev.clocksAt,
       incrementMs: s.incrementMs ?? prev.incrementMs,
       whiteName: s.whiteName ?? prev.whiteName,
       blackName: s.blackName ?? prev.blackName,
       whiteOnline: s.whiteOnline ?? prev.whiteOnline,
       blackOnline: s.blackOnline ?? prev.blackOnline,
+      watchable: s.watchable ?? prev.watchable,
       lastMove: s.lastMove !== undefined ? s.lastMove : prev.lastMove,
       result: s.result !== undefined ? s.result : prev.result,
       finishReason: s.finishReason !== undefined ? s.finishReason : prev.finishReason,

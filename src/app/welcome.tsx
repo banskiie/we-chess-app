@@ -5,6 +5,7 @@ import { router } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import CopyrightFooter from '@/components/CopyrightFooter';
+import { ScreenBackground } from '@/components/ScreenBackground';
 import { getCurrentGame } from '@/api/games';
 import { resignGame } from '@/socket/resignGame';
 import { C, F } from '@/theme';
@@ -67,74 +68,76 @@ export default function Welcome() {
   }
 
   return (
-    <SafeAreaView style={s.safe}>
-      <View style={s.content}>
-        <View style={s.brand}>
-          {/* The mark spells out WE CHESS LIVE, so it is the heading — a text
-              title under it only said the same thing again. */}
-          <Image
-            style={s.logo}
-            source={require('@/assets/images/logo-mark.png')}
-            resizeMode="contain"
-            accessibilityRole="header"
-            accessibilityLabel="We Chess Live"
-          />
-          <Text style={s.subtitle}>{t('welcome.question')}</Text>
-        </View>
+    <ScreenBackground>
+      <SafeAreaView style={s.safe}>
+        <View style={s.content}>
+          <View style={s.brand}>
+            {/* The mark spells out WE CHESS LIVE, so it is the heading — a text
+                title under it only said the same thing again. */}
+            <Image
+              style={s.logo}
+              source={require('@/assets/images/logo-mark.png')}
+              resizeMode="contain"
+              accessibilityRole="header"
+              accessibilityLabel="We Chess Live"
+            />
+            <Text style={s.subtitle}>{t('welcome.question')}</Text>
+          </View>
 
-        <View style={s.choices}>
-          {current ? (
-            <>
-              <Choice
-                icon="play-circle-outline"
-                title={t('welcome.resumeTitle')}
-                body={
-                  current.status === 'waiting'
-                    ? t('welcome.resumeWaiting')
-                    : t('welcome.resumeOngoing')
-                }
-                highlight
-                disabled={resigning}
-                onPress={() => router.replace(`/game/${current.id}`)}
-              />
-              {/* The other half of the choice. Coming back to a game you have
-                  decided not to finish should not mean opening the board just to
-                  reach a Resign button — and walking away instead leaves an
-                  opponent watching a clock tick down for nothing. */}
-              {current.status !== 'waiting' ? (
-                <Pressable
-                  style={({ pressed }) => [s.resign, pressed && s.resignPressed]}
+          <View style={s.choices}>
+            {current ? (
+              <>
+                <Choice
+                  icon="play-circle-outline"
+                  title={t('welcome.resumeTitle')}
+                  body={
+                    current.status === 'waiting'
+                      ? t('welcome.resumeWaiting')
+                      : t('welcome.resumeOngoing')
+                  }
+                  highlight
                   disabled={resigning}
-                  onPress={confirmResign}
-                >
-                  {resigning ? (
-                    <ActivityIndicator color={C.danger} size="small" />
-                  ) : (
-                    <Text style={s.resignText}>{t('welcome.resignInstead')}</Text>
-                  )}
-                </Pressable>
-              ) : null}
-            </>
-          ) : null}
-          <Choice
-            icon="game-controller-outline"
-            title={t('welcome.playTitle')}
-            body={t('welcome.playBody')}
-            onPress={() => router.replace('/')}
-          />
-          <Choice
-            icon="book-outline"
-            title={t('welcome.studyTitle')}
-            body={t('welcome.studyBody')}
-            // openEditor tells the Study tab to open its PGN/FEN loader on
-            // arrival — picking "Study" almost always means adding a game.
-            onPress={() => router.replace('/reader?openEditor=1')}
-          />
+                  onPress={() => router.replace(`/game/${current.id}`)}
+                />
+                {/* The other half of the choice. Coming back to a game you have
+                    decided not to finish should not mean opening the board just to
+                    reach a Resign button — and walking away instead leaves an
+                    opponent watching a clock tick down for nothing. */}
+                {current.status !== 'waiting' ? (
+                  <Pressable
+                    style={({ pressed }) => [s.resign, pressed && s.resignPressed]}
+                    disabled={resigning}
+                    onPress={confirmResign}
+                  >
+                    {resigning ? (
+                      <ActivityIndicator color={C.danger} size="small" />
+                    ) : (
+                      <Text style={s.resignText}>{t('welcome.resignInstead')}</Text>
+                    )}
+                  </Pressable>
+                ) : null}
+              </>
+            ) : null}
+            <Choice
+              icon="game-controller-outline"
+              title={t('welcome.playTitle')}
+              body={t('welcome.playBody')}
+              onPress={() => router.replace('/')}
+            />
+            <Choice
+              icon="book-outline"
+              title={t('welcome.studyTitle')}
+              body={t('welcome.studyBody')}
+              // openEditor tells the Study tab to open its PGN/FEN loader on
+              // arrival — picking "Study" almost always means adding a game.
+              onPress={() => router.replace('/reader?openEditor=1')}
+            />
+          </View>
         </View>
-      </View>
 
-      <CopyrightFooter />
-    </SafeAreaView>
+        <CopyrightFooter />
+      </SafeAreaView>
+    </ScreenBackground>
   );
 }
 
@@ -176,7 +179,7 @@ function Choice({
   );
 }
 const s = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: C.bg },
+  safe: { flex: 1 },
   content: { flex: 1, justifyContent: 'center', paddingHorizontal: 24 },
 
   brand: { alignItems: 'center', marginBottom: 36 },

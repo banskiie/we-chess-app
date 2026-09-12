@@ -126,7 +126,11 @@ export default function Reader() {
   // post-game analysis screen, so depth carries between the two.
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settings = useStudySettings();
-  const { showArrows, bestLines } = settings;
+  // Hiding the engine means withholding its results from the board — that is
+  // what blanks the eval bar, the move-quality marks and the lines panel. The
+  // sweep itself is untouched and keeps storing, so switching it back on shows
+  // what was found while it was off.
+  const { showArrows, showEngine, bestLines } = settings;
   const boardRef = useRef<StudyBoardHandle>(null);
 
   // The sheet stays open so orientation can be toggled repeatedly (and other
@@ -902,7 +906,7 @@ export default function Reader() {
         <View style={[s.pane, { display: boardVisible ? 'flex' : 'none' }]}>
           <StudyBoard
             ref={boardRef}
-            showArrows={showArrows}
+            showArrows={showArrows && showEngine}
             moves={line}
             gameKey={selectedId}
             interactive
@@ -930,8 +934,8 @@ export default function Reader() {
 
             onDownload={handleDownload}
             onNewBlankBoard={handleNewBlankBoard}
-            moveEvals={moveEvals}
-            moveLines={moveLines}
+            moveEvals={showEngine ? moveEvals : undefined}
+            moveLines={showEngine ? moveLines : undefined}
             analyzing={analyzingMoves}
             visibleLines={bestLines}
             showAnalysis

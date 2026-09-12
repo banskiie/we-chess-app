@@ -7,6 +7,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { logout } from '@/api/auth';
 import { setPin, PIN_LENGTH } from '@/auth/pin';
 import { useAuth } from '@/stores/authStore';
+import { ScreenBackground } from '@/components/ScreenBackground';
 import { C, F } from '@/theme';
 import { useT } from '@/i18n';
 
@@ -72,49 +73,51 @@ export default function SetPin() {
   };
 
   return (
-    <SafeAreaView style={s.container} edges={['top', 'bottom']}>
-      <View style={s.top}>
-        <View style={s.badge}>
-          <Ionicons name="keypad-outline" size={24} color={C.accent} />
-        </View>
-        <Text style={s.title}>{t('setPin.title')}</Text>
-        <Text style={[s.sub, !!error && s.subError]}>
-          {error || t('setPin.subtitle', { count: PIN_LENGTH })}
-        </Text>
+    <ScreenBackground>
+      <SafeAreaView style={s.container} edges={['top', 'bottom']}>
+        <View style={s.top}>
+          <View style={s.badge}>
+            <Ionicons name="keypad-outline" size={24} color={C.accent} />
+          </View>
+          <Text style={s.title}>{t('setPin.title')}</Text>
+          <Text style={[s.sub, !!error && s.subError]}>
+            {error || t('setPin.subtitle', { count: PIN_LENGTH })}
+          </Text>
 
-        <View style={s.dots}>
-          {Array.from({ length: PIN_LENGTH }).map((_, i) => (
-            <View key={i} style={[s.dot, i < pin.length && s.dotFilled, !!error && s.dotWrong]} />
+          <View style={s.dots}>
+            {Array.from({ length: PIN_LENGTH }).map((_, i) => (
+              <View key={i} style={[s.dot, i < pin.length && s.dotFilled, !!error && s.dotWrong]} />
+            ))}
+          </View>
+        </View>
+
+        <View style={s.pad}>
+          {KEYS.map((k, i) => (
+            <Pressable
+              key={i}
+              style={({ pressed }) => [s.key, !k && s.keyBlank, pressed && !!k && s.keyPressed]}
+              disabled={!k}
+              onPress={() => press(k)}
+            >
+              {k === 'del' ? (
+                <Ionicons name="backspace-outline" size={22} color={C.text} />
+              ) : (
+                <Text style={s.keyText}>{k}</Text>
+              )}
+            </Pressable>
           ))}
         </View>
-      </View>
 
-      <View style={s.pad}>
-        {KEYS.map((k, i) => (
-          <Pressable
-            key={i}
-            style={({ pressed }) => [s.key, !k && s.keyBlank, pressed && !!k && s.keyPressed]}
-            disabled={!k}
-            onPress={() => press(k)}
-          >
-            {k === 'del' ? (
-              <Ionicons name="backspace-outline" size={22} color={C.text} />
-            ) : (
-              <Text style={s.keyText}>{k}</Text>
-            )}
-          </Pressable>
-        ))}
-      </View>
-
-      <Pressable style={s.escape} onPress={signOut} disabled={saving}>
-        <Text style={s.escapeText}>{t('setPin.signOutInstead')}</Text>
-      </Pressable>
-    </SafeAreaView>
+        <Pressable style={s.escape} onPress={signOut} disabled={saving}>
+          <Text style={s.escapeText}>{t('setPin.signOutInstead')}</Text>
+        </Pressable>
+      </SafeAreaView>
+    </ScreenBackground>
   );
 }
 
 const s = StyleSheet.create({
-  container: { flex: 1, backgroundColor: C.bg, justifyContent: 'space-between' },
+  container: { flex: 1, justifyContent: 'space-between' },
   top: { alignItems: 'center', paddingTop: 48, paddingHorizontal: 28 },
   badge: {
     width: 56,
@@ -140,9 +143,22 @@ const s = StyleSheet.create({
   dotWrong: { borderColor: C.danger },
 
   pad: { flexDirection: 'row', flexWrap: 'wrap', alignSelf: 'center', width: 300, marginTop: 12 },
-  key: { width: 100, height: 74, alignItems: 'center', justifyContent: 'center' },
+  // 92 + 4 + 4 keeps three keys to a 300-wide row now that each one carries a
+  // visible card rather than being a transparent hit area.
+  key: {
+    width: 92,
+    height: 66,
+    marginHorizontal: 4,
+    marginVertical: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: C.card,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: C.border,
+  },
   keyBlank: { opacity: 0 },
-  keyPressed: { backgroundColor: C.card, borderRadius: 40 },
+  keyPressed: { backgroundColor: C.accentMuted, borderColor: C.accent },
   keyText: { fontFamily: F.semiBold, fontSize: 26, color: C.text },
 
   escape: { alignSelf: 'center', padding: 18 },
