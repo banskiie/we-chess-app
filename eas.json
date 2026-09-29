@@ -38,6 +38,7 @@
   "submit": {
     "production": {
       "ios": {
+        "ascAppId": "6811349665",
         "appleId": "Anaiditsch@yahoo.de",
         "appleTeamId": "PQ59CSJR92"
       }
